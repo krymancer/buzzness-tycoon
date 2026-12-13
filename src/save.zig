@@ -56,6 +56,7 @@ pub const Data = struct {
     music_volume: f32 = 0.7,
     fx_volume: f32 = 0.7,
     cursor_snap: bool = true,
+    flower_cards: u8 = 0,
     honey: f32 = 100,
     honey_capacity: f32 = 500,
     storage_level: u32 = 1,
@@ -153,6 +154,7 @@ pub fn write(io: std.Io, save_path: []const u8, data: *const Data) !void {
     try writer.print("volume {d}\n", .{@max(data.music_volume, data.fx_volume)});
     try writer.print("music_volume {d}\n", .{data.music_volume});
     try writer.print("fx_volume {d}\n", .{data.fx_volume});
+    try writer.print("flower_cards {d}\n", .{data.flower_cards});
     try writer.print("cursor_snap {d}\n", .{@intFromBool(data.cursor_snap)});
     try writer.print("resources {d} {d} {d} {d} {d} {d} {d}\n", .{
         data.honey,
@@ -264,6 +266,8 @@ pub fn read(allocator: std.mem.Allocator, io: std.Io, save_path: []const u8) !Da
             data.music_volume = try parse(f32, tokens.next());
         } else if (std.mem.eql(u8, key, "fx_volume")) {
             data.fx_volume = try parse(f32, tokens.next());
+        } else if (std.mem.eql(u8, key, "flower_cards")) {
+            data.flower_cards = try parse(u8, tokens.next());
         } else if (std.mem.eql(u8, key, "cursor_snap")) {
             data.cursor_snap = (try parse(u8, tokens.next())) != 0;
         } else if (std.mem.eql(u8, key, "resources")) {
@@ -392,6 +396,7 @@ test "save data survives an atomic round trip" {
 
     var original = Data{
         .language = 1,
+        .flower_cards = 2,
         .music_volume = 0.9,
         .fx_volume = 0.25,
         .honey = 9_000_000,
@@ -409,6 +414,7 @@ test "save data survives an atomic round trip" {
     original.shop_levels[2] = 3;
     original.stats.lifetimeHoney = 2.5e12;
     original.stats.prestigeCount = 6;
+    original.stats.harvestPoints = 4321;
     original.stats.maxBeesAlive = 12_345;
     original.achievements[@intFromEnum(achievements.Id.first_drop)] = true;
     original.achievements[@intFromEnum(achievements.Id.sticky_situation)] = true;
@@ -438,6 +444,8 @@ test "save data survives an atomic round trip" {
     try write(std.testing.io, save_path, &original);
     var restored = try read(std.testing.allocator, std.testing.io, save_path);
     defer restored.deinit(std.testing.allocator);
+    try std.testing.expectEqual(original.flower_cards, restored.flower_cards);
+    try std.testing.expectEqual(original.stats.harvestPoints, restored.stats.harvestPoints);
 
     try std.testing.expectEqualSlices(PlanCell, original.plans.items, restored.plans.items);
     try std.testing.expectEqual(@as(f32, 0.9), restored.music_volume);
@@ -493,6 +501,7 @@ test "flower lines without the is_super field still parse (old saves)" {
 
     var restored = try read(std.testing.allocator, std.testing.io, save_path);
     defer restored.deinit(std.testing.allocator);
+    try std.testing.expectEqual(@as(u8, 0), restored.flower_cards);
 
     // A legacy master volume seeds both channels.
     try std.testing.expectEqual(@as(f32, 0.4), restored.music_volume);

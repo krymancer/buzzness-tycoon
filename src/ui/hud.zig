@@ -33,6 +33,8 @@ pub const Hud = struct {
         if (enabled) input.registerHotspot(rect);
         const hovered = enabled and rl.checkCollisionPointRec(input.pointerPos(), rect);
         rl.drawRectangleRounded(rect, 0.18, 6, rl.Color.init(C.mantle.r, C.mantle.g, C.mantle.b, 215));
+        rl.drawRectangleRoundedLinesEx(rect, 0.18, 6, 1, if (hovered) C.yellow else C.surface2);
+        @import("icons.zig").drawHoneyDrop(30, 32, 8, C.yellow);
         var hb: [32]u8 = undefined;
         var cb: [32]u8 = undefined;
         var rb: [32]u8 = undefined;
@@ -41,8 +43,8 @@ pub const Hud = struct {
         const capacity = format.formatShort(resources.honeyCapacity, &cb);
         const amountLabel = if (config.honey_cap_enabled) rl.textFormat("%s / %s", .{ amount.ptr, capacity.ptr }) else amount;
         var amountSize: i32 = 25;
-        while (amountSize > 14 and @as(f32, @floatFromInt(text.measure(amountLabel, amountSize))) > w - 145) amountSize -= 1;
-        text.draw(amountLabel, 24, 19, amountSize, C.yellow);
+        while (amountSize > 14 and @as(f32, @floatFromInt(text.measure(amountLabel, amountSize))) > w - 165) amountSize -= 1;
+        text.draw(amountLabel, 45, 19, amountSize, C.yellow);
         const rate = if (resources.honeyPerSec < 1000) (std.fmt.bufPrintZ(&rb, "{d:.1}", .{resources.honeyPerSec}) catch "?") else format.formatShort(resources.honeyPerSec, &rb);
         const rateLabel = if (full) locale.tr("Full · Storage", "Cheio · Armazém") else rl.textFormat("+%s/s", .{rate.ptr});
         const rateWidth: f32 = @floatFromInt(text.measure(rateLabel, 17));

@@ -6,6 +6,7 @@ const theme = @import("../../theme.zig");
 const clock = @import("../../clock.zig");
 const ui_scale = @import("../../ui_scale.zig");
 const input = @import("../../input.zig");
+const Hive = @import("../../meadow_art.zig").Hive;
 const grid_mod = @import("../../grid.zig");
 const Textures = @import("../../textures.zig").Textures;
 const bees_mod = @import("../../bees.zig");
@@ -38,10 +39,18 @@ fn compareFlowers(context: void, a: FlowerRenderData, b: FlowerRenderData) bool 
     return a.sortKey < b.sortKey;
 }
 
-// Upper bound on bees drawn per frame (after frustum culling). Batched
-// quad rendering keeps 32k sprites cheap; past this the extra bees overlap
-// existing ones anyway.
-const MAX_BEES: usize = 32768;
+// Budget about one bee per half-tile of screen area. Only affects drawing.
+const MAX_BEES: usize = 4096;
+fn spriteBudget(w: f32, h: f32, zoom: f32) usize {
+    const spacing = @max(16, zoom * 15);
+    return @intFromFloat(std.math.clamp(w * h / (spacing * spacing), 256, @as(f32, @floatFromInt(MAX_BEES))));
+}
+
+test "bee budget scales with projected area and stays bounded" {
+    try std.testing.expectEqual(256, spriteBudget(660, 600, 6));
+    try std.testing.expectEqual(1024, spriteBudget(960, 960, 2));
+    try std.testing.expectEqual(MAX_BEES, spriteBudget(3840, 2160, 1));
+}
 const BeeRenderData = struct {
     x: f32,
     y: f32,
@@ -124,8 +133,6 @@ const BeehiveCache = struct {
     gridX: f32,
     gridY: f32,
     texture: rl.Texture,
-    width: f32,
-    height: f32,
     scale: f32,
 };
 var cachedBeehive: ?BeehiveCache = null;
@@ -160,7 +167,7 @@ pub fn resetCaches() void {
     flowerListGen = 0;
 }
 
-pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl.Color, auraLevel: u16, auraReach: f32, textures: *const Textures) !void {
+pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl.Color, auraLevel: u16, auraReach: f32, hive: Hive, textures: *const Textures) !void {
     const beeTexture = textures.bee;
     cachedScreenWidth = ui_scale.width();
     cachedScreenHeight = ui_scale.height();
@@ -177,8 +184,6 @@ pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl
                         .gridX = gridPos.x,
                         .gridY = gridPos.y,
                         .texture = sprite.texture,
-                        .width = sprite.width,
-                        .height = sprite.height,
                         .scale = sprite.scale,
                     };
                 }
@@ -192,7 +197,7 @@ pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl
         // Soft ground shadow + a gentle "breathing" pulse so the hive feels alive.
         drawGroundShadow(bh.gridX, bh.gridY, gridOffset, gridScale, 0.6, 0.28);
         const pulse = bh.scale * (1.0 + 0.03 * @sin(time * 1.4));
-        drawBeehiveAtGridPosition(bh.texture, bh.gridX, bh.gridY, bh.width, bh.height, pulse, gridOffset, gridScale, worldTint);
+        drawBeehiveAtGridPosition(bh, pulse, hive, gridOffset, gridScale, worldTint, time);
     }
 
     if (!flowerListValid(world, gridOffset, gridScale)) rebuildFlowerList(world, gridOffset, gridScale);
@@ -244,7 +249,8 @@ pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl
         // grid position keeps the meadow from swaying in lockstep.
         const growthFrac = growth.state / 4.0;
         const phase = flowerData.gridX * 1.7 + flowerData.gridY * 0.9;
-        const sway = @sin(time * 0.9 + phase) * 2.6 * growthFrac;
+        const bend = if (growth.landing > 0) 12 * growth.landing * @sin((1 - growth.landing) * 7) else 0;
+        const sway = @sin(time * 0.9 + phase) * 2.6 * growthFrac + bend;
 
         if (growth.isRotten) {
             // Withered: the pre-baked grayscale sheet, a touch darker and
@@ -298,7 +304,7 @@ pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl
         rl.drawRing(rl.Vector2.init(cx, cy - 20 * gridScale / 3.0), rr - 2.5, rr, -90, -90 + 360 * frac, 40, rl.Color.init(255, 240, 180, 230));
     }
 
-    buildBeeRenderList(world);
+    buildBeeRenderList(world, gridScale);
 
     {
         const texture = beeTexture;
@@ -339,6 +345,29 @@ pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl
             }
         }
 
+        // Two motes behind each of at most 32 returning bees. No particle storage.
+        if (world.bees.list.len <= 512 and gridScale >= 1.5) if (cachedBeehive) |bh| {
+            const home = utils.isoToXY(bh.gridX, bh.gridY, 32, 32, gridOffset.x, gridOffset.y, gridScale);
+            var budget: usize = 32;
+            for (beeRenderList[0..beeRenderCount], 0..) |bee, i| {
+                if (!bee.carryingPollen) continue;
+                const x = bee.x + 16 * beeScale;
+                const y = bee.y + 14 * beeScale;
+                const dx = x - home.x - 16 * gridScale;
+                const dy = y - home.y - 8 * gridScale;
+                const len = @sqrt(dx * dx + dy * dy);
+                if (len < 26 * beeScale) continue;
+                const step = beeScale / len;
+                const t = @mod(time * 2 + @as(f32, @floatFromInt(i)) * 0.37, 1);
+                for (0..2) |k| {
+                    const d = (12 + 8 * (t + @as(f32, @floatFromInt(k)))) * step;
+                    const size = if (k == 0) 3 * beeScale else 2 * beeScale;
+                    rl.drawRectangleRec(rl.Rectangle.init(x + dx * d, y + dy * d, size, size), rl.Color.init(255, 219, 97, if (k == 0) 205 else 120));
+                }
+                budget -= 1;
+                if (budget == 0) break;
+            }
+        };
         // Pass 3 — the bees themselves. Slow float bob + fast wing "buzz"
         // scale flutter = alive, cozy bees.
         for (0..beeRenderCount) |i| {
@@ -437,15 +466,25 @@ fn drawDisc(disc: rl.Texture, cx: f32, cy: f32, rx: f32, ry: f32, tint: rl.Color
 }
 
 /// Linear sweep of the dense bee store: frustum-cull, cap at MAX_BEES.
-fn buildBeeRenderList(world: *World) void {
+fn buildBeeRenderList(world: *World, zoom: f32) void {
     beeRenderCount = 0;
 
     const slice = world.bees.list.slice();
     const positions = slice.items(.pos);
     const ais = slice.items(.ai);
 
-    for (positions, ais) |position, ai| {
-        if (beeRenderCount >= MAX_BEES) break;
+    const limit = spriteBudget(cachedScreenWidth, cachedScreenHeight, zoom);
+    // Bit-reversed order gives a stable spread across the type-grouped array.
+    // A zoom change extends or shortens the same sample. Skip offscreen bees.
+    const sample = positions.len > limit;
+    const bits = if (sample) std.math.log2_int_ceil(usize, positions.len) else 0;
+    const end = if (sample) @as(usize, 1) << @intCast(bits) else positions.len;
+    for (0..end) |index| {
+        if (beeRenderCount >= limit) break;
+        const slot = if (sample) @bitReverse(index) >> @intCast(@bitSizeOf(usize) - @as(usize, bits)) else index;
+        if (slot >= positions.len) continue;
+        const position = positions[slot];
+        const ai = ais[slot];
 
         if (position.x < -FRUSTUM_MARGIN or position.x > cachedScreenWidth + FRUSTUM_MARGIN or
             position.y < -FRUSTUM_MARGIN or position.y > cachedScreenHeight + FRUSTUM_MARGIN)
@@ -481,18 +520,20 @@ fn drawSpriteAtGridPosition(texture: rl.Texture, i: f32, j: f32, sourceRect: rl.
     rl.drawTexturePro(texture, sourceRect, destination, origin, swayDeg, color);
 }
 
-fn drawBeehiveAtGridPosition(texture: rl.Texture, i: f32, j: f32, width: f32, height: f32, scale: f32, gridOffset: rl.Vector2, gridScale: f32, tint: rl.Color) void {
-    const tilePosition = utils.isoToXY(i, j, 32, 32, gridOffset.x, gridOffset.y, gridScale);
-    const effectiveScale = scale * (gridScale / 3.0);
-    const tileWidth = 32 * gridScale;
-    const tileHeight = 32 * gridScale;
-
-    const centeredX = tilePosition.x + (tileWidth - width * effectiveScale) / 2.0;
-    const centeredY = tilePosition.y + (tileHeight * 0.5) - (height * effectiveScale);
-    const source = rl.Rectangle.init(0, 0, width, height);
-    const destination = rl.Rectangle.init(centeredX, centeredY, width * effectiveScale, height * effectiveScale);
-
-    rl.drawTexturePro(texture, source, destination, rl.Vector2.init(0, 0), 0, tint);
+fn drawBeehiveAtGridPosition(bh: BeehiveCache, scale: f32, hive: Hive, gridOffset: rl.Vector2, gridScale: f32, tint: rl.Color, time: f32) void {
+    const pos = utils.isoToXY(bh.gridX, bh.gridY, 32, 32, gridOffset.x, gridOffset.y, gridScale);
+    const pixel = scale * gridScale / 3;
+    const size = Hive.size * pixel;
+    const x = pos.x + 16 * gridScale - size / 2;
+    const y = pos.y + 16 * gridScale - size;
+    const src = rl.Rectangle.init(@as(f32, @floatFromInt(hive.index())) * Hive.size, 0, Hive.size, Hive.size);
+    rl.drawTexturePro(bh.texture, src, rl.Rectangle.init(x, y, size, size), rl.Vector2.init(0, 0), 0, tint);
+    if (hive.mill) {
+        const blade = 17 * pixel;
+        const pivot = rl.Vector2.init(blade / 2, blade / 2);
+        const rotor = rl.Rectangle.init(x + 10.5 * pixel, y + 21.5 * pixel, blade, blade);
+        rl.drawTexturePro(bh.texture, rl.Rectangle.init(Hive.frames * Hive.size, 0, 17, 17), rotor, pivot, @mod(time * 36, 360), tint);
+    }
 }
 
 /// Pulsing ring on the ground under a hovered rotten flower: "click to clear".

@@ -18,6 +18,7 @@ pub const Action = union(enum) {
     fx_volume: f32,
     ui_scale: f32,
     cursor_snap: bool,
+    flower_cards: settings.FlowerCards,
 };
 
 pub const Context = struct {
@@ -31,6 +32,7 @@ pub const Context = struct {
     /// Highest scale that still has an effect on this window (slider max).
     uiScaleMax: f32,
     cursorSnap: bool,
+    flowerCards: settings.FlowerCards,
 };
 
 const PANEL_W: f32 = 520;
@@ -91,7 +93,7 @@ fn drawGeneralTab(ctx: Context, px: f32, startY: f32, mouse: rl.Vector2, action:
         const names = [_][:0]const u8{ locale.tr("Windowed", "Janela"), locale.tr("Borderless", "Sem bordas"), locale.tr("Fullscreen", "Tela cheia") };
         if (drawSegments(ctrlX, y, ctrlW, &names, @intFromEnum(ctx.windowMode), mouse)) |i| action.* = .{ .window_mode = modes[i] };
     }
-    y += ROW_H + 16;
+    y += ROW_H + 10;
 
     // Language
     drawLabel(locale.tr("Language", "Idioma"), labelX, y);
@@ -101,7 +103,7 @@ fn drawGeneralTab(ctx: Context, px: f32, startY: f32, mouse: rl.Vector2, action:
         const sel: usize = if (ctx.language == .portuguese_br) 1 else 0;
         if (drawSegments(ctrlX, y, ctrlW, &names, sel, mouse)) |i| action.* = .{ .language = langs[i] };
     }
-    y += ROW_H + 16;
+    y += ROW_H + 10;
 
     // Music volume
     drawLabel(locale.tr("Music", "Música"), labelX, y);
@@ -111,7 +113,7 @@ fn drawGeneralTab(ctx: Context, px: f32, startY: f32, mouse: rl.Vector2, action:
         _ = widgets.slider(rl.Rectangle.init(ctrlX, y + 8, ctrlW - 64, ROW_H - 16), pct, &v, 0, 1);
         if (@abs(v - ctx.musicVolume) > 0.001) action.* = .{ .music_volume = v };
     }
-    y += ROW_H + 16;
+    y += ROW_H + 10;
 
     // Sound-effects volume
     drawLabel(locale.tr("Effects", "Efeitos"), labelX, y);
@@ -121,15 +123,21 @@ fn drawGeneralTab(ctx: Context, px: f32, startY: f32, mouse: rl.Vector2, action:
         _ = widgets.slider(rl.Rectangle.init(ctrlX, y + 8, ctrlW - 64, ROW_H - 16), pct, &v, 0, 1);
         if (@abs(v - ctx.fxVolume) > 0.001) action.* = .{ .fx_volume = v };
     }
-    y += ROW_H + 16;
+    y += ROW_H + 10;
 
     // UI scale
-    drawLabel(locale.tr("UI scale", "Escala da interface"), labelX, y);
+    drawLabel(locale.tr("UI scale", "Escala da UI"), labelX, y);
     {
         var s = @min(ctx.uiScale, ctx.uiScaleMax);
         const lbl = rl.textFormat("%.1fx", .{s});
         _ = widgets.slider(rl.Rectangle.init(ctrlX, y + 8, ctrlW - 64, ROW_H - 16), lbl, &s, 0.6, ctx.uiScaleMax);
         if (@abs(s - ctx.uiScale) > 0.001) action.* = .{ .ui_scale = s };
+    }
+    y += ROW_H + 10;
+    drawLabel(locale.tr("Flower cards", "Info das flores"), labelX, y);
+    {
+        const names = [_][:0]const u8{ locale.tr("All", "Todas"), locale.tr("Planting", "Plantio"), locale.tr("Off", "Não") };
+        if (drawSegments(ctrlX, y, ctrlW, &names, @intFromEnum(ctx.flowerCards), mouse)) |i| action.* = .{ .flower_cards = @enumFromInt(i) };
     }
     y += ROW_H + 8;
     const hint = locale.tr("Alt+Enter: window/fullscreen   Cmd/Ctrl +/-: UI scale   N: mute", "Alt+Enter: janela/tela cheia   Cmd/Ctrl +/-: escala   N: mudo");

@@ -21,6 +21,8 @@ pub const Audio = struct {
     current: usize,
     /// Pause remaining before the next piece starts (after one ends).
     gapLeft: f32,
+    rain: ?rl.Sound = null,
+    rainGain: f32 = 0,
     chime: rl.Sound,
     fanfare: rl.Sound,
     chimeCooldown: f32,
@@ -58,6 +60,7 @@ pub const Audio = struct {
                 rl.unloadSound(self.chime);
                 break :errdefer_unload;
             };
+            self.rain = buildRain(allocator) catch null;
             self.applyVolume();
             // Start on a random piece so launches don't always open the same way.
             self.current = @intCast(rl.getRandomValue(0, @as(i32, @intCast(TRACKS.len)) - 1));
@@ -74,6 +77,7 @@ pub const Audio = struct {
             for (self.tracks) |t| rl.unloadSound(t);
             rl.unloadSound(self.chime);
             rl.unloadSound(self.fanfare);
+            if (self.rain) |rain| rl.unloadSound(rain);
         }
         if (rl.isAudioDeviceReady()) rl.closeAudioDevice();
     }
@@ -99,12 +103,25 @@ pub const Audio = struct {
         rl.setMasterVolume(if (self.muted) 0.0 else 1.0);
         if (!self.ready) return;
         for (self.tracks) |t| rl.setSoundVolume(t, MUSIC_BASE * self.musicVolume);
+        if (self.rain) |rain| rl.setSoundVolume(rain, FX_BASE * self.fxVolume * self.rainGain);
         rl.setSoundVolume(self.chime, FX_BASE * self.fxVolume);
         rl.setSoundVolume(self.fanfare, FX_BASE * 1.3 * self.fxVolume);
     }
 
-    pub fn update(self: *Audio, dt: f32) void {
+    fn fadeRain(gain: f32, wet: bool, dt: f32) f32 {
+        return if (wet) @min(1, gain + dt * 1.5) else @max(0, gain - dt);
+    }
+
+    pub fn update(self: *Audio, dt: f32, wet: bool) void {
         if (!self.ready) return;
+        if (self.rain) |rain| {
+            if (wet or self.rainGain > 0) {
+                const gain = fadeRain(self.rainGain, wet, dt);
+                if (gain != self.rainGain) rl.setSoundVolume(rain, FX_BASE * self.fxVolume * gain);
+                self.rainGain = gain;
+                if (gain == 0) rl.stopSound(rain) else if (wet and !rl.isSoundPlaying(rain)) rl.playSound(rain);
+            }
+        }
         if (self.chimeCooldown > 0) self.chimeCooldown -= dt;
         if (rl.isSoundPlaying(self.tracks[self.current])) return;
         // The piece ended: rest, then move on to a different one.
@@ -317,6 +334,51 @@ pub const Audio = struct {
     }
 
     /// A single short pentatonic bell — used for honey pickups, retuned per play.
+    // Filtered noise for distant rainfall, punctuated by short, resonant
+    // impacts on leaves. Keep the synthesizer independent of gameplay RNG.
+    fn rainSamples(buf: []i16) void {
+        var prng = std.Random.DefaultPrng.init(0x7261696e);
+        const rng = prng.random();
+        var soft: f32 = 0;
+        var low: f32 = 0;
+        var drop: f32 = 0;
+        var velocity: f32 = 0;
+        var spring: f32 = 0.04;
+        for (buf, 0..) |*sample, i| {
+            const noise = rng.float(f32) * 2 - 1;
+            soft += 0.28 * (noise - soft);
+            low += 0.024 * (soft - low);
+            if (rng.int(u16) < 48) {
+                spring = 0.012 + 0.14 * rng.float(f32);
+                velocity = (0.025 + 0.22 * rng.float(f32)) * @sqrt(spring);
+                drop = 0;
+            }
+            velocity = (velocity - spring * drop) * 0.992;
+            drop += velocity;
+            const edge = @as(f32, @floatFromInt(@min(i, buf.len - 1 - i, 441))) / 441;
+            const value = (soft - low) * 0.48 + low * 0.65 + drop;
+            sample.* = @intFromFloat(std.math.clamp(value, -1, 1) * edge * 32000);
+        }
+    }
+
+    fn buildRain(allocator: std.mem.Allocator) !rl.Sound {
+        // Longer than a normal 30-second shower. No synthesis during play.
+        const buf = try allocator.alloc(i16, 32 * SAMPLE_RATE);
+        defer allocator.free(buf);
+        rainSamples(buf);
+        return rl.loadSoundFromWave(waveFromSamples(buf));
+    }
+
+    test "rain fades smoothly and produces audible samples with silent edges" {
+        try std.testing.expectEqual(@as(f32, 1), fadeRain(0, true, 1));
+        try std.testing.expectEqual(@as(f32, 0.5), fadeRain(1, false, 0.5));
+        try std.testing.expectEqual(@as(f32, 0), fadeRain(0.2, false, 1));
+        var buf: [8192]i16 = undefined;
+        rainSamples(&buf);
+        try std.testing.expect(buf[0] == 0 and buf[buf.len - 1] == 0);
+        try std.testing.expect(std.mem.max(i16, &buf) > 1000);
+    }
+
     fn buildChime(allocator: std.mem.Allocator) !rl.Sound {
         const dur_s: f32 = 0.6;
         const n: usize = @intFromFloat(dur_s * @as(f32, @floatFromInt(SAMPLE_RATE)));

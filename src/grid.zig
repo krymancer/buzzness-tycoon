@@ -1,7 +1,7 @@
 const rl = @import("raylib");
 const std = @import("std");
 const utils = @import("utils.zig");
-const assets = @import("assets.zig");
+const art = @import("meadow_art.zig");
 const ui_scale = @import("ui_scale.zig");
 const input = @import("input.zig");
 
@@ -35,7 +35,7 @@ pub const Grid = struct {
 
             .offset = rl.Vector2.init(0, 0),
 
-            .tileTexture = try assets.loadTextureFromMemory(assets.grass_cube_png),
+            .tileTexture = try art.grassAtlas(),
             .tileWidth = 32,
             .tileHeight = 32,
             .scale = 1.0,
@@ -127,11 +127,13 @@ pub const Grid = struct {
                 }
 
                 const isHovered = if (hovered) |h| (h.x == @as(i32, @intCast(i)) and h.y == @as(i32, @intCast(j))) else false;
-                rl.drawTextureEx(self.tileTexture, position, 0, self.scale, rl.colorTint(rl.Color.white, tint));
+                const src = rl.Rectangle.init(@floatFromInt(32 * art.tileIndex(i, j)), 0, 32, 32);
+                const dst = rl.Rectangle.init(position.x, position.y, 32 * self.scale, 32 * self.scale);
+                rl.drawTexturePro(self.tileTexture, src, dst, rl.Vector2.init(0, 0), 0, tint);
                 // Hover: a soft warm glow over the exact tile shape (a second
                 // translucent pass), instead of harshly recolouring the cube.
                 if (isHovered) {
-                    rl.drawTextureEx(self.tileTexture, position, 0, self.scale, rl.Color.init(255, 236, 150, 120));
+                    rl.drawTexturePro(self.tileTexture, src, dst, rl.Vector2.init(0, 0), 0, rl.Color.init(255, 236, 150, 120));
                 }
             }
         }

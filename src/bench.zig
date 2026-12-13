@@ -7,7 +7,7 @@
 //! (default 1,000,000; simulated up to bees.SIM_CAP, the rest dormant),
 //! then runs `frames` (default 600) simulation ticks at 60 Hz and reports
 //! the average tick time and the honey earned. Numbers here cover the
-//! update side of the frame; drawing is capped at 32k sprites and is
+//! update side of the frame; drawing uses a zoom-dependent budget and is
 //! measured in the game itself (BT_SHOW_DEBUG / -Dshow_debug).
 
 const std = @import("std");
@@ -28,7 +28,8 @@ const utils = @import("utils.zig");
 const DT: f32 = 1.0 / 60.0;
 
 pub fn main(init: std.process.Init) !void {
-    var args = init.minimal.args.iterate();
+    var args = try init.minimal.args.iterateAllocator(init.gpa);
+    defer args.deinit();
     _ = args.next();
     const beeCount: u64 = if (args.next()) |a| try std.fmt.parseInt(u64, a, 10) else 1_000_000;
     const gridSize: usize = if (args.next()) |a| try std.fmt.parseInt(usize, a, 10) else 41;
@@ -94,7 +95,7 @@ pub fn main(init: std.process.Init) !void {
     for (0..frames) |_| {
         var frameHoney: f32 = 0;
         try lifespan_system.update(&world, DT);
-        try flower_growth_system.update(&world, DT);
+        try flower_growth_system.update(&world, DT, 1);
         try bee_ai_system.update(.{
             .world = &world,
             .deltaTime = DT,

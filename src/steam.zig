@@ -75,6 +75,15 @@ const LIB_NAMES: []const [:0]const u8 = switch (builtin.os.tag) {
 };
 
 var lib: ?Lib = null;
+
+pub fn gameLanguage() ?[:0]const u8 {
+    const l = if (lib) |*loaded| loaded else return null;
+    const getApps = l.lookup(AccessorFn, "SteamAPI_SteamApps_v008") orelse return null;
+    const apps = getApps() orelse return null;
+    const GetLanguage = *const fn (?*anyopaque) callconv(.c) ?[*:0]const u8;
+    const language = l.lookup(GetLanguage, "SteamAPI_ISteamApps_GetCurrentGameLanguage") orelse return null;
+    return std.mem.span(language(apps) orelse return null);
+}
 var connected = false;
 var userStats: ?*anyopaque = null;
 

@@ -46,6 +46,16 @@
 			"NEW_ACHIEVEMENT_6_19_DESC"	"Click the hive 20 times in a row"
 			"NEW_ACHIEVEMENT_6_20_NAME"	"Sticky Situation"
 			"NEW_ACHIEVEMENT_6_20_DESC"	"Sit at full honey storage for 60 seconds without spending"
+			"NEW_ACHIEVEMENT_6_21_NAME"	"First Crate"
+			"NEW_ACHIEVEMENT_6_21_DESC"	"Earn 1,200 harvest points"
+			"NEW_ACHIEVEMENT_6_22_NAME"	"Eight Petals"
+			"NEW_ACHIEVEMENT_6_22_DESC"	"Grow all 8 SUPER types at once"
+			"NEW_ACHIEVEMENT_6_23_NAME"	"Honey Route"
+			"NEW_ACHIEVEMENT_6_23_DESC"	"Earn 4,200 harvest points"
+			"NEW_ACHIEVEMENT_6_24_NAME"	"Four Queens"
+			"NEW_ACHIEVEMENT_6_24_DESC"	"Keep 25,000 bees of each type at once"
+			"NEW_ACHIEVEMENT_6_25_NAME"	"Royal Harvest"
+			"NEW_ACHIEVEMENT_6_25_DESC"	"Earn 8,400 harvest points"
 		}
 	}
 	"brazilian"
@@ -94,6 +104,16 @@
 			"NEW_ACHIEVEMENT_6_19_DESC"	"Clique na colmeia 20 vezes seguidas"
 			"NEW_ACHIEVEMENT_6_20_NAME"	"Situação Pegajosa"
 			"NEW_ACHIEVEMENT_6_20_DESC"	"Fique com o armazém de mel cheio por 60 segundos sem gastar nada"
+			"NEW_ACHIEVEMENT_6_21_NAME"	"Primeira Caixa"
+			"NEW_ACHIEVEMENT_6_21_DESC"	"Ganhe 1.200 pontos de colheita"
+			"NEW_ACHIEVEMENT_6_22_NAME"	"Oito Pétalas"
+			"NEW_ACHIEVEMENT_6_22_DESC"	"Tenha os 8 tipos de SUPERflor vivos"
+			"NEW_ACHIEVEMENT_6_23_NAME"	"Rota do Mel"
+			"NEW_ACHIEVEMENT_6_23_DESC"	"Ganhe 4.200 pontos de colheita"
+			"NEW_ACHIEVEMENT_6_24_NAME"	"Quatro Rainhas"
+			"NEW_ACHIEVEMENT_6_24_DESC"	"Tenha 25 mil abelhas de cada tipo"
+			"NEW_ACHIEVEMENT_6_25_NAME"	"Colheita Real"
+			"NEW_ACHIEVEMENT_6_25_DESC"	"Ganhe 8.400 pontos de colheita"
 		}
 	}
 }

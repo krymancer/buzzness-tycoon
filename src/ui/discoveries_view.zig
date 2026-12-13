@@ -22,10 +22,38 @@ pub const Context = struct {
     screenHeight: f32,
     tracker: *const achievements.Tracker,
     stats: *const achievements.Stats,
+    harvestCrew: [4]u32,
+    harvestSupers: u32,
 };
 
 const MAX_CONTENT_W: f32 = 1400;
 var scroll: f32 = 0;
+const Filter = enum { all, remaining, earned };
+var filter: Filter = .all;
+
+fn cards(tracker: *const achievements.Tracker, mode: Filter, buf: *[achievements.COUNT]achievements.Id) []const achievements.Id {
+    var n: usize = 0;
+    for (achievements.DEFS) |d| {
+        if (mode != .all and tracker.isUnlocked(d.id) != (mode == .earned)) continue;
+        buf[n] = d.id;
+        n += 1;
+    }
+    return buf[0..n];
+}
+
+test "book partitions cards in display order including secrets" {
+    var tracker: achievements.Tracker = .{};
+    var buf: [achievements.COUNT]achievements.Id = undefined;
+    try std.testing.expectEqual(0, cards(&tracker, .earned, &buf).len);
+    tracker.unlocked[@intFromEnum(achievements.Id.first_drop)] = true;
+    try std.testing.expectEqualSlices(achievements.Id, &.{.first_drop}, cards(&tracker, .earned, &buf));
+    const remaining = cards(&tracker, .remaining, &buf);
+    try std.testing.expectEqual(achievements.COUNT - 1, remaining.len);
+    for (remaining, achievements.DEFS[1..]) |id, d| try std.testing.expectEqual(d.id, id);
+    tracker.unlocked = @splat(true);
+    try std.testing.expectEqual(0, cards(&tracker, .remaining, &buf).len);
+    try std.testing.expectEqual(achievements.COUNT, cards(&tracker, .all, &buf).len);
+}
 const ui_scale = @import("../ui_scale.zig");
 
 fn lerpColor(a: rl.Color, b: rl.Color, t: f32) rl.Color {
@@ -66,23 +94,58 @@ pub fn draw(ctx: Context) Action {
     rl.drawRectangleRoundedLinesEx(pill, 0.5, 8, 1, C.surface2);
     text.draw(countLabel, @intFromFloat(pill.x + 14), @intFromFloat(pill.y + 8), 19, C.subtext1);
 
+    const modes = [_]Filter{ .all, .remaining, .earned };
+    const labels = [_][:0]const u8{ locale.tr("All", "Todas"), locale.tr("Remaining", "Pendentes"), locale.tr("Found", "Encontradas") };
+    const previous = filter;
+    filter = modes[@intCast(@mod(@as(i32, @intFromEnum(filter)) + input.shoulderCycle(), 3))];
+    for (modes, labels, 0..) |mode, label, i| {
+        const rect = rl.Rectangle.init(16 + 130 * @as(f32, @floatFromInt(i)), H - 58, 122, 44);
+        const active = mode == filter;
+        if (widgets.buttonEx(rect, label, .{
+            .fontSize = 16,
+            .face = if (active) C.yellow else C.surface1,
+            .textColor = if (active) C.base else C.text,
+        })) filter = mode;
+    }
+    if (previous != filter) scroll = 0;
+    var buf: [achievements.COUNT]achievements.Id = undefined;
+    const visible = cards(ctx.tracker, filter, &buf);
+
     // Cards.
     const contentW: f32 = @min(W - 40, MAX_CONTENT_W);
     const contentX = (W - contentW) / 2;
-    const contentY: f32 = 64;
+    const contentY: f32 = 125;
+    const left: i32 = @intFromFloat(contentX + 12);
+    const available: i32 = @intFromFloat(contentW - 24);
+    rl.drawRectangleRounded(rl.Rectangle.init(contentX, 61, contentW, 55), 0.14, 5, C.base);
+    const points = ctx.stats.harvestPoints;
+    const rate = achievements.harvestRate(ctx.harvestCrew, ctx.harvestSupers);
+    const progress = rl.textFormat(locale.tr("Royal Harvest   %d / %d", "Colheita Real   %d / %d"), .{ @as(c_int, @intCast(points)), @as(c_int, achievements.HARVEST_GOAL) });
+    text.draw(progress, left, 68, 17, C.yellow);
+    const info = if (ctx.stats.prestigeCount == 0) locale.tr("Prestige once to start. Earn points by delivering pollen every 5s.", "Faça um prestígio para começar. Entregue pólen a cada 5s para ganhar pontos.") else if (points >= achievements.HARVEST_GOAL) locale.tr("Harvest complete!", "Colheita completa!") else locale.tr("Every 5s with deliveries: 2 pts   +1 for 100 of each bee   +1 for 8 SUPER flowers", "A cada 5s com entregas: 2 pts   +1 por 100 de cada abelha   +1 por 8 SUPERflores");
+    drawFitted(info, left, 92, 14, available, C.subtext1);
+    if (ctx.stats.prestigeCount > 0 and points < achievements.HARVEST_GOAL) {
+        const rateText = rl.textFormat(locale.tr("+%d per harvest", "+%d por colheita"), .{@as(c_int, @intCast(rate))});
+        text.draw(rateText, left + available - text.measure(rateText, 16), 69, 16, C.teal);
+    }
     const statsH: f32 = 44;
     const contentH = H - contentY - 78 - statsH;
     const cols: usize = if (contentW >= 1000) 3 else 2;
     const gap: f32 = 12;
     const cardW = (contentW - gap * @as(f32, @floatFromInt(cols - 1))) / @as(f32, @floatFromInt(cols));
-    const rows: usize = (achievements.COUNT + cols - 1) / cols;
+    const rows: usize = (visible.len + cols - 1) / cols;
     const cardH: f32 = 86;
     const totalH = @as(f32, @floatFromInt(rows)) * (cardH + gap) - gap;
     scroll = std.math.clamp(scroll - rl.getMouseWheelMoveV().y * 40 + input.cameraPan().y, 0, @max(0, totalH - contentH));
     ui_scale.beginScissor(contentX, contentY, contentW, contentH);
     const compact = cardH < 66;
 
-    for (&achievements.DEFS, 0..) |*d, i| {
+    if (visible.len == 0) {
+        const message = if (filter == .earned) locale.tr("Earn your first discovery by collecting honey.", "Colete mel para fazer sua primeira descoberta.") else locale.tr("You found every discovery!", "Você encontrou todas as descobertas!");
+        text.draw(message, @divFloor(@as(i32, @intFromFloat(W)) - text.measure(message, 18), 2), @intFromFloat(contentY + contentH / 2 - 9), 18, C.yellow);
+    }
+    for (visible, 0..) |id, i| {
+        const d = achievements.def(id);
         const col = i % cols;
         const row = i / cols;
         const x = contentX + @as(f32, @floatFromInt(col)) * (cardW + gap);
@@ -140,6 +203,13 @@ pub fn draw(ctx: Context) Action {
 
     ui_scale.endScissor();
 
+    if (totalH > contentH) {
+        const thumbH = contentH * contentH / totalH;
+        const trackX = contentX + contentW + 7;
+        rl.drawRectangleRec(rl.Rectangle.init(trackX, contentY, 4, contentH), C.surface1);
+        rl.drawRectangleRec(rl.Rectangle.init(trackX, contentY + scroll * contentH / totalH, 4, thumbH), C.teal);
+    }
+
     // Lifetime counters.
     {
         const sy = contentY + contentH + 10;
@@ -168,6 +238,7 @@ pub fn draw(ctx: Context) Action {
         action = .close;
     }
     const hint = locale.tr("Scroll / right stick to browse", "Role / stick direito para navegar");
-    text.draw(hint, 18, @intFromFloat(H - closeH - 14 + 14), 14, C.overlay1);
+    if (W >= 860) text.draw(hint, 416, @intFromFloat(H - closeH - 14 + 14), 14, C.overlay1);
+    if (W < 860) text.draw("Tab / LB / RB", 408, @intFromFloat(H - 42), 12, C.overlay1);
     return action;
 }
