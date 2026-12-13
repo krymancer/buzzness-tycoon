@@ -1,0 +1,17 @@
+BUZZNESS_TYCOON 1
+resources 100 3000 6 0 0 10 1
+hive 8 20
+grid 17 17
+prestige 0 0 0
+labs 1.25 0 0 0
+jelly_spent 0
+stat prestige_count 1
+achievement long_live_the_queen
+upgrade 0
+upgrade 1
+level 1 3
+upgrade 13
+level 13 5
+upgrade 16
+bees 0 8
+END

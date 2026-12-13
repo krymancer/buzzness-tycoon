@@ -35,47 +35,12 @@ fn tintTile(grid: *const Grid, pos: rl.Vector2, color: rl.Color) void {
 
 /// Warm glow on every cell of cluster `id` (0 = none).
 pub fn drawClusterHighlight(grid: *const Grid, id: u32) void {
-    if (id == 0) return;
-    for (0..grid.height) |j| {
-        for (0..grid.width) |i| {
-            if (adjacency.clusterIdAt(@intCast(i), @intCast(j)) != id) continue;
-            const pos = utils.isoToXY(@floatFromInt(i), @floatFromInt(j), grid.tileWidth, grid.tileHeight, grid.offset.x, grid.offset.y, grid.scale);
-            tintTile(grid, pos, rl.Color.init(166, 227, 161, 65));
-        }
+    for (adjacency.clusterCells(id)) |cell| {
+        const i = cell % adjacency.MAX;
+        const j = cell / adjacency.MAX;
+        const pos = utils.isoToXY(@floatFromInt(i), @floatFromInt(j), grid.tileWidth, grid.tileHeight, grid.offset.x, grid.offset.y, grid.scale);
+        tintTile(grid, pos, rl.Color.init(255, 206, 90, 85));
     }
-}
-
-/// "Cluster +50% · Pair +25% · Meadow x2 · Far +12%  = x3.36" into `buf`.
-pub fn describe(b: adjacency.Bonus, buf: []u8) ?[:0]const u8 {
-    var w: std.Io.Writer = .fixed(buf[0 .. buf.len - 1]);
-    var first = true;
-    const sep = "  ·  ";
-    if (b.cluster) {
-        w.print("{s} +{d}%", .{ locale.tr("Cluster", "Grupo"), @as(u32, @intFromFloat(@round((adjacency.CLUSTER_MUL - 1) * 100))) }) catch return null;
-        first = false;
-    }
-    if (b.pair) {
-        if (!first) w.writeAll(sep) catch return null;
-        w.print("{s} +{d}%", .{ locale.tr("Pair", "Par"), @as(u32, @intFromFloat(@round((adjacency.PAIR_MUL - 1) * 100))) }) catch return null;
-        first = false;
-    }
-    if (b.meadow) {
-        if (!first) w.writeAll(sep) catch return null;
-        w.print("{s} x{d}", .{ locale.tr("Meadow", "Campina"), @as(u32, @intFromFloat(adjacency.MEADOW_MUL)) }) catch return null;
-        first = false;
-    }
-    if (b.rings > 0) {
-        if (!first) w.writeAll(sep) catch return null;
-        w.print("{s} +{d}%", .{ locale.tr("Far", "Longe"), @as(u32, @intFromFloat(@round(adjacency.GRADIENT_PER_RING * 100 * @as(f32, @floatFromInt(b.rings))))) }) catch return null;
-        first = false;
-    }
-    if (first) return null;
-    var mb: [16]u8 = undefined;
-    const m = std.fmt.bufPrintZ(&mb, "{d:.2}", .{b.multiplier()}) catch "?";
-    w.print("  =  x{s}", .{m}) catch return null;
-    const n = w.end;
-    buf[n] = 0;
-    return buf[0..n :0];
 }
 
 fn tileTop(grid: *const Grid, x: i32, y: i32) rl.Vector2 {
@@ -92,18 +57,68 @@ fn labelAbove(grid: *const Grid, x: i32, y: i32, line: [:0]const u8, size: i32, 
     text.drawOutline(line, @intFromFloat(lx), @intFromFloat(top.y - lift), size, color, OUTLINE);
 }
 
-/// Bonus readout for the flower on (x, y) (nothing when it has none).
-pub fn drawBonusLabel(grid: *const Grid, x: i32, y: i32, screenW: f32) void {
-    const C = theme.CatppuccinMocha.Color;
-    const b = adjacency.bonusAt(x, y);
-    if (!b.any()) return;
-    var buf: [128]u8 = undefined;
-    const line = describe(b, &buf) orelse return;
-    labelAbove(grid, x, y, line, 20, C.teal, 0, screenW);
+const Palette = theme.CatppuccinMocha.Color;
+const Row = struct {
+    x: i32,
+    y: i32,
+    fn add(self: *Row, label: [:0]const u8, value: [:0]const u8, color: rl.Color) void {
+        text.draw(label, self.x + 13, self.y, 15, Palette.text);
+        text.draw(value, self.x + 257 - text.measure(value, 15), self.y, 15, color);
+        self.y += 21;
+    }
+};
+
+fn card(name: [:0]const u8, base: f32, b: adjacency.Bonus, life: ?f32, status: [:0]const u8) void {
+    const p = @import("../input.zig").pointerPos();
+    const scale = @import("../ui_scale.zig");
+    const w = 270;
+    const count: i32 = @as(i32, @intFromBool(b.cluster)) + @as(i32, @intFromBool(b.pair)) + @as(i32, @intFromBool(b.meadow)) + @as(i32, @intFromBool(b.rings > 0));
+    const h: f32 = @floatFromInt(117 + 21 * count + @as(i32, if (life != null) 30 else 0));
+    const x = if (p.x + w + 34 < scale.width()) p.x + 24 else @max(250, p.x - w - 24);
+    const y = std.math.clamp(p.y - h / 2, 100, @max(100, scale.height() - h - 132));
+    const box = rl.Rectangle.init(x, y, w, h);
+    rl.drawRectangleRounded(box, 0.1, 4, Palette.mantle);
+    rl.drawRectangleRoundedLinesEx(box, 0.1, 4, 2, Palette.yellow);
+    var r = Row{ .x = @intFromFloat(x), .y = @intFromFloat(y + 11) };
+    @import("icons.zig").drawSprout(x + 21, y + 28, 16, Palette.green);
+    text.draw(name, r.x + 37, r.y, 17, Palette.yellow);
+    r.y += 24;
+    text.draw(status, r.x + 13, r.y, 14, Palette.subtext1);
+    r.y += 23;
+    r.add(locale.tr("Base pollen", "Pólen base"), rl.textFormat("%.2f", .{@as(f64, base)}), Palette.text);
+    if (b.cluster) r.add(locale.tr("Cluster", "Grupo"), percent(adjacency.CLUSTER_MUL - 1), Palette.green);
+    if (b.pair) r.add(locale.tr("Pair", "Par"), percent(adjacency.PAIR_MUL - 1), Palette.pink);
+    if (b.meadow) r.add(locale.tr("Meadow", "Campina"), percent(adjacency.MEADOW_MUL - 1), Palette.lavender);
+    if (b.rings > 0) r.add(locale.tr("Hive distance", "Distância da colmeia"), percent(adjacency.GRADIENT_PER_RING * @as(f32, @floatFromInt(b.rings))), Palette.teal);
+    rl.drawRectangle(r.x + 13, r.y, 244, 1, Palette.surface1);
+    r.y += 7;
+    r.add(locale.tr("With layout", "Com bônus locais"), rl.textFormat("%.2f  (x%.2f)", .{ @as(f64, base * b.multiplier()), @as(f64, b.multiplier()) }), Palette.yellow);
+    if (life) |v| {
+        r.y += 4;
+        r.add(locale.tr("Life left", "Vida restante"), rl.textFormat("%.0f%%", .{@as(f64, v * 100)}), Palette.green);
+        rl.drawRectangle(r.x + 13, r.y, 244, 4, Palette.surface1);
+        rl.drawRectangle(r.x + 13, r.y, @intFromFloat(244 * v), 4, if (v < 0.2) Palette.peach else Palette.green);
+    }
+}
+
+fn percent(value: f32) [:0]const u8 {
+    return rl.textFormat("+%.0f%%", .{@as(f64, value * 100)});
+}
+
+pub fn drawFlower(world: *@import("../ecs/world.zig").World, x: i32, y: i32) void {
+    const e = world.getFlowerAtGrid(x, y) orelse return;
+    const g = world.getFlowerGrowth(e) orelse return;
+    if (g.isRotten) return;
+    const pos = world.getGridPosition(e) orelse return;
+    const life = if (world.getLifespan(e)) |l| std.math.clamp(1 - l.totalTimeAlive / @max(0.001, l.timeSpan), 0, 1) else null;
+    const name = plant_menu.flowerName(g.flowerType);
+    const status = if (g.hasPollen) locale.tr("Ready", "Pronta") else if (g.state < 4) locale.tr("Growing", "Crescendo") else locale.tr("Refilling pollen", "Repondo pólen");
+    card(if (g.isSuper) rl.textFormat("SUPER %s", .{name.ptr}) else name, g.pollenMultiplier, adjacency.bonusAt(@intFromFloat(pos.x), @intFromFloat(pos.y)), life, status);
 }
 
 pub const BrushCursor = struct {
     brush: ?Flowers,
+    showCard: bool,
     eraser: bool,
     remover: bool = false,
     x: i32,
@@ -150,13 +165,8 @@ pub fn drawBrushCursor(grid: *const Grid, textures: *const Textures, cur: BrushC
     else
         std.fmt.bufPrintZ(&lbuf, "{s} · {s} ({s})", .{ name, locale.tr("plan only", "só o plano"), format.formatShort(cur.cost, &cbuf) }) catch name;
     const color = if (!cur.valid) C.red else if (cur.afford or cur.occupied) C.yellow else C.peach;
-    labelAbove(grid, cur.x, cur.y, what, 20, color, 20, screenW);
-
-    if (cur.valid and !cur.occupied) {
-        const ft = brush;
-        var bbuf: [128]u8 = undefined;
-        if (describe(adjacency.preview(cur.x, cur.y, ft), &bbuf)) |line| {
-            labelAbove(grid, cur.x, cur.y, line, 18, C.teal, 0, screenW);
-        }
-    }
+    if (cur.showCard and cur.valid and !cur.occupied) {
+        const price = rl.textFormat(locale.tr("%s honey", "%s de mel"), .{format.formatShort(cur.cost, &cbuf).ptr});
+        card(name, brush.stats().pollenMul, adjacency.preview(cur.x, cur.y, brush), null, if (cur.afford) price else rl.textFormat(locale.tr("Plan only · %s", "Só o plano · %s"), .{price.ptr}));
+    } else labelAbove(grid, cur.x, cur.y, what, 20, color, 20, screenW);
 }

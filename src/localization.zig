@@ -5,6 +5,18 @@ pub const Language = enum(u8) {
     portuguese_br,
 };
 
+pub fn fromSteam(name: []const u8) ?Language {
+    if (std.mem.eql(u8, name, "brazilian")) return .portuguese_br;
+    if (std.mem.eql(u8, name, "english")) return .english;
+    return null;
+}
+
+test "Steam language identifiers preserve fallback for unsupported languages" {
+    try std.testing.expect(fromSteam("brazilian") == .portuguese_br);
+    try std.testing.expect(fromSteam("english") == .english);
+    try std.testing.expect(fromSteam("unknown") == null);
+}
+
 var current_language: Language = .english;
 
 pub fn current() Language {
@@ -30,6 +42,7 @@ pub fn detectFromEnvironment(env: *std.process.Environ.Map) void {
         env.get("LANG") orelse return;
 
     if (startsWithIgnoreCase(value, "pt")) current_language = .portuguese_br;
+    if (startsWithIgnoreCase(value, "en")) current_language = .english;
 }
 
 fn startsWithIgnoreCase(value: []const u8, prefix: []const u8) bool {

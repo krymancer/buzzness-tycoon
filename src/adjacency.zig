@@ -49,7 +49,16 @@ pub const Bonus = struct {
 
 var typeAt: [CELLS]u8 = @splat(NONE);
 var compOf: [CELLS]u32 = @splat(0);
-var compSize: [CELLS]u32 = @splat(0);
+var compSize: [CELLS + 1]u32 = @splat(0);
+// Keep the flood-fill queue as contiguous runs of cells, one per component.
+var members: [CELLS]u16 = undefined;
+var firstCell: [CELLS + 1]u16 = undefined;
+
+pub fn clusterCells(id: u32) []const u16 {
+    if (id == 0 or id > compCount) return &.{};
+    const start: usize = firstCell[id];
+    return members[start..][0..compSize[id]];
+}
 var compCount: u32 = 0;
 var bonus: [CELLS]Bonus = @splat(.{});
 var builtGen: u64 = 0;
@@ -127,33 +136,32 @@ fn rebuild(world: *World, w: usize, h: usize) void {
     }
 
     // Connected components of one type (iterative flood fill).
-    var stack: [CELLS]usize = undefined;
+    var tail: usize = 0;
     for (0..builtH) |yy| {
         for (0..builtW) |xx| {
             const start = yy * MAX + xx;
             if (typeAt[start] == NONE or compOf[start] != 0) continue;
             compCount += 1;
             const id = compCount;
-            var size: u32 = 0;
-            var sp: usize = 0;
-            stack[sp] = start;
-            sp += 1;
+            const first = tail;
+            firstCell[id] = @intCast(first);
+            members[tail] = @intCast(start);
+            tail += 1;
             compOf[start] = id;
-            while (sp > 0) {
-                sp -= 1;
-                const c = stack[sp];
-                size += 1;
+            var head = first;
+            while (head < tail) : (head += 1) {
+                const c: usize = members[head];
                 const cx: i32 = @intCast(c % MAX);
                 const cy: i32 = @intCast(c / MAX);
                 for (OFFS) |o| {
                     const n = idx(cx + o[0], cy + o[1]) orelse continue;
                     if (typeAt[n] != typeAt[c] or compOf[n] != 0) continue;
                     compOf[n] = id;
-                    stack[sp] = n;
-                    sp += 1;
+                    members[tail] = @intCast(n);
+                    tail += 1;
                 }
             }
-            compSize[id] = size;
+            compSize[id] = @intCast(tail - first);
         }
     }
 
@@ -250,6 +258,8 @@ test "cluster needs three connected of a kind; pairs and meadow tiles stack" {
     try std.testing.expect(bonusAt(1, 2).cluster and bonusAt(2, 2).cluster and bonusAt(3, 2).cluster);
     try std.testing.expect(clusterIdAt(1, 2) != 0 and clusterIdAt(1, 2) == clusterIdAt(3, 2));
 
+    try std.testing.expectEqualSlices(u16, &.{ 2 * MAX + 1, 2 * MAX + 2, 2 * MAX + 3 }, clusterCells(clusterIdAt(1, 2)));
+    try std.testing.expectEqual(0, clusterCells(0).len);
     // A tulip under the middle rose: cross-pollination for both, and the
     // rose's neighbourhood now has rose + tulip; a dandelion on the other
     // side makes it a meadow tile.

@@ -46,6 +46,16 @@
 			"dont_poke_the_hive_DESC"	"Click the hive 20 times in a row"
 			"sticky_situation_NAME"	"Sticky Situation"
 			"sticky_situation_DESC"	"Sit at full honey storage for 60 seconds without spending"
+			"first_crate_NAME"	"First Crate"
+			"first_crate_DESC"	"Earn 1,200 harvest points"
+			"eight_petals_NAME"	"Eight Petals"
+			"eight_petals_DESC"	"Grow all 8 SUPER types at once"
+			"honey_route_NAME"	"Honey Route"
+			"honey_route_DESC"	"Earn 4,200 harvest points"
+			"four_queens_NAME"	"Four Queens"
+			"four_queens_DESC"	"Keep 25,000 bees of each type at once"
+			"royal_harvest_NAME"	"Royal Harvest"
+			"royal_harvest_DESC"	"Earn 8,400 harvest points"
 		}
 	}
 	"brazilian"
@@ -94,6 +104,16 @@
 			"dont_poke_the_hive_DESC"	"Clique na colmeia 20 vezes seguidas"
 			"sticky_situation_NAME"	"Situação Pegajosa"
 			"sticky_situation_DESC"	"Fique com o armazém de mel cheio por 60 segundos sem gastar nada"
+			"first_crate_NAME"	"Primeira Caixa"
+			"first_crate_DESC"	"Ganhe 1.200 pontos de colheita"
+			"eight_petals_NAME"	"Oito Pétalas"
+			"eight_petals_DESC"	"Tenha os 8 tipos de SUPERflor vivos"
+			"honey_route_NAME"	"Rota do Mel"
+			"honey_route_DESC"	"Ganhe 4.200 pontos de colheita"
+			"four_queens_NAME"	"Quatro Rainhas"
+			"four_queens_DESC"	"Tenha 25 mil abelhas de cada tipo"
+			"royal_harvest_NAME"	"Colheita Real"
+			"royal_harvest_DESC"	"Ganhe 8.400 pontos de colheita"
 		}
 	}
 }

@@ -21,13 +21,14 @@ achievements get progress bars.
 | `super_flowers_merged` | INT | SUPER flowers merged, lifetime. |
 | `rotten_cleared` | INT | Rotten flowers cleared by gardener bees (Composting). |
 | `max_bees_alive` | INT | High-water mark of live bees. |
+| `harvest_points` | INT | Royal Harvest points earned after the first prestige. |
 
 Steamworks settings for every stat: *Increment only* = yes, *Max change* = unset, *Default* = 0.
 
 ## Achievements (in display order)
 
 Enter them in this order — Steam shows the first few on the store
-page, so the cheap early ones go first and the hidden easter eggs
+page, so the cheap early ones go first and new releases come
 last. *Progress* is the Steamworks "progress stat" (min 0, max as
 listed) that draws the bar on the achievement page.
 
@@ -54,6 +55,11 @@ listed) that draws the bar on the achievement page.
 | 19 | `night_shift` | Night Shift | Turno da Noite | Max out Night Shift so the colony works through the whole night | Leve o Turno da Noite ao máximo: a colônia trabalha a noite inteira | **yes** | — |
 | 20 | `dont_poke_the_hive` | Don't Poke the Hive | Não Cutuque a Colmeia | Click the hive 20 times in a row | Clique na colmeia 20 vezes seguidas | **yes** | — |
 | 21 | `sticky_situation` | Sticky Situation | Situação Pegajosa | Sit at full honey storage for 60 seconds without spending | Fique com o armazém de mel cheio por 60 segundos sem gastar nada | **yes** | — |
+| 22 | `first_crate` | First Crate | Primeira Caixa | Earn 1,200 harvest points | Ganhe 1.200 pontos de colheita | no | `harvest_points` 0 → 1200 |
+| 23 | `eight_petals` | Eight Petals | Oito Pétalas | Grow all 8 SUPER types at once | Tenha os 8 tipos de SUPERflor vivos | no | — |
+| 24 | `honey_route` | Honey Route | Rota do Mel | Earn 4,200 harvest points | Ganhe 4.200 pontos de colheita | no | `harvest_points` 0 → 4200 |
+| 25 | `four_queens` | Four Queens | Quatro Rainhas | Keep 25,000 bees of each type at once | Tenha 25 mil abelhas de cada tipo | no | — |
+| 26 | `royal_harvest` | Royal Harvest | Colheita Real | Earn 8,400 harvest points | Ganhe 8.400 pontos de colheita | no | `harvest_points` 0 → 8400 |
 
 ### Copy/paste blocks (one per Steamworks achievement form)
 
@@ -329,6 +335,71 @@ Hidden:               yes
 Progress stat:        none
 Achieved icon:        steam/achievements/icons/unlocked/sticky_situation.png
 Unachieved icon:      steam/achievements/icons/locked/sticky_situation.png
+```
+
+**22. `first_crate`**
+```
+API name:             first_crate
+Display name (EN):    First Crate
+Description (EN):     Earn 1,200 harvest points
+Display name (PT-BR): Primeira Caixa
+Description (PT-BR):  Ganhe 1.200 pontos de colheita
+Hidden:               no
+Progress stat:        harvest_points, min 0, max 1200
+Achieved icon:        steam/achievements/icons/unlocked/first_crate.png
+Unachieved icon:      steam/achievements/icons/locked/first_crate.png
+```
+
+**23. `eight_petals`**
+```
+API name:             eight_petals
+Display name (EN):    Eight Petals
+Description (EN):     Grow all 8 SUPER types at once
+Display name (PT-BR): Oito Pétalas
+Description (PT-BR):  Tenha os 8 tipos de SUPERflor vivos
+Hidden:               no
+Progress stat:        none
+Achieved icon:        steam/achievements/icons/unlocked/eight_petals.png
+Unachieved icon:      steam/achievements/icons/locked/eight_petals.png
+```
+
+**24. `honey_route`**
+```
+API name:             honey_route
+Display name (EN):    Honey Route
+Description (EN):     Earn 4,200 harvest points
+Display name (PT-BR): Rota do Mel
+Description (PT-BR):  Ganhe 4.200 pontos de colheita
+Hidden:               no
+Progress stat:        harvest_points, min 0, max 4200
+Achieved icon:        steam/achievements/icons/unlocked/honey_route.png
+Unachieved icon:      steam/achievements/icons/locked/honey_route.png
+```
+
+**25. `four_queens`**
+```
+API name:             four_queens
+Display name (EN):    Four Queens
+Description (EN):     Keep 25,000 bees of each type at once
+Display name (PT-BR): Quatro Rainhas
+Description (PT-BR):  Tenha 25 mil abelhas de cada tipo
+Hidden:               no
+Progress stat:        none
+Achieved icon:        steam/achievements/icons/unlocked/four_queens.png
+Unachieved icon:      steam/achievements/icons/locked/four_queens.png
+```
+
+**26. `royal_harvest`**
+```
+API name:             royal_harvest
+Display name (EN):    Royal Harvest
+Description (EN):     Earn 8,400 harvest points
+Display name (PT-BR): Colheita Real
+Description (PT-BR):  Ganhe 8.400 pontos de colheita
+Hidden:               no
+Progress stat:        harvest_points, min 0, max 8400
+Achieved icon:        steam/achievements/icons/unlocked/royal_harvest.png
+Unachieved icon:      steam/achievements/icons/locked/royal_harvest.png
 ```
 
 

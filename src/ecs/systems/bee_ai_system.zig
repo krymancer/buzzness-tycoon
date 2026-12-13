@@ -342,6 +342,7 @@ pub fn update(ctx: UpdateCtx) !void {
             }
             if (targetFlower.?.state == 4 and targetFlower.?.hasPollen) {
                 targetFlower.?.hasPollen = false;
+                targetFlower.?.landing = 1;
                 // Saddlebags: keep foraging until the bag is full, then
                 // head home with the whole load in one trip.
                 beeAI.tripLoads +|= 1;

@@ -11,7 +11,7 @@ const std = @import("std");
 const locale = @import("localization.zig");
 
 /// Declaration order is the Steamworks display order: cheap early ones
-/// first (they show on the store page), hidden easter eggs last.
+/// first (they show on the store page), new releases append to preserve Steam localization indices.
 pub const Id = enum(u8) {
     first_drop,
     super_bloom,
@@ -35,6 +35,11 @@ pub const Id = enum(u8) {
     night_shift,
     dont_poke_the_hive,
     sticky_situation,
+    first_crate,
+    eight_petals,
+    honey_route,
+    four_queens,
+    royal_harvest,
 };
 
 pub const COUNT = @typeInfo(Id).@"enum".fields.len;
@@ -47,6 +52,7 @@ pub const Stat = enum(u8) {
     super_flowers_merged,
     rotten_cleared,
     max_bees_alive,
+    harvest_points,
 
     pub const COUNT = @typeInfo(Stat).@"enum".fields.len;
 
@@ -81,6 +87,7 @@ pub const Stats = struct {
     rottenCleared: u32 = 0,
     /// High-water mark of live bees.
     maxBeesAlive: u32 = 0,
+    harvestPoints: u32 = 0,
 
     pub fn get(self: *const Stats, stat: Stat) f64 {
         return switch (stat) {
@@ -89,6 +96,7 @@ pub const Stats = struct {
             .super_flowers_merged => @floatFromInt(self.superFlowersMerged),
             .rotten_cleared => @floatFromInt(self.rottenCleared),
             .max_bees_alive => @floatFromInt(self.maxBeesAlive),
+            .harvest_points => @floatFromInt(self.harvestPoints),
         };
     }
 
@@ -102,6 +110,7 @@ pub const Stats = struct {
             .super_flowers_merged => self.superFlowersMerged = asInt,
             .rotten_cleared => self.rottenCleared = asInt,
             .max_bees_alive => self.maxBeesAlive = asInt,
+            .harvest_points => self.harvestPoints = @min(asInt, HARVEST_GOAL),
         }
     }
 };
@@ -145,6 +154,30 @@ pub const NIGHT_SHIFT_MAX_LEVEL: u16 = 4;
 pub const HIVE_CLICKS_DONT_POKE: u32 = 20;
 pub const FULL_STORAGE_SECONDS: f32 = 60;
 
+pub const HARVEST_GOAL: u32 = 8400;
+
+// One award per productive five-second window. Never bank idle time or
+// multiply a single delivery by the size of a late-game honey multiplier.
+pub const Harvest = struct {
+    elapsed: f64 = 0,
+    delivered: bool = false,
+    pub fn tick(self: *Harvest, dt: f32, delivery: bool, stats: *Stats, crew: [4]u32, supers: u32) void {
+        if (stats.prestigeCount == 0 or stats.harvestPoints >= HARVEST_GOAL) return;
+        self.delivered = self.delivered or delivery;
+        self.elapsed += @min(0.5, dt);
+        if (self.elapsed < 5) return;
+        self.elapsed -= 5;
+        if (self.delivered) stats.harvestPoints = @min(HARVEST_GOAL, stats.harvestPoints + harvestRate(crew, supers));
+        self.delivered = false;
+    }
+};
+pub fn harvestRate(crew: [4]u32, supers: u32) u32 {
+    var rate: u32 = 2;
+    if (@min(crew[0], crew[1], crew[2], crew[3]) >= 100) rate += 1;
+    if (supers >= SUPER_FIELD_OF_GIANTS) rate += 1;
+    return rate;
+}
+
 pub const DEFS = [COUNT]Def{
     .{ .id = .first_drop, .api = "first_drop", .name_en = "First Drop", .name_pt = "Primeira Gota", .desc_en = "Earn 1,000 honey in total", .desc_pt = "Ganhe 1.000 de mel ao todo", .progress = .{ .stat = .lifetime_honey, .target = HONEY_FIRST_DROP } },
     .{ .id = .super_bloom, .api = "super_bloom", .name_en = "Super Bloom", .name_pt = "Superflorada", .desc_en = "Merge your first SUPER flower", .desc_pt = "Funda sua primeira SUPERflor", .progress = .{ .stat = .super_flowers_merged, .target = 1 } },
@@ -167,6 +200,11 @@ pub const DEFS = [COUNT]Def{
     .{ .id = .night_shift, .api = "night_shift", .name_en = "Night Shift", .name_pt = "Turno da Noite", .desc_en = "Max out Night Shift so the colony works through the whole night", .desc_pt = "Leve o Turno da Noite ao máximo: a colônia trabalha a noite inteira", .hidden = true },
     .{ .id = .dont_poke_the_hive, .api = "dont_poke_the_hive", .name_en = "Don't Poke the Hive", .name_pt = "Não Cutuque a Colmeia", .desc_en = "Click the hive 20 times in a row", .desc_pt = "Clique na colmeia 20 vezes seguidas", .hidden = true },
     .{ .id = .sticky_situation, .api = "sticky_situation", .name_en = "Sticky Situation", .name_pt = "Situação Pegajosa", .desc_en = "Sit at full honey storage for 60 seconds without spending", .desc_pt = "Fique com o armazém de mel cheio por 60 segundos sem gastar nada", .hidden = true },
+    .{ .id = .first_crate, .api = "first_crate", .name_en = "First Crate", .name_pt = "Primeira Caixa", .desc_en = "Earn 1,200 harvest points", .desc_pt = "Ganhe 1.200 pontos de colheita", .progress = .{ .stat = .harvest_points, .target = 1200 } },
+    .{ .id = .eight_petals, .api = "eight_petals", .name_en = "Eight Petals", .name_pt = "Oito Pétalas", .desc_en = "Grow all 8 SUPER types at once", .desc_pt = "Tenha os 8 tipos de SUPERflor vivos" },
+    .{ .id = .honey_route, .api = "honey_route", .name_en = "Honey Route", .name_pt = "Rota do Mel", .desc_en = "Earn 4,200 harvest points", .desc_pt = "Ganhe 4.200 pontos de colheita", .progress = .{ .stat = .harvest_points, .target = 4200 } },
+    .{ .id = .four_queens, .api = "four_queens", .name_en = "Four Queens", .name_pt = "Quatro Rainhas", .desc_en = "Keep 25,000 bees of each type at once", .desc_pt = "Tenha 25 mil abelhas de cada tipo" },
+    .{ .id = .royal_harvest, .api = "royal_harvest", .name_en = "Royal Harvest", .name_pt = "Colheita Real", .desc_en = "Earn 8,400 harvest points", .desc_pt = "Ganhe 8.400 pontos de colheita", .progress = .{ .stat = .harvest_points, .target = HARVEST_GOAL } },
 };
 
 comptime {
@@ -205,6 +243,7 @@ pub const Snapshot = struct {
     /// Live (non-rotten) SUPER flowers, and which types are represented
     /// (indexed by components.FlowerType: rose, tulip, dandelion).
     superFlowersAlive: u32 = 0,
+    superVarieties: u8 = 0,
     superTypesAlive: [3]bool = .{ false, false, false },
     /// Unspent Royal Jelly.
     availableJelly: u32 = 0,
@@ -219,6 +258,11 @@ pub const Snapshot = struct {
 
 pub fn isSatisfied(id: Id, s: *const Snapshot) bool {
     return switch (id) {
+        .first_crate => s.stats.harvestPoints >= 1200,
+        .honey_route => s.stats.harvestPoints >= 4200,
+        .royal_harvest => s.stats.harvestPoints >= HARVEST_GOAL,
+        .eight_petals => s.superVarieties >= 8,
+        .four_queens => @min(s.beeTypeCounts[0], s.beeTypeCounts[1], s.beeTypeCounts[2], s.beeTypeCounts[3]) >= 25000,
         .first_drop => s.stats.lifetimeHoney >= HONEY_FIRST_DROP,
         .local_business => s.stats.lifetimeHoney >= HONEY_LOCAL_BUSINESS,
         .liquid_gold => s.stats.lifetimeHoney >= HONEY_LIQUID_GOLD,
@@ -292,11 +336,51 @@ test "definitions are unique and consistent" {
         try std.testing.expectEqual(d.id, findByApi(d.api).?);
     }
     try std.testing.expectEqual(@as(?Id, null), findByApi("nope"));
-    // Hidden ones sit at the end of the display order.
-    var sawHidden = false;
-    for (&DEFS) |*d| {
-        if (d.hidden) sawHidden = true else try std.testing.expect(!sawHidden);
+    try std.testing.expectEqual(20, @intFromEnum(Id.sticky_situation));
+    try std.testing.expectEqual(21, @intFromEnum(Id.first_crate));
+}
+
+test "harvest pace with steady deliveries at 2, 3 and 4 points per window" {
+    for ([_]u32{ 2, 3, 4 }, [_]u32{ 350, 233, 175 }) |rate, minutes| {
+        var stats = Stats{ .prestigeCount = 1 };
+        var harvest = Harvest{};
+        const crew: [4]u32 = if (rate >= 3) @splat(100) else @splat(99);
+        const supers: u32 = if (rate == 4) 8 else 7;
+        var ticks: u32 = 0;
+        while (stats.harvestPoints < HARVEST_GOAL and ticks < 42000) : (ticks += 1) {
+            harvest.tick(0.5, ticks % 10 == 0, &stats, crew, supers);
+        }
+        try std.testing.expectEqual(minutes, ticks / 120);
+        try std.testing.expectEqual(HARVEST_GOAL * 10 / rate, ticks);
+        try std.testing.expect(isSatisfied(.royal_harvest, &.{ .stats = stats }));
     }
+}
+test "harvest requires prestige and fresh deliveries, even after a stall" {
+    var stats = Stats{};
+    var h = Harvest{};
+    const crew = [4]u32{ 100, 100, 100, 99 };
+    for (0..10) |_| h.tick(0.5, true, &stats, crew, 8);
+    try std.testing.expectEqual(0, stats.harvestPoints);
+    stats.prestigeCount = 1;
+    h.tick(3600, true, &stats, crew, 8);
+    try std.testing.expectEqual(0, stats.harvestPoints);
+    for (0..19) |_| h.tick(0.5, false, &stats, crew, 8);
+    try std.testing.expectEqual(3, stats.harvestPoints);
+}
+test "late game goals reward diversity and keep existing unlocks" {
+    var s = Snapshot{ .superVarieties = 7, .beeTypeCounts = .{ 25000, 25000, 25000, 24999 } };
+    var tracker = Tracker{};
+    tracker.unlocked[@intFromEnum(Id.sticky_situation)] = true;
+    var out: [COUNT]Id = undefined;
+    try std.testing.expect(!isSatisfied(.eight_petals, &s) and !isSatisfied(.four_queens, &s));
+    s.superVarieties = 8;
+    s.beeTypeCounts[3] += 1;
+    s.stats.harvestPoints = HARVEST_GOAL - 1;
+    _ = tracker.evaluate(&s, &out);
+    for ([_]Id{ .eight_petals, .four_queens, .sticky_situation, .first_crate, .honey_route }) |id| try std.testing.expect(tracker.isUnlocked(id));
+    s.stats.harvestPoints += 1;
+    try std.testing.expectEqualSlices(Id, &.{.royal_harvest}, tracker.evaluate(&s, &out));
+    try std.testing.expectEqual(0, tracker.evaluate(&s, &out).len);
 }
 
 test "a fresh profile satisfies nothing" {

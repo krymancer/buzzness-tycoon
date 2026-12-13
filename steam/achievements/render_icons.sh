@@ -212,8 +212,10 @@ for f in "$OUT"/256/*.png; do
   magick "$WORK/locked_$name" -filter Box -resize 64x64 -strip "$OUT/locked/$name"
 done
 
+node steam/achievements/harvest_icons.cjs
+
 # Contact sheet in Steamworks display order (same as src/achievements.zig).
-ORDER=(first_drop super_bloom full_crew local_business hive_mind wholesale long_live_the_queen liquid_gold field_of_giants botanical_trifecta circle_of_life land_baron well_read royal_treatment dynasty perennial bee_llionaire swarm night_shift dont_poke_the_hive sticky_situation)
+ORDER=(first_drop super_bloom full_crew local_business hive_mind wholesale long_live_the_queen liquid_gold field_of_giants botanical_trifecta circle_of_life land_baron well_read royal_treatment dynasty perennial bee_llionaire swarm night_shift dont_poke_the_hive sticky_situation first_crate eight_petals honey_route four_queens royal_harvest)
 tiles=()
 for n in "${ORDER[@]}"; do
   [ -f "$OUT/256/$n.png" ] || { echo "missing icon for $n" >&2; exit 1; }

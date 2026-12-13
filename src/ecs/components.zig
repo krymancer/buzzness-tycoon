@@ -183,6 +183,7 @@ pub const FlowerGrowth = struct {
     growthThreshold: f32,
     hasPollen: bool,
     pollenCooldown: f32,
+    landing: f32 = 0,
     pollenMultiplier: f32,
     flowerType: FlowerType,
     // SUPER flower: a 2x2 block of same-type flowers merged into one plant.

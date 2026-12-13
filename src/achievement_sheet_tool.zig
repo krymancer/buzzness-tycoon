@@ -48,7 +48,7 @@ pub fn main(init: std.process.Init) !void {
         \\## Achievements (in display order)
         \\
         \\Enter them in this order — Steam shows the first few on the store
-        \\page, so the cheap early ones go first and the hidden easter eggs
+        \\page, so the cheap early ones go first and new releases come
         \\last. *Progress* is the Steamworks "progress stat" (min 0, max as
         \\listed) that draws the bar on the achievement page.
         \\
@@ -191,6 +191,7 @@ fn statMeaning(stat: achievements.Stat) []const u8 {
         .prestige_count => "Times the player has prestiged.",
         .super_flowers_merged => "SUPER flowers merged, lifetime.",
         .rotten_cleared => "Rotten flowers cleared by gardener bees (Composting).",
+        .harvest_points => "Royal Harvest points earned after the first prestige.",
         .max_bees_alive => "High-water mark of live bees.",
     };
 }

@@ -28,6 +28,9 @@ pub var windowMode: WindowMode = .borderless;
 /// Gamepad cursor eases onto the hovered tile's center when the stick is
 /// released (persisted; toggled on the Options > Controls page).
 pub var cursorSnap: bool = true;
+
+pub const FlowerCards = enum(u8) { all, planting, off };
+pub var flowerCards: FlowerCards = .all;
 /// What the OS window is actually in right now.
 var applied: WindowMode = .windowed;
 

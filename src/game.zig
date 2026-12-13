@@ -22,6 +22,7 @@ const floating_text = @import("floating_text.zig");
 const upgrade_tree = @import("upgrade_tree.zig");
 const labs = @import("labs.zig");
 const prestige_mod = @import("prestige.zig");
+const weather = @import("weather.zig");
 const Sky = @import("sky.zig").Sky;
 const Ambient = @import("ambient.zig").Ambient;
 const clock = @import("clock.zig");
@@ -117,6 +118,9 @@ pub const Game = struct {
     /// Rules are cheap but the SUPER-flower census walks every flower, so
     /// they run a few times a second rather than every frame.
     achievementTimer: f32,
+    harvest: achievements.Harvest = .{},
+    harvestSupers: u32 = 0,
+    harvestCrew: [4]u32 = @splat(0),
     /// Consecutive clicks on the hive tile (any other click resets it).
     hiveClickStreak: u32,
     /// Seconds spent at full storage with no purchase.
@@ -267,6 +271,7 @@ pub const Game = struct {
             },
             // Dev: BT_OPEN_OPTIONS starts with the options panel open.
             .showOptions = env.get("BT_OPEN_OPTIONS") != null,
+            .showDiscoveries = env.get("BT_OPEN_DISCOVERIES") != null,
             // Dev: BT_OPEN_PLANT=x,y starts with the plant chooser open on a tile.
             .plantMenu = blk: {
                 var st: ui.plant_menu.State = .{};
@@ -333,6 +338,11 @@ pub const Game = struct {
 
         // Steam comes up after the save so offline unlocks can be re-asserted.
         steam.init(env);
+        if (!game.hasSavedGame and env.get("BT_LANG") == null) {
+            if (steam.gameLanguage()) |lang| if (locale.fromSteam(lang)) |supported| {
+                locale.set(supported);
+            };
+        }
         // Dev: BT_RESET_ACHIEVEMENTS=1 wipes local unlocks + stats (and the
         // Steam ones when connected) so triggers can be re-tested.
         if (env.get("BT_RESET_ACHIEVEMENTS") != null) {
@@ -437,7 +447,7 @@ pub const Game = struct {
             self.showDiscoveries = true;
         }
         // Keep the ambient audio bed looping in every state, and allow muting.
-        self.audio.update(clock.frameTime());
+        self.audio.update(clock.frameTime(), self.state == .playing and weather.raining(self.sky.timeOfDay()));
         if (rl.isKeyPressed(rl.KeyboardKey.n)) self.audio.toggleMute();
 
         // Alt+Enter toggles between windowed and the chosen fullscreen mode.
@@ -517,6 +527,7 @@ pub const Game = struct {
             .uiScale = ui_scale.user(),
             .uiScaleMax = ui_scale.maxUser(),
             .cursorSnap = settings.cursorSnap,
+            .flowerCards = settings.flowerCards,
         });
         switch (action) {
             .none => {},
@@ -531,6 +542,7 @@ pub const Game = struct {
             },
             .ui_scale => |s| ui_scale.setUser(s),
             .cursor_snap => |v| settings.cursorSnap = v,
+            .flower_cards => |v| settings.flowerCards = v,
         }
     }
 
@@ -1008,6 +1020,7 @@ pub const Game = struct {
                     const cost = if (self.plantMenu.brush) |f| f.stats().plantCost else 0;
                     meadow_overlay.drawBrushCursor(&self.grid, &self.textures, .{
                         .brush = self.plantMenu.brush,
+                        .showCard = settings.flowerCards != .off,
                         .eraser = self.plantMenu.eraser,
                         .remover = self.plantMenu.remover,
                         .x = tile.x,
@@ -1018,7 +1031,7 @@ pub const Game = struct {
                         .cost = cost,
                         .afford = self.resources.honey >= cost,
                     }, self.width, @floatCast(rl.getTime()));
-                } else meadow_overlay.drawBonusLabel(&self.grid, tile.x, tile.y, self.width);
+                } else if (settings.flowerCards == .all) meadow_overlay.drawFlower(&self.world, tile.x, tile.y);
             }
         }
     }
@@ -1054,7 +1067,7 @@ pub const Game = struct {
         self.cachedHoneyFactor = self.getBeehiveHoneyFactor();
 
         try lifespan_system.update(&self.world, deltaTime);
-        try flower_growth_system.update(&self.world, deltaTime);
+        try flower_growth_system.update(&self.world, deltaTime, weather.growthFactor(self.sky.timeOfDay()));
 
         if (ui.plant_menu.planningEnabled) {
             meadow_plan.width = self.gridWidth;
@@ -1097,6 +1110,7 @@ pub const Game = struct {
         } else {
             self.fullStorageSeconds = 0;
         }
+        self.harvest.tick(deltaTime, frameHoneyGain > 0, &self.stats, self.harvestCrew, self.harvestSupers);
         self.achievementTimer += deltaTime;
         if (self.achievementTimer >= 0.5) {
             self.achievementTimer = 0;
@@ -1136,7 +1150,14 @@ pub const Game = struct {
 
             self.grid.draw(self.sky.worldTint());
 
-            try render_system.draw(&self.world, self.grid.offset, self.grid.scale, self.sky.worldTint(), self.upgradeTree.level(upgrade_tree.AURA_ID), self.labs.auraReach, &self.textures);
+            const aura = self.upgradeTree.level(upgrade_tree.AURA_ID);
+            const hive = @import("meadow_art.zig").Hive.fromLevels(
+                self.upgradeTree.level(upgrade_tree.STORAGE_ID),
+                self.upgradeTree.level(upgrade_tree.HONEY_DOUBLER_ID),
+                aura,
+                self.stats.prestigeCount,
+            );
+            try render_system.draw(&self.world, self.grid.offset, self.grid.scale, self.sky.worldTint(), aura, self.labs.auraReach, hive, &self.textures);
 
             self.floatingTexts.draw(self.grid.offset, self.grid.scale);
 
@@ -1148,6 +1169,10 @@ pub const Game = struct {
 
             // Floating pollen dust / fireflies over the light wash so they glow.
             self.ambient.draw(self.sky.nightFactor());
+            if (weather.raining(self.sky.timeOfDay())) {
+                weather.draw(self.width, self.height, @floatCast(clock.time()));
+                if (!self.inMenuContext()) weather.badge();
+            }
 
             if (ui.plant_menu.planningEnabled) self.drawGardenTools();
 
@@ -1209,7 +1234,7 @@ pub const Game = struct {
         }
 
         if (self.showDiscoveries) {
-            if (ui.discoveries_view.draw(.{ .screenWidth = self.width, .screenHeight = self.height, .tracker = &self.achievementTracker, .stats = &self.stats }) == .close) self.showDiscoveries = false;
+            if (ui.discoveries_view.draw(.{ .screenWidth = self.width, .screenHeight = self.height, .tracker = &self.achievementTracker, .stats = &self.stats, .harvestCrew = self.harvestCrew, .harvestSupers = self.harvestSupers }) == .close) self.showDiscoveries = false;
         }
         if (self.showPrestigeDialog) {
             try self.drawAndHandlePrestigeDialog();
@@ -1473,6 +1498,9 @@ pub const Game = struct {
 
     /// Tear down the world and restore a fresh run (keeps prestige state).
     fn resetRun(self: *@This()) !void {
+        self.harvest = .{};
+        self.harvestSupers = 0;
+        self.harvestCrew = @splat(0);
         meadow_plan.reset();
         adjacency.invalidate();
         self.plantMenu = .{};
@@ -1543,7 +1571,7 @@ pub const Game = struct {
     /// Sample the rules' inputs and unlock whatever newly qualifies.
     fn evaluateAchievements(self: *@This()) void {
         var superAlive: u32 = 0;
-        var superTypes = [3]bool{ false, false, false };
+        var superTypes = [_]bool{false} ** components.FlowerType.count;
         var it = self.world.iterateFlowers();
         while (it.next()) |entity| {
             const growth = self.world.getFlowerGrowth(entity) orelse continue;
@@ -1555,12 +1583,17 @@ pub const Game = struct {
         var beeTypes: [4]u32 = undefined;
         for (self.cachedBeeTypeCounts, 0..) |n, i| beeTypes[i] = @intCast(@min(n, std.math.maxInt(u32)));
 
+        self.harvestSupers = superAlive;
+        self.harvestCrew = beeTypes;
+        var varieties: u8 = 0;
+        for (superTypes) |alive| varieties += @intFromBool(alive);
         const snapshot = achievements.Snapshot{
             .stats = self.stats,
             .beesAlive = @intCast(@min(self.cachedBeeCount, std.math.maxInt(u32))),
             .beeTypeCounts = beeTypes,
             .superFlowersAlive = superAlive,
-            .superTypesAlive = superTypes,
+            .superTypesAlive = superTypes[0..3].*,
+            .superVarieties = varieties,
             .availableJelly = @intCast(@min(self.prestige.availableJelly(), std.math.maxInt(u32))),
             .largestPurchase = self.largestPurchase,
             .allOneShotNodesOwned = self.upgradeTree.allOneShotsOwned(),
@@ -1745,6 +1778,7 @@ pub const Game = struct {
             .music_volume = self.audio.musicVolume,
             .fx_volume = self.audio.fxVolume,
             .cursor_snap = settings.cursorSnap,
+            .flower_cards = @intFromEnum(settings.flowerCards),
             .honey = self.resources.honey,
             .honey_capacity = self.resources.honeyCapacity,
             .storage_level = self.resources.storageLevel,
@@ -1869,6 +1903,7 @@ pub const Game = struct {
         self.audio.setMusicVolume(finiteInRange(data.music_volume, 0, 1, 0.7));
         self.audio.setFxVolume(finiteInRange(data.fx_volume, 0, 1, 0.7));
         settings.cursorSnap = data.cursor_snap;
+        settings.flowerCards = std.enums.fromInt(settings.FlowerCards, data.flower_cards) orelse .all;
 
         self.world.deinit();
         self.world = World.init(self.allocator);
