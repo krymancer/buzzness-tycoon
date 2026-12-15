@@ -47,6 +47,14 @@ pub const Resources = struct {
         };
     }
 
+    /// One-off prizes must not inflate the income used to price the next prize.
+    pub fn addBonus(self: *@This(), amount: f32) f32 {
+        const before = self.honey;
+        const room = if (config.honey_cap_enabled) @max(0, self.honeyCapacity - before) else amount;
+        self.honey += @min(room, amount);
+        return self.honey - before;
+    }
+
     pub fn addHoney(self: *@This(), amount: f32) void {
         if (config.honey_cap_enabled) {
             self.honey = @min(self.honey + amount, self.honeyCapacity);
@@ -135,4 +143,12 @@ test "purchase waits distinguish storage blockers from income" {
     r.honey = 500;
     try std.testing.expectEqual(@as(?f64, null), r.purchaseWait(600));
     try std.testing.expectEqual(@as(?f64, 0), r.purchaseWait(500));
+}
+
+test "golden prizes respect capacity without inflating production" {
+    var r = Resources.init();
+    r.honey = r.honeyCapacity - 20;
+    try std.testing.expectEqual(@as(f32, 20), r.addBonus(100));
+    try std.testing.expectEqual(@as(f32, 0), r.addBonus(100));
+    try std.testing.expectEqual(@as(f32, 0), r.honeyThisSecond);
 }

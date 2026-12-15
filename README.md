@@ -15,11 +15,25 @@ The meadow is meant to be relaxing to leave running:
 - **Fireflies** — daytime pollen dust warms into glowing fireflies at night.
 - **Procedural audio** — a gentle synthesized music-box loop plus soft pentatonic chimes when honey is delivered. No sample assets; it's all generated at startup.
 
+## Bee TV
+
+Bea Buzz, Bud Bloom and Polly Pollen report on the hive. Hover over the ticker to pause the headlines. Hover over the animated portrait or station logo to see the cast. Bea hosts viewer votes, Bud covers golden flowers, and Polly calls the Hive Challenge. After 45 seconds in the meadow, a viewer vote interrupts the broadcast. Pick one bonus within 25 seconds using the mouse or controller cursor.
+
+- **Honey Rush** gives 50% more honey per delivery for 20 seconds.
+- **Super Bloom** doubles growth and pollen refill for 20 seconds, stacking with rain.
+
+Skipping a vote costs nothing. The next vote starts 150 meadow seconds after the offer or bonus ends. Golden flower alerts pause this countdown. Offers wait while menus are open. Active boosts follow simulation time. Broadcasts reset on ascension or restart.
+
+### Special broadcasts
+
+- **Golden Flower Alert** appears every 100–200 meadow seconds, waiting for other events to finish. Select Find to center the camera, then pick the glowing flower within 12 seconds. It pays one minute of current income with a minimum of 100 honey, limited to available storage. If storage is full, spend honey first.
+- **Hive Challenge** starts 30 meadow seconds after a vote or its boost ends. Make two deliveries per bee in the starting swarm (minimum three total) within 45 seconds to win both boosts for 20 seconds. Only bee deliveries with the meadow open count. Missing the target costs nothing.
+
 ## Meadow bonuses
 
 In Options → General → Flower cards, choose All (default), Planting (previews only), or Off (keep the price without the stats). Hover a flower to see its life, pollen supply and yield after placement bonuses. The preview excludes bee and lab multipliers. A planting brush previews the layout before planting. Gold tiles mark a connected group of three or more flowers of one kind.
 
-A daily shower runs from phase 0.38 to 0.48. During rain, growth and pollen replenishment are 25% faster. Storage adds two honey sheds and a second storey at level 5. Honey Doubler powers a windmill, Lab Aura adds a glass tower, and your first ascension unlocks a permanent crown. Each addition reflects its own upgrade, so rebuilding after ascension leaves the crown in place. Returning bees have short golden trails at close zoom, limited to 32 carriers and disabled above 512 simulated bees. Large swarms show a representative sample of up to 256–4,096 bees depending on zoom and window size. This only affects rendering.
+Bee TV scrolls hive news and tips below the honey meter. Its weather panel shows a 15-second forecast before each daily shower, then counts down the remaining rain time. Showers last 30 seconds on a normal five-minute day. During rain, growth and pollen replenishment are 25% faster. Storage adds two honey sheds and a second storey at level 5. Honey Doubler powers a windmill, Lab Aura adds a glass tower, and your first ascension unlocks a permanent crown. Each addition reflects its own upgrade, so rebuilding after ascension leaves the crown in place. Returning bees have short golden trails at close zoom, limited to 32 carriers and disabled above 512 simulated bees. Large swarms show a representative sample of up to 256–4,096 bees depending on zoom and window size. This only affects rendering.
 
 ## Royal Harvest
 

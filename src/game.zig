@@ -22,6 +22,7 @@ const floating_text = @import("floating_text.zig");
 const upgrade_tree = @import("upgrade_tree.zig");
 const labs = @import("labs.zig");
 const prestige_mod = @import("prestige.zig");
+const golden = @import("golden_flower.zig");
 const weather = @import("weather.zig");
 const Sky = @import("sky.zig").Sky;
 const Ambient = @import("ambient.zig").Ambient;
@@ -94,6 +95,8 @@ pub const Game = struct {
     cachedBeeCount: usize,
     cachedBeeTypeCounts: [4]usize,
     cachedFlowerCount: usize,
+    collectingGold: bool = false,
+    broadcast: @import("bee_tv.zig").State = .{},
     cachedHoneyFactor: f32,
 
     metrics: Metrics,
@@ -241,6 +244,8 @@ pub const Game = struct {
         }
 
         ui.plant_menu.planningEnabled = true;
+        golden.reset();
+        golden.devSpawnNow = env.get("BT_GOLDEN") != null;
         meadow_plan.reset();
         adjacency.invalidate();
         const savePath = try save.path(allocator, env);
@@ -305,6 +310,7 @@ pub const Game = struct {
             .cachedBeeCount = 0,
             .cachedBeeTypeCounts = .{ 0, 0, 0, 0 },
             .cachedFlowerCount = 0,
+            .broadcast = if (env.get("BT_CHALLENGE") != null) .{ .remaining = 120, .challenge = .{ .pending = true } } else .{ .remaining = if (env.get("BT_BEE_TV") != null) 0 else 45 },
             .cachedHoneyFactor = 1.0,
 
             .clickStartPos = rl.Vector2.init(0, 0),
@@ -628,6 +634,29 @@ pub const Game = struct {
         }
         const mousePos = input.pointerPos();
         const mouseInPanel = input.pointerInUi();
+        if (self.collectingGold) {
+            self.collectingGold = input.confirmDown();
+            return;
+        }
+        if (golden.active and !mouseInPanel and input.confirmPressed()) {
+            var center = self.tileCenter(golden.x, golden.y);
+            center.y -= 8 * self.grid.scale;
+            if (rl.checkCollisionPointCircle(mousePos, center, @max(15, 17 * self.grid.scale))) {
+                self.collectingGold = true;
+                self.isDragging = false;
+                input.consumeConfirm();
+                if (!self.resources.isAtCapacity()) {
+                    if (golden.tryClaim(golden.x, golden.y, self.resources.honeyPerSec)) |reward| {
+                        const stored = self.resources.addBonus(reward);
+                        self.prestige.trackHoney(stored);
+                        self.stats.lifetimeHoney += stored;
+                        self.floatingTexts.spawn(@floatFromInt(golden.x), @floatFromInt(golden.y), stored) catch {};
+                        self.audio.playCollect();
+                    }
+                }
+                return;
+            }
+        }
 
         if (ui.plant_menu.planningEnabled and self.plantMenu.brushActive()) {
             self.isDragging = false;
@@ -1064,10 +1093,14 @@ pub const Game = struct {
         }
 
         // Cache honey factor once per frame (draw re-uses this — no double lookup).
-        self.cachedHoneyFactor = self.getBeehiveHoneyFactor();
+        const visible = !self.inMenuContext();
+        const challenge = &self.broadcast.challenge;
+        if (visible) golden.update(deltaTime, self.gridWidth, self.gridHeight, self.broadcast.mode == .regular and challenge.left <= 0);
+        self.broadcast.update(deltaTime, visible and !golden.active, self.cachedBeeCount);
+        self.cachedHoneyFactor = self.getBeehiveHoneyFactor() * self.broadcast.honeyFactor();
 
         try lifespan_system.update(&self.world, deltaTime);
-        try flower_growth_system.update(&self.world, deltaTime, weather.growthFactor(self.sky.timeOfDay()));
+        try flower_growth_system.update(&self.world, deltaTime, weather.growthFactor(self.sky.timeOfDay()) * self.broadcast.growthFactor());
 
         if (ui.plant_menu.planningEnabled) {
             meadow_plan.width = self.gridWidth;
@@ -1075,6 +1108,7 @@ pub const Game = struct {
             adjacency.refresh(&self.world, self.gridWidth, self.gridHeight);
         }
         var frameHoneyGain: f32 = 0;
+        var deliveries: usize = 0;
         try bee_ai_system.update(.{
             .world = &self.world,
             .deltaTime = deltaTime,
@@ -1089,7 +1123,9 @@ pub const Game = struct {
             .honeyFactor = self.cachedHoneyFactor,
             .nightFactor = self.sky.nightFactor(),
             .frameHoneyGain = &frameHoneyGain,
+            .deliveries = &deliveries,
         });
+        if (visible) challenge.record(deliveries);
         try flower_spawning_system.update(&self.world, deltaTime, self.grid.offset, self.grid.scale, self.gridWidth, self.gridHeight, self.textures);
 
         self.cachedBeeCount = @intCast(self.world.bees.total());
@@ -1169,21 +1205,8 @@ pub const Game = struct {
 
             // Floating pollen dust / fireflies over the light wash so they glow.
             self.ambient.draw(self.sky.nightFactor());
-            if (weather.raining(self.sky.timeOfDay())) {
-                weather.draw(self.width, self.height, @floatCast(clock.time()));
-                if (!self.inMenuContext()) weather.badge();
-            }
-
-            if (ui.plant_menu.planningEnabled) self.drawGardenTools();
-
-            // Draw HUD (reuses this frame's cached factor)
-            const honeyFactor = self.cachedHoneyFactor;
-            const night = self.sky.nightFactor();
-            if (self.hud.draw(&self.resources, honeyFactor, night, bee_ai_system.nightHoneyMul(night), self.width, !self.inMenuContext(), &self.upgradeTree, self.prestige.costMul(), self.stats.prestigeCount)) {
-                try self.purchaseUpgrade(upgrade_tree.STORAGE_ID);
-            }
-
-            // Draw the floating action HUD (bee column, tree button, passives)
+            const phase = self.sky.timeOfDay();
+            if (weather.raining(phase)) weather.draw(self.width, self.height, @floatCast(clock.time()));
             const sideCtx = ui.ActionHudContext{
                 .screenWidth = self.width,
                 .screenHeight = self.height,
@@ -1199,6 +1222,28 @@ pub const Game = struct {
                 .prestigeCostMul = self.prestige.costMul(),
                 .inputEnabled = !self.inMenuContext(),
             };
+            if (sideCtx.inputEnabled) {
+                if (ui.action_hud.drawNews(sideCtx, phase, &self.broadcast)) {
+                    const center = self.tileCenter(golden.x, golden.y);
+                    const delta = rl.Vector2.init(self.width / 2 - center.x, self.height / 2 - center.y);
+                    self.cameraOffset.x += delta.x;
+                    self.cameraOffset.y += delta.y;
+                    self.grid.offset.x += delta.x;
+                    self.grid.offset.y += delta.y;
+                    self.translateBees(delta);
+                }
+            }
+
+            if (ui.plant_menu.planningEnabled) self.drawGardenTools();
+
+            // Draw HUD (reuses this frame's cached factor)
+            const honeyFactor = self.cachedHoneyFactor;
+            const night = self.sky.nightFactor();
+            if (self.hud.draw(&self.resources, honeyFactor, night, bee_ai_system.nightHoneyMul(night), self.width, !self.inMenuContext(), &self.upgradeTree, self.prestige.costMul(), self.stats.prestigeCount)) {
+                try self.purchaseUpgrade(upgrade_tree.STORAGE_ID);
+            }
+
+            // Draw the floating action HUD (bee column, tree button, passives)
             const sideAction = ui.action_hud.draw(sideCtx);
             switch (sideAction) {
                 .none => {},
@@ -1498,6 +1543,9 @@ pub const Game = struct {
 
     /// Tear down the world and restore a fresh run (keeps prestige state).
     fn resetRun(self: *@This()) !void {
+        self.broadcast = .{};
+        golden.reset();
+        self.collectingGold = false;
         self.harvest = .{};
         self.harvestSupers = 0;
         self.harvestCrew = @splat(0);

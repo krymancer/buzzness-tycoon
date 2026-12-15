@@ -32,9 +32,8 @@ fn randomWait() f32 {
     return SPAWN_MIN + (SPAWN_MAX - SPAWN_MIN) * @as(f32, @floatFromInt(rl.getRandomValue(0, 1000))) / 1000.0;
 }
 
-/// Tick. Returns true when the flower just vanished unclicked (so callers
-/// can stay quiet) — the spawn position avoids the hive tile.
-pub fn update(dt: f32, gridW: usize, gridH: usize) void {
+/// Defer a new spawn while another broadcast occupies the event panel.
+pub fn update(dt: f32, gridW: usize, gridH: usize, available: bool) void {
     if (active) {
         lifeLeft -= dt;
         if (lifeLeft <= 0) {
@@ -47,7 +46,8 @@ pub fn update(dt: f32, gridW: usize, gridH: usize) void {
         devSpawnNow = false;
         nextIn = 0;
     }
-    nextIn -= dt;
+    nextIn = @max(0, nextIn - dt);
+    if (!available) return;
     if (nextIn > 0 or gridW < 3 or gridH < 3) return;
     const hx: i32 = @intCast((gridW - 1) / 2);
     const hy: i32 = @intCast((gridH - 1) / 2);
@@ -81,19 +81,22 @@ pub fn reward(honeyPerSec: f32) f32 {
 test "spawns after its wait, expires, and pays a minute of income" {
     reset();
     nextIn = 1.0;
-    update(0.5, 17, 17);
+    update(0.5, 17, 17, true);
     try std.testing.expect(!active);
-    update(0.6, 17, 17);
+    update(0.6, 17, 17, false);
+    try std.testing.expect(!active);
+    update(0, 17, 17, true);
     try std.testing.expect(active);
     try std.testing.expect(!(x == 8 and y == 8));
     try std.testing.expectEqual(@as(?f32, null), tryClaim(x + 1, y, 10));
     try std.testing.expectEqual(@as(f32, 600), tryClaim(x, y, 10).?);
     try std.testing.expect(!active);
+    try std.testing.expect(tryClaim(x, y, 10) == null);
     try std.testing.expectEqual(REWARD_MIN, reward(0));
     // Left alone it goes away on its own.
     nextIn = 0;
-    update(0.01, 17, 17);
+    update(0.01, 17, 17, true);
     try std.testing.expect(active);
-    update(LIFETIME + 1, 17, 17);
+    update(LIFETIME + 1, 17, 17, true);
     try std.testing.expect(!active);
 }
