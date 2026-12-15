@@ -433,6 +433,8 @@ test "save data survives an atomic round trip" {
     defer original.deinit(std.testing.allocator);
     try original.plans.append(std.testing.allocator, .{ .x = 4, .y = 8, .flower_type = 7 });
     try original.plans.append(std.testing.allocator, .{ .x = 5, .y = 8, .flower_type = 3 });
+    original.calendar.archive[0] = .migration;
+    original.calendar.archive[1] = .autumn;
     original.shop_levels[2] = 3;
     original.stats.lifetimeHoney = 2.5e12;
     original.stats.prestigeCount = 6;
@@ -526,6 +528,8 @@ test "flower lines without the is_super field still parse (old saves)" {
     var restored = try read(std.testing.allocator, std.testing.io, save_path);
     defer restored.deinit(std.testing.allocator);
     try std.testing.expectEqual(@as(u8, 0), restored.flower_cards);
+    try std.testing.expectEqual(@as(i64, 0), restored.saved_at);
+    try std.testing.expectEqual(@as(f64, 0), restored.calendar.seconds);
 
     // A legacy master volume seeds both channels.
     try std.testing.expectEqual(@as(f32, 0.4), restored.music_volume);

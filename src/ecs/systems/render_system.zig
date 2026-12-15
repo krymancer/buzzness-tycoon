@@ -296,8 +296,14 @@ pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl
             drawDisc(disc, cx, cy - 10 * gridScale / 3.0, r, r * 0.7, rl.Color.init(255, 226, 120, @intFromFloat(120 + 80 * pulse)));
         }
         const bob = @sin(time * 4.0) * 3.0 * gridScale / 3.0;
-        const gold = rl.Color.init(255, 222, 96, 255);
-        drawSpriteAtGridPosition(textures.rose, gx, gy, rl.Rectangle.init(128, 0, 32, 32), 2.4 + 0.2 * pulse, gold, gridOffset, gridScale, bob);
+        const gold = if (golden_flower.rainbow) rl.colorFromHSV(@mod(time * 96, 360), 0.68, 1) else rl.Color.init(255, 222, 96, 255);
+        drawSpriteAtGridPosition(if (golden_flower.rainbow) textures.getFlowerTexture(.iris) else textures.rose, gx, gy, rl.Rectangle.init(128, 0, 32, 32), 2.4 + 0.2 * pulse, gold, gridOffset, gridScale, bob);
+        if (golden_flower.rainbow) {
+            for (0..8) |i| {
+                const angle = time * 2 + @as(f32, @floatFromInt(i)) * 0.785398;
+                rl.drawCircleV(.{ .x = cx + 16 * gridScale * @cos(angle), .y = cy - 9 * gridScale + 14 * gridScale * @sin(angle) }, @max(2, gridScale * 1.4), rl.colorFromHSV(@as(f32, @floatFromInt(i)) * 45, 0.6, 1));
+            }
+        }
         // Timer ring.
         const frac = std.math.clamp(golden_flower.lifeLeft / golden_flower.LIFETIME, 0, 1);
         const rr = 22 * gridScale / 3.0 * 2.0;

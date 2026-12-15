@@ -46,3 +46,27 @@ pub fn update(world: *World, deltaTime: f32, weatherFactor: f32, migrating: bool
         }
     }
 }
+
+test "butterflies speed spent pollen with rain but leave seedlings alone" {
+    const c = @import("../components.zig");
+    var world = World.init(std.testing.allocator);
+    defer world.deinit();
+    const e = try world.createEntity();
+    try world.addGridPosition(e, c.GridPosition.init(1, 1));
+    try world.addFlowerGrowth(e, c.FlowerGrowth.init(.rose));
+    const g = world.getFlowerGrowth(e).?;
+    g.state = 4;
+    g.hasPollen = false;
+    g.timeAlive = 0;
+    g.growthRate = 1;
+    g.pollenCooldown = 1.6;
+    try update(&world, 1, 1.25, false);
+    try std.testing.expect(!g.hasPollen);
+    g.timeAlive = 0;
+    try update(&world, 1, 1.25, true);
+    try std.testing.expect(g.hasPollen);
+    g.state = 0;
+    g.growthThreshold = 5;
+    try update(&world, 1, 1.25, true);
+    try std.testing.expectEqual(@as(f32, 1.25), g.timeAlive);
+}

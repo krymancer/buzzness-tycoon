@@ -99,3 +99,39 @@ pub fn village(a: *const State, center: rl.Vector2, scale: f32) void {
         rl.drawCircleV(.{ .x = x + 11 * s, .y = y + 7 * s }, 2 * s, C.yellow);
     }
 }
+
+/// A little traveling shop and a royal fly-by. Both stay clear of the hive roof.
+pub fn visitors(a: *const State, center: rl.Vector2, scale: f32, bee: rl.Texture) void {
+    if (!a.merchant() and !a.queen()) return;
+    const s = scale / 2;
+    const t: f32 = @floatCast(clock.time());
+    const x = center.x + @sin(t * 0.85) * 9 * s;
+    const y = center.y + (28 + @sin(t * 3) * 2) * s;
+    if (a.queen()) {
+        rl.drawTexturePro(bee, rl.Rectangle.init(0, 0, 32, 32), rl.Rectangle.init(x - 15 * s, y - 15 * s, 30 * s, 30 * s), .{ .x = 0, .y = 0 }, 0, C.yellow);
+        @import("ui/icons.zig").drawCrown(x, y - 10 * s, 13 * s, C.yellow, C.maroon);
+    } else {
+        // Teal shell, brass clasp and two saddlebags.
+        for ([_]f32{ -1, 1 }) |side| {
+            rl.drawLineEx(.{ .x = x + side * 3 * s, .y = y - 5 * s }, .{ .x = x + side * 7 * s, .y = y - 12 * s }, s, C.crust);
+            rl.drawCircleV(.{ .x = x + side * 7 * s, .y = y - 12 * s }, 1.5 * s, C.yellow);
+            rl.drawRectangleRec(rl.Rectangle.init(x + side * 10 * s - 3 * s, y - 2 * s, 6 * s, 8 * s), C.peach);
+        }
+        rl.drawCircleV(.{ .x = x, .y = y }, 10 * s, C.crust);
+        rl.drawCircleV(.{ .x = x, .y = y }, 8 * s, C.teal);
+        rl.drawRectangleRec(rl.Rectangle.init(x - s, y - 6 * s, 2 * s, 14 * s), C.crust);
+        rl.drawCircleV(.{ .x = x, .y = y - 6 * s }, 6 * s, C.crust);
+        for ([_]f32{ -1, 1 }) |side| rl.drawCircleV(.{ .x = x + side * 2 * s, .y = y - 6 * s }, s, C.text);
+        rl.drawCircleV(.{ .x = x, .y = y + 2 * s }, 2 * s, C.yellow);
+    }
+}
+
+pub fn flurry(w: f32, h: f32) void {
+    const t: f32 = @floatCast(clock.time());
+    for (0..140) |i| {
+        const n: f32 = @floatFromInt(i);
+        const y = @mod(n * 127 + t * (68 + @mod(n, 37)), h + 8);
+        const x = @mod(n * 263 + @sin(t * 2 + n) * 10 - t * 39, w + 8);
+        rl.drawCircleV(.{ .x = x, .y = y }, 1 + @mod(n, 3), rl.colorAlpha(rl.Color.white, 0.7));
+    }
+}

@@ -35,6 +35,7 @@ pub const State = struct {
     away: i64 = 0,
     earned: f32 = 0,
     celebration: f32 = 0,
+    achievement: ?[:0]const u8 = null,
     notice: f32 = 0,
 
     pub fn season(self: *const State) Season {
@@ -96,7 +97,7 @@ pub const State = struct {
         }
     }
     pub fn upgradeCost(self: *const State) f32 {
-        return @as(f32, @floatFromInt(self.studio + 1)) * 125;
+        return @as(f32, @floatFromInt(self.studio + 1)) * @as(f32, if (self.merchant()) 100 else 125);
     }
     pub const Action = enum { buy, sell, upgrade, trade, royal };
     pub fn act(self: *State, action: Action, r: *Resources) bool {
@@ -174,7 +175,7 @@ pub fn headline(e: Event) [:0]const u8 {
         .autumn => tr("Autumn · Leaves announce plans to leave", "Outono · Folhas tiram férias coletivas"),
         .winter => tr("Winter · Six tiny socks per bee, please", "Inverno · Seis meias por abelha, por favor"),
         .migration => tr("Butterfly commute · Pollen refills 50% faster", "Migração · Reposição de pólen 50% mais rápida"),
-        .merchant => tr("Beetle Bazaar · Seasonal deal in the paper", "Bazar do Besouro · Oferta no jornal"),
+        .merchant => tr("Beetle Bazaar · 20% off studio upgrades", "Bazar do Besouro · Estúdio com 20% de desconto"),
         .queen => tr("Royal visit · Show your contract in the paper", "Visita real · Mostre o contrato no jornal"),
         .order => tr("Contract complete · Neighbors send a thank-you buzz", "Contrato cumprido · Vizinhos agradecem"),
         .studio => tr("Studio expanded · The microphone is still sticky", "Estúdio ampliado · Microfone ainda grudento"),
@@ -186,4 +187,41 @@ pub fn headline(e: Event) [:0]const u8 {
 
 pub fn now(io: std.Io) i64 {
     return @intCast(@divTrunc(std.Io.Clock.now(.real, io).nanoseconds, std.time.ns_per_s));
+}
+
+pub fn offlineReward(rate: f32, away: i64, occupied: bool) f32 {
+    if (!occupied or away < 60 or !std.math.isFinite(rate) or rate <= 0) return 0;
+    const seconds: f32 = @floatFromInt(@min(3600, away));
+    return @min(std.math.floatMax(f32), rate * 0.1 * seconds);
+}
+
+test "return edition never pays for clock reversal, empty hives or time over an hour" {
+    try std.testing.expectEqual(@as(f32, 0), offlineReward(10, -1, true));
+    try std.testing.expectEqual(@as(f32, 0), offlineReward(10, 59, true));
+    try std.testing.expectEqual(@as(f32, 0), offlineReward(10, 3600, false));
+    try std.testing.expectEqual(@as(f32, 60), offlineReward(10, 60, true));
+    try std.testing.expectEqual(@as(f32, 3600), offlineReward(10, 999999, true));
+}
+
+test "studio upgrade cap and merchant deal survive invalid repeat purchases" {
+    var a = State{};
+    var r = Resources.init();
+    r.honey = 2000;
+    try std.testing.expect(!a.act(.trade, &r));
+    for (0..3) |_| try std.testing.expect(a.act(.upgrade, &r));
+    try std.testing.expect(!a.act(.upgrade, &r));
+    a.tick(100, 0);
+    try std.testing.expect(a.act(.trade, &r));
+    try std.testing.expect(!a.act(.trade, &r));
+    try std.testing.expectApproxEqAbs(@as(f32, 1.30), a.factor(), 0.0001);
+    try std.testing.expectEqual(@as(f32, 1225), r.honey);
+}
+
+test "temporary beetle sale only discounts studio purchases during the visit" {
+    var a = State{ .seconds = 94 };
+    try std.testing.expectEqual(@as(f32, 125), a.upgradeCost());
+    a.tick(1, 0);
+    try std.testing.expectEqual(@as(f32, 100), a.upgradeCost());
+    a.tick(60, 0);
+    try std.testing.expectEqual(@as(f32, 125), a.upgradeCost());
 }

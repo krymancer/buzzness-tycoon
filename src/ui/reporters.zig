@@ -10,12 +10,14 @@ pub const Host = enum {
     bea,
     bud,
     polly,
+    misty,
 
     fn accent(self: Host) rl.Color {
         return switch (self) {
             .bea => C.pink,
             .bud => C.green,
             .polly => C.sky,
+            .misty => C.mauve,
         };
     }
 
@@ -24,6 +26,7 @@ pub const Host = enum {
             .bea => tr("Bea Buzz", "Bia Zum"),
             .bud => tr("Bud Bloom", "Flor Lima"),
             .polly => tr("Polly Pollen", "Poli Pólen"),
+            .misty => tr("Misty", "Garoa"),
         };
     }
 };
@@ -112,20 +115,27 @@ pub fn draw(host: Host, x: i32, y: i32, s: i32, live: bool) void {
             rl.drawRectangle(x + 5 * s, y + 10 * s, 2 * s, 2 * s, C.crust);
         },
         .bud => paint(&hat, x, y, s, host, false, false),
+        .misty => {
+            rl.drawRectangle(x + 2 * s, y + 3 * s, 14 * s, 2 * s, C.mauve);
+            rl.drawRectangle(x + 4 * s, y + s, 10 * s, 2 * s, C.lavender);
+            rl.drawRectangle(x + 7 * s, y, 4 * s, 5 * s, C.sky);
+            rl.drawRectangle(x, y + 5 * s, 18 * s, s, C.crust);
+            rl.drawRectangle(x + 16 * s, y + 6 * s, s, 10 * s, C.mauve);
+        },
         .polly => paint(&goggles, x, y + 2 * s, s, host, false, false),
     }
 }
 
 pub fn cast(active: Host, width: f32, height: f32, event: bool) void {
     const y: i32 = if (event) 149 else 104;
-    const col: i32 = @intFromFloat(@min(131, width / 3));
+    const col: i32 = @intFromFloat(@min(131, width / 4));
     const room = height - 398 - @as(f32, @floatFromInt(y));
-    const short = room < 126;
+    const short = room < 126 or col < 90;
     if (room < 52) return;
-    const panel = rl.Rectangle.init(12, @floatFromInt(y), @floatFromInt(col * 3), if (short) 52 else 126);
+    const panel = rl.Rectangle.init(12, @floatFromInt(y), @floatFromInt(col * 4), if (short) 52 else 126);
     input.registerBlock(panel);
     rl.drawRectangleRounded(panel, 0.08, 4, C.mantle);
-    for ([_]Host{ .bea, .bud, .polly }, 0..) |host, i| {
+    for ([_]Host{ .bea, .bud, .polly, .misty }, 0..) |host, i| {
         const cx = 12 + @as(i32, @intCast(i)) * col + @divTrunc(col, 2);
         const live = active == host;
         if (live) rl.drawRectangleRounded(rl.Rectangle.init(@floatFromInt(cx - @divTrunc(col, 2) + 4), @floatFromInt(y + 4), @floatFromInt(col - 8), panel.height - 8), 0.1, 4, C.surface0);
@@ -138,10 +148,30 @@ pub fn cast(active: Host, width: f32, height: f32, event: bool) void {
             .bea => tr("Anchor", "Âncora"),
             .bud => tr("Garden", "Jardim"),
             .polly => tr("Sports", "Esportes"),
+            .misty => tr("Weather", "Tempo"),
         };
         const name = host.name();
         const size: i32 = if (col < 115) 12 else 15;
         text.draw(name, cx - @divTrunc(text.measure(name, size), 2), y + 85, size, host.accent());
         text.draw(role, cx - @divTrunc(text.measure(role, 12), 2), y + 104, 12, C.subtext1);
+    }
+}
+
+pub fn onAir(host: Host, happy: bool, concerned: bool) void {
+    draw(host, 15, 63, 2, true);
+    if (happy) {
+        // Smiling eyes and a wide grin for achievements and challenge wins.
+        for ([_]i32{ 25, 37 }) |x| {
+            rl.drawRectangle(x, 79, 4, 4, C.yellow);
+            rl.drawRectangle(x, 79, 4, 2, C.crust);
+            rl.drawRectangle(x - 1, 81, 2, 2, C.crust);
+            rl.drawRectangle(x + 3, 81, 2, 2, C.crust);
+        }
+        rl.drawRectangle(29, 83, 8, 2, C.crust);
+        rl.drawRectangle(31, 85, 4, 2, C.maroon);
+    } else if (concerned) {
+        rl.drawRectangle(25, 77, 4, 2, C.crust);
+        rl.drawRectangle(37, 75, 4, 2, C.crust);
+        rl.drawRectangle(31, 83, 4, 4, C.crust);
     }
 }

@@ -15,9 +15,28 @@ The meadow is meant to be relaxing to leave running:
 - **Fireflies** — daytime pollen dust warms into glowing fireflies at night.
 - **Procedural audio** — a gentle synthesized music-box loop plus soft pentatonic chimes when honey is delivered. No sample assets; it's all generated at startup.
 
+## The Daily Buzz
+
+Open the newspaper with **J** or its button by the honey meter. **Esc** or **J** closes it. The colony and the calendar continue while you read. **F6** hides the HUD for a quiet meadow view. Hold **I** near a bee to see its field nickname, job, current activity and remaining life. Nicknames follow simulation slots and can change as bees come and go.
+
+Spring petals, summer sunshine, autumn leaves and winter snow rotate every five minutes of simulation. Each season has a little routine.
+
+| Seconds into the season | What's happening |
+| --- | --- |
+| 15–65 | Butterflies cross the meadow. Spent pollen refills 50% faster, stacking with showers and Super Bloom. |
+| 95–155 | The traveling beetle gives 20% off studio upgrades and sells a 15% honey bonus for 25 honey. |
+| 205–265 | Show the queen your completed neighborhood contract in Market for an extra reputation point and 10% more honey. |
+
+Twenty deliveries automatically complete the seasonal contract. The first three reputation points add cottages. Each of three studio levels adds 5% to deliveries. Studio and visitor bonuses add together, then multiply other boosts. Visitor bonuses expire at the end of the season. Ascending keeps reputation and resets the market, studio and calendar.
+
+- **Market** trades one optional stock in honey. Quotes follow a repeating cycle every 30 seconds. Hold up to ten shares, with no debt. Selling needs enough free storage and never counts as bee income.
+- **Flowers** illustrates eight varieties. Leave one unplanned cell between a tulip and a rose or poppy along either grid axis. Natural reseeding there yields a pink or red tulip respectively.
+- **Colony** shows lifetime production and the last 60 seconds of income. **Archive** saves the eight most recent bulletins.
+- **Today** welcomes returning players after a minute away. A hive with bees earns an estimate of 10% of the last saved honey rate for up to one hour, limited by storage. No offline bee deaths or missed deadlines. The calendar resumes where you left it.
+
 ## Bee TV
 
-Bea Buzz, Bud Bloom and Polly Pollen report on the hive. Hover over the ticker to pause the headlines. Hover over the animated portrait or station logo to see the cast. Bea hosts viewer votes, Bud covers golden flowers, and Polly calls the Hive Challenge. After 45 seconds in the meadow, a viewer vote interrupts the broadcast. Pick one bonus within 25 seconds using the mouse or controller cursor.
+Bea Buzz, Bud Bloom, Polly Pollen and weather reporter Misty report on the hive. Hover over the ticker to pause the headlines. Hover over the animated portrait or station logo to see the cast. Bea hosts viewer votes, Bud covers golden flowers, and Polly calls the Hive Challenge. After 45 seconds in the meadow, a viewer vote interrupts the broadcast. Pick one bonus within 25 seconds using the mouse or controller cursor.
 
 - **Honey Rush** gives 50% more honey per delivery for 20 seconds.
 - **Super Bloom** doubles growth and pollen refill for 20 seconds, stacking with rain.
@@ -27,7 +46,8 @@ Skipping a vote costs nothing. The next vote starts 150 meadow seconds after the
 ### Special broadcasts
 
 - **Golden Flower Alert** appears every 100–200 meadow seconds, waiting for other events to finish. Select Find to center the camera, then pick the glowing flower within 12 seconds. It pays one minute of current income with a minimum of 100 honey, limited to available storage. If storage is full, spend honey first.
-- **Hive Challenge** starts 30 meadow seconds after a vote or its boost ends. Make two deliveries per bee in the starting swarm (minimum three total) within 45 seconds to win both boosts for 20 seconds. Only bee deliveries with the meadow open count. Missing the target costs nothing.
+- **Rainbow flowers** queue after a shower and pay 25% more than a golden flower. Both wait for the event panel.
+- **Hive Challenge** starts 30 meadow seconds after a vote or its boost ends. Make two deliveries per bee in the starting swarm (capped at two per existing flower, minimum three total) within 45 seconds to win both boosts for 20 seconds. Only bee deliveries with the meadow open count. Missing the target costs nothing.
 
 ## Meadow bonuses
 

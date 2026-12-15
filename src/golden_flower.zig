@@ -16,6 +16,8 @@ pub const REWARD_SECONDS: f32 = 60.0;
 pub const REWARD_MIN: f32 = 100.0;
 
 pub var active: bool = false;
+pub var rainbow = false;
+pub var afterRain = false;
 pub var x: i32 = 0;
 pub var y: i32 = 0;
 pub var lifeLeft: f32 = 0;
@@ -24,6 +26,9 @@ var nextIn: f32 = 0;
 pub var devSpawnNow: bool = false;
 
 pub fn reset() void {
+    rainbow = false;
+    afterRain = false;
+    devSpawnNow = false;
     active = false;
     nextIn = randomWait();
 }
@@ -38,7 +43,7 @@ pub fn update(dt: f32, gridW: usize, gridH: usize, available: bool) void {
         lifeLeft -= dt;
         if (lifeLeft <= 0) {
             active = false;
-            nextIn = randomWait();
+            if (!rainbow) nextIn = randomWait();
         }
         return;
     }
@@ -48,7 +53,7 @@ pub fn update(dt: f32, gridW: usize, gridH: usize, available: bool) void {
     }
     nextIn = @max(0, nextIn - dt);
     if (!available) return;
-    if (nextIn > 0 or gridW < 3 or gridH < 3) return;
+    if ((nextIn > 0 and !afterRain) or gridW < 3 or gridH < 3) return;
     const hx: i32 = @intCast((gridW - 1) / 2);
     const hy: i32 = @intCast((gridH - 1) / 2);
     var tries: usize = 0;
@@ -58,6 +63,8 @@ pub fn update(dt: f32, gridW: usize, gridH: usize, available: bool) void {
         if (px == hx and py == hy) continue;
         x = px;
         y = py;
+        rainbow = afterRain and nextIn > 0;
+        if (rainbow) afterRain = false;
         active = true;
         lifeLeft = LIFETIME;
         return;
@@ -69,8 +76,8 @@ pub fn update(dt: f32, gridW: usize, gridH: usize, available: bool) void {
 pub fn tryClaim(tx: i32, ty: i32, honeyPerSec: f32) ?f32 {
     if (!active or tx != x or ty != y) return null;
     active = false;
-    nextIn = randomWait();
-    return reward(honeyPerSec);
+    if (!rainbow) nextIn = randomWait();
+    return reward(honeyPerSec) * @as(f32, if (rainbow) 1.25 else 1);
 }
 
 pub fn reward(honeyPerSec: f32) f32 {
@@ -99,4 +106,17 @@ test "spawns after its wait, expires, and pays a minute of income" {
     try std.testing.expect(active);
     update(LIFETIME + 1, 17, 17, true);
     try std.testing.expect(!active);
+}
+
+test "post-rain flowers wait for airtime and preserve the regular timer" {
+    reset();
+    afterRain = true;
+    update(1, 17, 17, false);
+    try std.testing.expect(!active);
+    update(1, 17, 17, true);
+    const timer = nextIn;
+    try std.testing.expect(active and rainbow and !afterRain);
+    try std.testing.expectEqual(@as(f32, 125), tryClaim(x, y, 0).?);
+    try std.testing.expectEqual(timer, nextIn);
+    reset();
 }

@@ -1,4 +1,6 @@
 test {
+    _ = @import("ecs/systems/flower_growth_system.zig");
+    _ = @import("ecs/systems/flower_spawning_system.zig");
     _ = @import("almanac.zig");
     _ = @import("bee_tv.zig");
     _ = @import("weather.zig");

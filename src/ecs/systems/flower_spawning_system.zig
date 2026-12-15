@@ -26,6 +26,7 @@ pub fn update(
     gridWidth: usize,
     gridHeight: usize,
     texturesRef: anytype,
+    calendar: ?*@import("../../almanac.zig").State,
 ) !void {
     _ = gridOffset;
     _ = gridScale;
@@ -36,7 +37,7 @@ pub fn update(
         const cells: f32 = @floatFromInt(gridWidth * gridHeight);
         const rolls: usize = @intFromFloat(@max(1.0, @ceil(cells * SPAWN_ROLLS_PER_CELL)));
         for (0..rolls) |_| {
-            try trySpawnFlowerInEmptyCell(world, gridWidth, gridHeight, texturesRef);
+            try trySpawnFlowerInEmptyCell(world, gridWidth, gridHeight, texturesRef, calendar);
         }
         // One extra roll aimed at the plan: nature fills the blueprint too,
         // just slower than gardeners.
@@ -79,7 +80,20 @@ fn getRandomFlowerType() Flowers {
     return @enumFromInt(rl.getRandomValue(0, Flowers.count - 1));
 }
 
-fn trySpawnFlowerInEmptyCell(world: *World, gridWidth: usize, gridHeight: usize, texturesRef: anytype) !void {
+fn parent(world: *World, x: i32, y: i32) ?Flowers {
+    const entity = world.getFlowerAtGrid(x, y) orelse return null;
+    const growth = world.getFlowerGrowth(entity) orelse return null;
+    return if (growth.isRotten) null else growth.flowerType;
+}
+
+fn cross(left: ?Flowers, right: ?Flowers) ?Flowers {
+    const other = if (left == .tulip) right else if (right == .tulip) left else return null;
+    if (other == .rose) return .pink_tulip;
+    if (other == .poppy) return .red_tulip;
+    return null;
+}
+
+fn trySpawnFlowerInEmptyCell(world: *World, gridWidth: usize, gridHeight: usize, texturesRef: anytype, calendar: ?*@import("../../almanac.zig").State) !void {
     const centerX: usize = (gridWidth - 1) / 2;
     const centerY: usize = (gridHeight - 1) / 2;
 
@@ -92,14 +106,20 @@ fn trySpawnFlowerInEmptyCell(world: *World, gridWidth: usize, gridHeight: usize,
 
         if (!world.hasFlowerAtGrid(@intCast(gridI), @intCast(gridJ))) {
             if (rl.getRandomValue(1, 100) <= 55) {
-                // A planned cell sprouts what the plan says.
-                const flowerType: Flowers = if (meadow_plan.get(@intCast(gridI), @intCast(gridJ))) |planned|
-                    spawners.flowerTypeToFlowers(planned)
-                else
-                    getRandomFlowerType();
-                try spawnAt(world, gridI, gridJ, flowerType, texturesRef);
+                const x: i32 = @intCast(gridI);
+                const y: i32 = @intCast(gridJ);
+                const planned = meadow_plan.get(x, y);
+                const hybrid = if (planned != null) null else cross(parent(world, x - 1, y), parent(world, x + 1, y)) orelse cross(parent(world, x, y - 1), parent(world, x, y + 1));
+                try spawnAt(world, gridI, gridJ, planned orelse hybrid orelse getRandomFlowerType(), texturesRef);
+                if (hybrid != null) if (calendar) |a| a.log(.hybrid);
                 return;
             }
         }
     }
+}
+
+test "tulip hybrids accept either orientation and require a matching neighbor" {
+    try std.testing.expectEqual(Flowers.pink_tulip, cross(.rose, .tulip).?);
+    try std.testing.expectEqual(Flowers.red_tulip, cross(.tulip, .poppy).?);
+    try std.testing.expect(cross(.rose, .poppy) == null and cross(.tulip, null) == null);
 }

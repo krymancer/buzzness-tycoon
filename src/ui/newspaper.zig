@@ -28,7 +28,7 @@ pub fn launcher(game: anytype, census: f32) bool {
     rl.drawRectangleRounded(rect, 0.18, 4, if (hot) C.surface1 else C.mantle);
     const a = &game.calendar;
     line(if (w < 116) tr("News", "Jornal") else tr("Daily Buzz  [J]", "Jornal  [J]"), x + 9, 18, w - 18, 16, C.yellow);
-    line(if (a.migration()) tr("Butterflies +50%", "Borboletas +50%") else a.season().name(), x + 9, 38, w - 18, 14, C.green);
+    line(if (w < 116) (if (a.migration()) "+50%" else tr("Open", "Abrir")) else if (a.migration()) tr("Butterflies +50%", "Borboletas +50%") else a.season().name(), x + 9, 38, w - 18, 14, C.green);
     if (hot and input.confirmPressed()) {
         input.consumeConfirm();
         return true;
@@ -99,7 +99,7 @@ pub fn draw(game: anytype, page: *Page) bool {
             button(a, r, l, top + 146, half, tr("Buy one", "Comprar uma"), .buy, a.shares < 10 and r.honey >= cost);
             button(a, r, l + half + 12, top + 146, half, if (r.honeyCapacity - r.honey < cost) tr("Storage full", "Sem espaço") else tr("Sell one", "Vender uma"), .sell, a.shares > 0 and r.honeyCapacity - r.honey >= cost);
             line(rl.textFormat(tr("Bee TV Studio · Level %d/3 · +5%% honey per level", "Estúdio · Nível %d/3 · +5%% mel por nível"), .{@as(c_int, a.studio)}), l, top + 203, content, 17, C.text);
-            button(a, r, l, top + 236, content, if (a.studio >= 3) tr("Studio complete", "Estúdio completo") else rl.textFormat(tr("Upgrade studio · %d honey", "Ampliar estúdio · %d mel"), .{@as(c_int, @intFromFloat(a.upgradeCost()))}), .upgrade, a.studio < 3 and r.honey >= a.upgradeCost());
+            button(a, r, l, top + 236, content, if (a.studio >= 3) tr("Studio complete", "Estúdio completo") else rl.textFormat(if (a.merchant()) tr("Studio sale · %d honey (-20%%)", "Promoção · %d mel (-20%%)") else tr("Upgrade studio · %d honey", "Ampliar estúdio · %d mel"), .{@as(c_int, @intFromFloat(a.upgradeCost()))}), .upgrade, a.studio < 3 and r.honey >= a.upgradeCost());
             line(tr("Visitors · Bonuses last until the season ends", "Visitantes · Bônus até o fim da estação"), l, top + 289, content, 16, C.peach);
             button(a, r, l, top + 317, half, if (a.deal) tr("Deal active +15%", "Oferta ativa +15%") else if (a.merchant()) tr("25 honey for +15%", "25 mel por +15%") else tr("Beetle away", "Besouro ausente"), .trade, a.merchant() and !a.deal and r.honey >= 25);
             button(a, r, l + half + 12, top + 317, half, if (a.royal) tr("Royal +10%", "Real +10%") else if (!a.queen()) tr("Queen away", "Rainha ausente") else if (a.order < 20) tr("Finish contract", "Conclua o contrato") else tr("Claim royal +10%", "Receber +10%"), .royal, a.queen() and !a.royal and a.order == 20);
@@ -142,4 +142,42 @@ pub fn draw(game: anytype, page: *Page) bool {
     }
     line(tr("J / Esc   Close     ·     The colony keeps working", "J / Esc   Fechar     ·     A colmeia continua trabalhando"), l, y + 498, content, 15, C.subtext0);
     return false;
+}
+
+/// A field nickname follows a simulated slot. No ID table for dormant bees.
+pub fn inspect(game: anytype) void {
+    const mouse = input.pointerPos();
+    const delta = game.grid.scale * 16 / 3;
+    const slice = game.world.bees.list.slice();
+    var best: f32 = 32 * 32;
+    var found: ?usize = null;
+    for (slice.items(.pos), 0..) |p, i| {
+        const dx = p.x + delta - mouse.x;
+        const dy = p.y + delta - mouse.y;
+        const d = dx * dx + dy * dy;
+        if (d < best) {
+            best = d;
+            found = i;
+        }
+    }
+    const i = found orelse return;
+    const ai = slice.items(.ai)[i];
+    const life = slice.items(.life)[i];
+    const p = slice.items(.pos)[i];
+    rl.drawCircleLinesV(.{ .x = p.x + delta, .y = p.y + delta }, @max(9, delta), C.yellow);
+    const x = std.math.clamp(mouse.x + 20, 8, game.width - 248);
+    const y = std.math.clamp(mouse.y - 105, 8, game.height - 109);
+    rl.drawRectangleRounded(R(x, y, 240, 100), 0.12, 4, C.mantle);
+    const names = [_][:0]const u8{ "Clover", "Bumble", "Pip", "Nectar", "Mochi", "Daisy", "Maple", "Pepper" };
+    const role = switch (ai.beeType) {
+        .worker => tr("Worker", "Operária"),
+        .swift => tr("Swift", "Veloz"),
+        .efficient => tr("Efficient", "Eficiente"),
+        .gardener => tr("Gardener", "Jardineira"),
+    };
+    line(rl.textFormat("%s #%d", .{ names[i % names.len].ptr, @as(c_int, @intCast(i + 1)) }), x + 12, y + 10, 216, 18, C.yellow);
+    line(role, x + 12, y + 36, 216, 16, C.sky);
+    line(if (ai.carryingPollen) tr("Special delivery!", "Entrega especial!") else tr("On flower patrol", "Patrulhando as flores"), x + 12, y + 59, 216, 15, C.text);
+    rl.drawRectangleRec(R(x + 12, y + 84, 216, 4), C.surface2);
+    rl.drawRectangleRec(R(x + 12, y + 84, 216 * std.math.clamp(1 - life.totalTimeAlive / @max(1, life.timeSpan), 0, 1), 4), C.green);
 }

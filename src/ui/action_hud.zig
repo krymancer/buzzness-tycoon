@@ -512,11 +512,12 @@ pub fn drawNews(ctx: Context, phase: f32, tv: *Broadcast) bool {
     text.draw(logo, 73, 73, 16, C.mantle);
 
     const wet = weather.raining(phase);
+    const snow = ctx.calendar.season() == .winter;
     var buf: [64]u8 = undefined;
     const countdown = if (Sky.phaseOverride == null) weather.secondsLeft(phase, Sky.dayLengthOverride orelse Sky.DAY_LENGTH) else null;
     const forecast = if (countdown) |secs|
-        std.fmt.bufPrintZ(&buf, "{s} {d}s", .{ if (wet) tr("Rain", "Chuva") else tr("Rain in", "Chuva em"), secs }) catch return focus
-    else if (wet) tr("Rain", "Chuva") else tr("Clear", "Sem chuva");
+        std.fmt.bufPrintZ(&buf, "{s} {d}s", .{ if (snow) (if (wet) tr("Snow", "Neve") else tr("Snow in", "Neve em")) else if (wet) tr("Rain", "Chuva") else tr("Rain in", "Chuva em"), secs }) catch return focus
+    else if (wet) (if (snow) tr("Snow", "Neve") else tr("Rain", "Chuva")) else tr("Clear", "Sem chuva");
     const right = @as(i32, @intFromFloat(12 + width)) - text.measure(forecast, 16) - 12;
     text.draw(forecast, right, 73, 16, C.sky);
     rl.drawRectangle(right - 11, 72, 2, 18, C.surface2);
@@ -533,18 +534,31 @@ pub fn drawNews(ctx: Context, phase: f32, tv: *Broadcast) bool {
     };
     const golden = @import("../golden_flower.zig").active;
     const voteNews = tr("Viewer vote · Double flower growth and pollen refill or earn 50% more honey for 20s", "Vote · Dobre o crescimento e a reposição de pólen ou ganhe 50% mais mel por 20s");
-    const special: ?[:0]const u8 = if (golden)
+    const a = ctx.calendar;
+    const news = @import("../almanac.zig").headline;
+
+    const weatherDesk = wet or countdown != null;
+    const special: ?[:0]const u8 = if (golden and @import("../golden_flower.zig").rainbow)
+        news(.rainbow)
+    else if (golden)
         tr("Bud Bloom · Follow the glow and pick the golden flower!", "Flor Lima · Siga o brilho e colha a flor dourada!")
     else if (tv.challenge.left > 0)
         (if (tv.challenge.won()) tr("Polly Pollen · The hive takes gold!", "Poli Pólen · Ouro para a colmeia!") else tr("Polly Pollen · Every delivery counts!", "Poli Pólen · Cada entrega conta!"))
     else switch (tv.mode) {
-        .regular => null,
+        .regular => if (a.notice > 0 and a.archive[0] != null) news(a.archive[0].?) else if (weatherDesk) (if (snow) tr("Misty · Snow boots sold in packs of six", "Garoa · Botas de neve em pacotes de seis") else tr("Misty · Hive dry. Reporter less so.", "Garoa · Colmeia seca. Repórter nem tanto.")) else if (a.migration()) news(.migration) else null,
         .vote => voteNews,
         .honey => tr("Bea Buzz · Honey Rush wins the vote!", "Bia Zum · Festa do mel vence a votação!"),
         .bloom => tr("Bea Buzz · Super Bloom wins the vote!", "Bia Zum · Superflor vence a votação!"),
     };
+    // A new bulletin should start with its first word even mid-scroll.
+    const activeLead = if (special) |s| s.ptr else null;
+    if (tv.lastLead != activeLead) {
+        tv.lastLead = activeLead;
+        tv.offset = 0;
+    }
     const lead = special orelse headlines[tv.reporter];
-    const bulletin = if (wet or countdown != null) tr("Rain boosts growth and pollen refill by 25%", "Chuva acelera crescimento e reposição de pólen em 25%") else story;
+    const quote = rl.textFormat(tr("Honey Exchange · %d honey per share · Open J", "Bolsa · %d mel por ação · Abra J"), .{@as(c_int, a.market())});
+    const bulletin = if (a.notice > 0 and a.archive[0] == .award and a.achievement != null) a.achievement.? else if (weatherDesk) tr("Growth and pollen refill +25% during showers", "Crescimento e reposição de pólen +25% durante a precipitação") else if (full) story else if (a.merchant() and !a.deal) tr("Ad · Beetle Bazaar! Studio upgrades 20% off · J", "Anúncio · Bazar! Estúdio com 20% de desconto · J") else if (a.queen() and !a.royal) news(.queen) else if (ctx.resources.honeyPerSec == 0 and a.local() > 10 and std.mem.allEqual(usize, &ctx.beeTypeCounts, 0)) tr("Investigation · Empty hive! Hire a worker", "Investigação · Colmeia vazia! Contrate uma operária") else if (a.local() / 30 % 2 == 1) quote else story;
     const left = 22 + logoW;
     const limit = right - 20;
     if (limit <= left) return focus;
@@ -556,10 +570,10 @@ pub fn drawNews(ctx: Context, phase: f32, tv: *Broadcast) bool {
         tv.offset = 0;
         if (special == null) tv.reporter = (tv.reporter + 1) % headlines.len;
     }
-    const host: reporters.Host = if (golden) .bud else if (tv.challenge.left > 0) .polly else if (tv.mode != .regular) .bea else @enumFromInt(tv.reporter % 3);
+    const host: reporters.Host = if (golden) .bud else if (tv.challenge.left > 0) .polly else if (tv.mode != .regular) .bea else if (weatherDesk) .misty else if (special != null) .bea else @enumFromInt(tv.reporter % 3);
     rl.drawRectangleRounded(rl.Rectangle.init(12, 62, 42, 38), 0.22, 4, C.surface1);
-    reporters.draw(host, 15, 63, 2, true);
-    if (rl.checkCollisionPointRec(input.pointerPos(), station)) reporters.cast(host, width, ctx.screenHeight, special != null);
+    reporters.onAir(host, a.celebration > 0 or tv.challenge.won(), full);
+    if (rl.checkCollisionPointRec(input.pointerPos(), station)) reporters.cast(host, width, ctx.screenHeight, golden or tv.challenge.left > 0 or tv.mode != .regular);
     scale.beginScissor(@floatFromInt(left), 66, @floatFromInt(limit - left), 30);
     defer scale.endScissor();
     var x = left - @as(i32, @intFromFloat(tv.offset));
@@ -637,7 +651,7 @@ fn drawEvent(ctx: Context, tv: *const Broadcast, width: f32) bool {
     var buf: [192]u8 = undefined;
     const seconds: u32 = @intFromFloat(@ceil(left));
     const label = if (golden.active) blk: {
-        const msg = if (ctx.resources.isAtCapacity()) tr("Storage full! Spend honey", "Armazém cheio! Gaste mel") else if (compact) tr("Golden flower", "Flor dourada") else tr("Bud Bloom · Pick the golden flower!", "Flor Lima · Colha a flor dourada!");
+        const msg = if (ctx.resources.isAtCapacity()) tr("Storage full! Spend honey", "Armazém cheio! Gaste mel") else if (golden.rainbow) tr("Rainbow flower +25%", "Flor arco-íris +25%") else if (compact) tr("Golden flower", "Flor dourada") else tr("Bud Bloom · Pick the golden flower!", "Flor Lima · Colha a flor dourada!");
         break :blk std.fmt.bufPrintZ(&buf, "{s}   {d}s", .{ msg, seconds }) catch return false;
     } else if (c.won()) std.fmt.bufPrintZ(&buf, "{s}   {d}s", .{ tr("Won! +50% honey · 2x bloom", "Vitória! +50% mel · 2x flor"), seconds }) catch return false else std.fmt.bufPrintZ(&buf, "{s}  {d}/{d}    {d}s   {s}", .{ if (compact) tr("Deliveries", "Entregas") else tr("Hive Challenge · Deliveries", "Desafio · Entregas"), c.delivered, c.target, seconds, if (compact) tr("Win both boosts", "Ganhe os dois bônus") else tr("Win both boosts for 20s", "Ganhe os dois bônus por 20s") }) catch return false;
     var size: i32 = 16;

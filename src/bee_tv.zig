@@ -7,6 +7,7 @@ pub const State = struct {
     challenge: Challenge = .{},
     reporter: usize = 0,
     offset: f32 = 0,
+    lastLead: ?[*:0]const u8 = null,
 
     pub fn update(self: *State, dt: f32, visible: bool, bees: usize) void {
         self.challenge.tick(dt, visible);

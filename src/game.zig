@@ -102,7 +102,7 @@ pub const Game = struct {
     paper: ?newspaper.Page = null,
     cinematic: bool = false,
     wasWet: bool = false,
-    collectingGold: bool = false,
+    waitForWorldRelease: bool = false,
     broadcast: @import("bee_tv.zig").State = .{},
     cachedHoneyFactor: f32,
 
@@ -253,6 +253,7 @@ pub const Game = struct {
         ui.plant_menu.planningEnabled = true;
         golden.reset();
         golden.devSpawnNow = env.get("BT_GOLDEN") != null;
+        golden.afterRain = env.get("BT_RAINBOW") != null;
         meadow_plan.reset();
         adjacency.invalidate();
         const savePath = try save.path(allocator, env);
@@ -463,7 +464,7 @@ pub const Game = struct {
             self.showDiscoveries = true;
         }
         // Keep the ambient audio bed looping in every state, and allow muting.
-        self.audio.update(clock.frameTime(), self.state == .playing and weather.raining(self.sky.timeOfDay()));
+        self.audio.update(clock.frameTime(), self.state == .playing and self.calendar.season() != .winter and weather.raining(self.sky.timeOfDay()));
         if (rl.isKeyPressed(rl.KeyboardKey.n)) self.audio.toggleMute();
 
         // Alt+Enter toggles between windowed and the chosen fullscreen mode.
@@ -502,7 +503,7 @@ pub const Game = struct {
         defer rl.endDrawing();
         ui_scale.begin();
         defer ui_scale.end();
-        defer input.drawCursor();
+        defer if (!self.cinematic) input.drawCursor();
 
         rl.clearBackground(theme.CatppuccinMocha.Color.base);
 
@@ -569,11 +570,20 @@ pub const Game = struct {
     /// Handle input specific to playing state
     fn handlePlayingInput(self: *@This()) !void {
         if (self.cinematic) {
-            if (rl.isKeyPressed(.f6) or rl.isKeyPressed(.escape) or input.cancelPressed() or input.confirmPressed()) self.cinematic = false;
+            if (rl.isKeyPressed(.f6) or rl.isKeyPressed(.escape) or input.cancelPressed() or input.confirmPressed()) {
+                self.cinematic = false;
+                if (input.confirmPressed()) {
+                    input.consumeConfirm();
+                    self.waitForWorldRelease = true;
+                }
+            }
             return;
         }
         if (self.paper != null) {
-            if (rl.isKeyPressed(.j) or rl.isKeyPressed(.escape) or input.cancelPressed()) self.paper = null;
+            if (rl.isKeyPressed(.j) or rl.isKeyPressed(.escape) or input.cancelPressed()) {
+                self.paper = null;
+                self.calendar.away = 0;
+            }
             return;
         }
         if (!self.inMenuContext()) {
@@ -668,15 +678,15 @@ pub const Game = struct {
         }
         const mousePos = input.pointerPos();
         const mouseInPanel = input.pointerInUi();
-        if (self.collectingGold) {
-            self.collectingGold = input.confirmDown();
+        if (self.waitForWorldRelease) {
+            self.waitForWorldRelease = input.confirmDown();
             return;
         }
         if (golden.active and !mouseInPanel and input.confirmPressed()) {
             var center = self.tileCenter(golden.x, golden.y);
             center.y -= 8 * self.grid.scale;
             if (rl.checkCollisionPointCircle(mousePos, center, @max(15, 17 * self.grid.scale))) {
-                self.collectingGold = true;
+                self.waitForWorldRelease = true;
                 self.isDragging = false;
                 input.consumeConfirm();
                 if (!self.resources.isAtCapacity()) {
@@ -1130,8 +1140,13 @@ pub const Game = struct {
         self.calendar.tick(deltaTime, self.resources.honeyPerSec);
         const visible = !self.inMenuContext() and !self.cinematic;
         const challenge = &self.broadcast.challenge;
+        const wet = weather.raining(self.sky.timeOfDay());
+        if (self.wasWet and !wet) golden.afterRain = true;
+        self.wasWet = wet;
+        const wasActive = golden.active;
         if (visible) golden.update(deltaTime, self.gridWidth, self.gridHeight, self.broadcast.mode == .regular and challenge.left <= 0);
-        self.broadcast.update(deltaTime, visible and !golden.active, self.cachedBeeCount);
+        if (!wasActive and golden.active and golden.rainbow) self.calendar.log(.rainbow);
+        self.broadcast.update(deltaTime, visible and !golden.active, @min(self.cachedBeeCount, @max(1, self.cachedFlowerCount)));
         self.cachedHoneyFactor = self.getBeehiveHoneyFactor() * self.broadcast.honeyFactor() * self.calendar.factor();
 
         try lifespan_system.update(&self.world, deltaTime);
@@ -1162,7 +1177,7 @@ pub const Game = struct {
         });
         self.calendar.deliveries(deliveries);
         if (visible) challenge.record(deliveries);
-        try flower_spawning_system.update(&self.world, deltaTime, self.grid.offset, self.grid.scale, self.gridWidth, self.gridHeight, self.textures);
+        try flower_spawning_system.update(&self.world, deltaTime, self.grid.offset, self.grid.scale, self.gridWidth, self.gridHeight, self.textures, &self.calendar);
 
         self.cachedBeeCount = @intCast(self.world.bees.total());
         self.cachedFlowerCount = self.world.entityToFlowerGrowth.count();
@@ -1208,7 +1223,7 @@ pub const Game = struct {
         // zooms it up to the real resolution.
         ui_scale.begin();
         defer ui_scale.end();
-        defer input.drawCursor();
+        defer if (!self.cinematic) input.drawCursor();
 
         rl.clearBackground(theme.CatppuccinMocha.Color.base);
 
@@ -1231,7 +1246,9 @@ pub const Game = struct {
             );
             try render_system.draw(&self.world, self.grid.offset, self.grid.scale, self.sky.worldTint(), aura, self.labs.auraReach, hive, &self.textures);
 
-            seasonal.village(&self.calendar, self.tileCenter(@intCast((self.gridWidth - 1) / 2), @intCast((self.gridHeight - 1) / 2)), self.grid.scale);
+            const hiveCenter = self.tileCenter(@intCast((self.gridWidth - 1) / 2), @intCast((self.gridHeight - 1) / 2));
+            seasonal.village(&self.calendar, hiveCenter, self.grid.scale);
+            seasonal.visitors(&self.calendar, hiveCenter, self.grid.scale, self.textures.bee);
             if (!self.cinematic) self.floatingTexts.draw(self.grid.offset, self.grid.scale);
 
             // Ambient day/night light wash + vignette over the whole meadow.
@@ -1244,10 +1261,17 @@ pub const Game = struct {
             self.ambient.draw(self.sky.nightFactor());
             seasonal.draw(&self.calendar, self.width, self.height);
             const phase = self.sky.timeOfDay();
-            if (weather.raining(phase)) weather.draw(self.width, self.height, @floatCast(clock.time()));
+            if (weather.raining(phase)) {
+                if (self.calendar.season() == .winter) seasonal.flurry(self.width, self.height) else weather.draw(self.width, self.height, @floatCast(clock.time()));
+            }
             if (self.cinematic) return;
             if (self.paper) |*page| {
-                if (newspaper.draw(self, page)) self.paper = null;
+                self.isDragging = false;
+                if (newspaper.draw(self, page)) {
+                    self.paper = null;
+                    self.calendar.away = 0;
+                    self.waitForWorldRelease = true;
+                }
                 return;
             }
             const sideCtx = ui.ActionHudContext{
@@ -1366,6 +1390,7 @@ pub const Game = struct {
 
         if (self.plantMenu.open) try self.drawAndHandlePlantMenu();
 
+        if (!self.inMenuContext() and rl.isKeyDown(.i)) newspaper.inspect(self);
         // Screen-space popups (purchase "-cost" feedback) above all UI.
         self.floatingTexts.drawScreen();
 
@@ -1589,10 +1614,11 @@ pub const Game = struct {
 
     /// Tear down the world and restore a fresh run (keeps prestige state).
     fn resetRun(self: *@This()) !void {
-        self.calendar = .{ .reputation = if (self.hasSavedGame) self.calendar.reputation else 0 };
+        self.calendar = .{ .reputation = self.calendar.reputation };
         self.broadcast = .{};
         golden.reset();
-        self.collectingGold = false;
+        self.wasWet = false;
+        self.waitForWorldRelease = false;
         self.harvest = .{};
         self.harvestSupers = 0;
         self.harvestCrew = @splat(0);
@@ -1714,6 +1740,7 @@ pub const Game = struct {
         std.debug.print("[achievements] unlocked {s} ({s})\n", .{ d.api, d.name_en });
         steam.unlockAchievement(d.api);
         self.achievementToasts.push(id);
+        self.calendar.achievement = if (locale.current() == .portuguese_br) d.name_pt else d.name_en;
         self.calendar.log(.award);
         self.calendar.celebration = 2;
         self.audio.playShopBuy();
@@ -2168,9 +2195,8 @@ pub const Game = struct {
         self.calendar = data.calendar;
         if (data.saved_at > 0) {
             self.calendar.away = @max(0, almanac.now(self.io) - data.saved_at);
-            if (self.calendar.away >= 60 and self.world.bees.total() > 0 and std.math.isFinite(self.resources.honey)) {
-                const seconds: f32 = @floatFromInt(@min(3600, self.calendar.away));
-                self.calendar.earned = self.resources.addBonus(self.resources.honeyPerSec * 0.1 * seconds);
+            if (std.math.isFinite(self.resources.honey)) {
+                self.calendar.earned = self.resources.addBonus(almanac.offlineReward(self.resources.honeyPerSec, self.calendar.away, self.world.bees.total() > 0));
                 self.prestige.trackHoney(self.calendar.earned);
                 self.stats.lifetimeHoney += self.calendar.earned;
             }
