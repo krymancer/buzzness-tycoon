@@ -1,0 +1,101 @@
+const rl = @import("raylib");
+const State = @import("almanac.zig").State;
+const C = @import("theme.zig").CatppuccinMocha.Color;
+const clock = @import("clock.zig");
+
+pub fn tint(a: *const State, base: rl.Color) rl.Color {
+    const color = switch (a.season()) {
+        .spring => rl.Color.white,
+        .summer => rl.Color.init(255, 242, 190, 255),
+        .autumn => rl.Color.init(255, 173, 132, 255),
+        .winter => rl.Color.init(189, 224, 255, 255),
+    };
+    return rl.colorTint(base, color);
+}
+
+pub fn draw(a: *const State, w: f32, h: f32) void {
+    const time: f32 = @floatCast(clock.time());
+    const season = a.season();
+    const shade = switch (season) {
+        .spring => C.pink,
+        .summer => C.yellow,
+        .autumn => C.peach,
+        .winter => C.sky,
+    };
+    rl.drawRectangleRec(rl.Rectangle.init(0, 0, w, h), rl.colorAlpha(shade, if (season == .winter) 0.14 else 0.055));
+    const count: usize = if (season == .winter) 112 else 38;
+    for (0..count) |i| {
+        const n: f32 = @floatFromInt(i);
+        const t = time * (0.6 + @mod(n * 0.43, 0.9));
+        const x = @mod(n * 239 + t * 14 + 24 * @sin(n + t), w + 20) - 10;
+        const y = @mod(n * 151 + t * (if (season == .summer) @as(f32, -9) else 26), h + 20) - 10;
+        const size = 2 + @mod(n, 3);
+        switch (season) {
+            .winter => rl.drawCircleV(.{ .x = x, .y = y }, size / 2, rl.colorAlpha(C.text, 0.8)),
+            .summer => rl.drawCircleV(.{ .x = x, .y = y }, size, rl.colorAlpha(shade, 0.33 + 0.27 * @sin(t))),
+            else => {
+                const color = if (i % 2 == 0) shade else if (season == .spring) C.rosewater else C.maroon;
+                rl.drawRectanglePro(rl.Rectangle.init(x, y, size * 2, size), .{ .x = size, .y = size / 2 }, 48 * @sin(t * 2 + n), color);
+            },
+        }
+    }
+    if (a.migration()) {
+        const age: f32 = @floatCast(@mod(a.seconds, 300) - 15);
+        for (0..16) |i| {
+            const n: f32 = @floatFromInt(i);
+            const progress = (age - n * 0.95) / (25 + @mod(n * 3, 10));
+            if (progress < 0 or progress > 1) continue;
+            const x = progress * (w + 90) - 45;
+            const y = h * (0.22 + @mod(n * 0.31, 0.61) - progress * 0.13) + 22 * @sin(time * 1.7 + n) + 6 * @sin(time * 4 + n);
+            butterfly(x, y, 1 + @mod(n, 3) * 0.25, time * 13 + n, ([_]rl.Color{ C.peach, C.mauve, C.sky, C.pink })[i % 4]);
+        }
+    }
+    if (a.celebration > 0) {
+        const age = 2 - a.celebration;
+        for (0..32) |i| {
+            const n: f32 = @floatFromInt(i);
+            const x = w / 2 + @sin(n * 7) * age * 185;
+            const y = 42 + age * (age * 98 + @cos(n) * 72);
+            rl.drawRectanglePro(rl.Rectangle.init(x, y, 6, 3), .{ .x = 3, .y = 2 }, age * 300 + n * 19, rl.colorAlpha(if (i % 2 == 0) C.yellow else shade, a.celebration / 2));
+        }
+    }
+}
+
+fn butterfly(x: f32, y: f32, s: f32, t: f32, color: rl.Color) void {
+    const span = s * (0.25 + 0.75 * @abs(@sin(t)));
+    for ([_]f32{ -1, 1 }) |side| {
+        const dx = side * span;
+        for ([_]f32{ 0, 1 }) |back| {
+            const wing = rl.Vector2.init(x + (6 - back * 2) * dx, y + (-3 + back * 6) * s);
+            const rx = (6 - back * 2) * span;
+            const ry = (5 - back) * s;
+            rl.drawEllipse(@intFromFloat(wing.x), @intFromFloat(wing.y), rx, ry, C.mantle);
+            rl.drawEllipse(@intFromFloat(wing.x), @intFromFloat(wing.y), rx * 0.78, ry * 0.75, if (back == 0) color else rl.colorLerp(color, C.mauve, 0.4));
+        }
+        rl.drawCircleV(.{ .x = x + 8 * dx, .y = y - 4 * s }, s, rl.Color.white);
+        rl.drawLineEx(.{ .x = x, .y = y - 4 * s }, .{ .x = x + 3 * s * side, .y = y - 8 * s }, 1, C.crust);
+    }
+    rl.drawRectangleRec(rl.Rectangle.init(x - s, y - 5 * s, 2 * s, 11 * s), C.crust);
+}
+
+// The village grows around the hive, staying anchored to its grid position.
+pub fn village(a: *const State, center: rl.Vector2, scale: f32) void {
+    const s = scale / 2;
+    for (0..@min(a.reputation, 3)) |i| {
+        const x = center.x + (31 + @as(f32, @floatFromInt(i)) * 14) * s;
+        const y = center.y - 10 * s + @as(f32, @floatFromInt(i)) * 6 * s;
+        rl.drawRectangleRec(rl.Rectangle.init(x, y, 11 * s, 10 * s), C.peach);
+        rl.drawTriangle(.{ .x = x + 5 * s, .y = y - 8 * s }, .{ .x = x - 2 * s, .y = y }, .{ .x = x + 13 * s, .y = y }, if (i % 2 == 0) C.maroon else C.mauve);
+        rl.drawRectangleRec(rl.Rectangle.init(x + 4 * s, y + 3 * s, 4 * s, 7 * s), C.mantle);
+    }
+    if (a.studio > 0) {
+        const x = center.x - 56 * s;
+        const y = center.y - (13 + @as(f32, @floatFromInt(a.studio)) * 5) * s;
+        rl.drawRectangleRec(rl.Rectangle.init(x, y, 23 * s, center.y - y), C.surface1);
+        rl.drawRectangleRec(rl.Rectangle.init(x + 2 * s, y + 2 * s, 19 * s, 10 * s), C.sky);
+        rl.drawRectangleRec(rl.Rectangle.init(x + 5 * s, y + 4 * s, 13 * s, 6 * s), C.mantle);
+        rl.drawLineEx(.{ .x = x + 11 * s, .y = y }, .{ .x = x + 11 * s, .y = y - 11 * s }, 2 * s, C.crust);
+        rl.drawCircleV(.{ .x = x + 11 * s, .y = y - 11 * s }, 2 * s, C.red);
+        rl.drawCircleV(.{ .x = x + 11 * s, .y = y + 7 * s }, 2 * s, C.yellow);
+    }
+}

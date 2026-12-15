@@ -95,7 +95,7 @@ pub fn main(init: std.process.Init) !void {
     for (0..frames) |_| {
         var frameHoney: f32 = 0;
         try lifespan_system.update(&world, DT);
-        try flower_growth_system.update(&world, DT, 1);
+        try flower_growth_system.update(&world, DT, 1, false);
         try bee_ai_system.update(.{
             .world = &world,
             .deltaTime = DT,

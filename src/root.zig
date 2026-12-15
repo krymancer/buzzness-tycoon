@@ -1,4 +1,5 @@
 test {
+    _ = @import("almanac.zig");
     _ = @import("bee_tv.zig");
     _ = @import("weather.zig");
     _ = @import("meadow_art.zig");

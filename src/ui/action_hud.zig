@@ -31,6 +31,7 @@ const Textures = @import("../textures.zig").Textures;
 const Resources = @import("../resources.zig").Resources;
 
 pub const Context = struct {
+    calendar: *const @import("../almanac.zig").State,
     screenWidth: f32,
     screenHeight: f32,
     resources: *const Resources,
@@ -280,7 +281,7 @@ fn censusLabel(ctx: Context, i: usize, buf: []u8) [:0]const u8 {
 
 /// Width the census row needs so every count fits; the whole status column
 /// follows it, since counts like x20.46K outgrow a fixed box.
-fn censusWidth(ctx: Context) f32 {
+pub fn censusWidth(ctx: Context) f32 {
     var total: f32 = 6;
     for (0..4) |i| {
         var lbuf: [40]u8 = undefined;

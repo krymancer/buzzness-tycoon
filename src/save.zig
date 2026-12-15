@@ -50,6 +50,8 @@ pub const PlanCell = struct {
 };
 
 pub const Data = struct {
+    calendar: @import("almanac.zig").State = .{},
+    saved_at: i64 = 0,
     language: u8 = 0,
     ui_scale: f32 = 1,
     window_mode: u8 = 1, // settings.WindowMode (1 = borderless)
@@ -154,6 +156,11 @@ pub fn write(io: std.Io, save_path: []const u8, data: *const Data) !void {
     try writer.print("volume {d}\n", .{@max(data.music_volume, data.fx_volume)});
     try writer.print("music_volume {d}\n", .{data.music_volume});
     try writer.print("fx_volume {d}\n", .{data.fx_volume});
+    const a = data.calendar;
+    try writer.print("calendar {d} {d} {d} {d} {d} {d} {d} {d}\n", .{ a.seconds, a.studio, a.reputation, a.shares, a.order, @intFromBool(a.deal), @intFromBool(a.royal), data.saved_at });
+    try writer.writeAll("headlines");
+    for (a.archive) |e| try writer.print(" {d}", .{if (e) |item| @intFromEnum(item) else @as(u8, 255)});
+    try writer.writeAll("\n");
     try writer.print("flower_cards {d}\n", .{data.flower_cards});
     try writer.print("cursor_snap {d}\n", .{@intFromBool(data.cursor_snap)});
     try writer.print("resources {d} {d} {d} {d} {d} {d} {d}\n", .{
@@ -266,6 +273,19 @@ pub fn read(allocator: std.mem.Allocator, io: std.Io, save_path: []const u8) !Da
             data.music_volume = try parse(f32, tokens.next());
         } else if (std.mem.eql(u8, key, "fx_volume")) {
             data.fx_volume = try parse(f32, tokens.next());
+        } else if (std.mem.eql(u8, key, "calendar")) {
+            const a = &data.calendar;
+            const seconds = try parse(f64, tokens.next());
+            a.seconds = if (seconds >= 0 and seconds < 1200) seconds else 0;
+            a.studio = @min(3, try parse(u8, tokens.next()));
+            a.reputation = try parse(u32, tokens.next());
+            a.shares = @min(10, try parse(u8, tokens.next()));
+            a.order = @min(20, try parse(u8, tokens.next()));
+            a.deal = (try parse(u8, tokens.next())) != 0;
+            a.royal = (try parse(u8, tokens.next())) != 0;
+            data.saved_at = try parse(i64, tokens.next());
+        } else if (std.mem.eql(u8, key, "headlines")) {
+            for (&data.calendar.archive) |*e| e.* = std.enums.fromInt(@import("almanac.zig").Event, try parse(u8, tokens.next()));
         } else if (std.mem.eql(u8, key, "flower_cards")) {
             data.flower_cards = try parse(u8, tokens.next());
         } else if (std.mem.eql(u8, key, "cursor_snap")) {
@@ -397,6 +417,8 @@ test "save data survives an atomic round trip" {
     var original = Data{
         .language = 1,
         .flower_cards = 2,
+        .calendar = .{ .seconds = 618.5, .studio = 2, .reputation = 17, .order = 11, .shares = 6, .deal = true },
+        .saved_at = 123456789,
         .music_volume = 0.9,
         .fx_volume = 0.25,
         .honey = 9_000_000,
@@ -444,6 +466,8 @@ test "save data survives an atomic round trip" {
     try write(std.testing.io, save_path, &original);
     var restored = try read(std.testing.allocator, std.testing.io, save_path);
     defer restored.deinit(std.testing.allocator);
+    try std.testing.expectEqualDeep(original.calendar, restored.calendar);
+    try std.testing.expectEqual(original.saved_at, restored.saved_at);
     try std.testing.expectEqual(original.flower_cards, restored.flower_cards);
     try std.testing.expectEqual(original.stats.harvestPoints, restored.stats.harvestPoints);
 
