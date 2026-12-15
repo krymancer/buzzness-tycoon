@@ -11,6 +11,17 @@ const fmt = @import("../format.zig").formatShort;
 const R = rl.Rectangle.init;
 pub const Page = enum { today, market, garden, stats, archive };
 
+pub fn cyclePage(page: Page, direction: i32) Page {
+    return @enumFromInt(@mod(@as(i32, @intFromEnum(page)) + direction, @as(i32, @typeInfo(Page).@"enum".fields.len)));
+}
+
+test "bumper navigation wraps through every Daily Buzz page" {
+    try std.testing.expectEqual(Page.archive, cyclePage(.today, -1));
+    try std.testing.expectEqual(Page.today, cyclePage(.archive, 1));
+    try std.testing.expectEqual(Page.market, cyclePage(.today, 1));
+    try std.testing.expectEqual(Page.stats, cyclePage(.archive, -1));
+}
+
 fn line(label: [:0]const u8, x: f32, y: f32, w: f32, size: i32, color: rl.Color) void {
     var s = size;
     while (s > 10 and text.measure(label, s) > @as(i32, @intFromFloat(w))) s -= 1;
@@ -27,7 +38,7 @@ pub fn launcher(game: anytype, census: f32) bool {
     const hot = rl.checkCollisionPointRec(input.pointerPos(), rect);
     rl.drawRectangleRounded(rect, 0.18, 4, if (hot) C.surface1 else C.mantle);
     const a = &game.calendar;
-    line(if (w < 116) tr("News", "Jornal") else tr("Daily Buzz  [J]", "Jornal  [J]"), x + 9, 18, w - 18, 16, C.yellow);
+    line(if (w < 116) tr("News", "Jornal") else if (input.gamepadActive()) tr("News  [View]", "Jornal  [View]") else tr("Daily Buzz  [J]", "Jornal  [J]"), x + 9, 18, w - 18, 16, C.yellow);
     line(if (w < 116) (if (a.migration()) "+50%" else tr("Open", "Abrir")) else if (a.migration()) tr("Butterflies +50%", "Borboletas +50%") else a.season().name(), x + 9, 38, w - 18, 14, C.green);
     if (hot and input.confirmPressed()) {
         input.consumeConfirm();
@@ -60,6 +71,10 @@ pub fn draw(game: anytype, page: *Page) bool {
     if (widgets.buttonEx(R(x + w - 83, y + 16, 60, 34), "X", .{ .fontSize = 16 })) return true;
     const labels = [_][:0]const u8{ tr("Today", "Hoje"), tr("Market", "Bolsa"), tr("Flowers", "Flores"), tr("Colony", "Colônia"), tr("Archive", "Arquivo") };
     const col = (content + 6) / 5;
+    if (game.focusPaper) {
+        input.warpCursor(.{ .x = l + col * (@as(f32, @floatFromInt(@intFromEnum(page.*))) + 0.5) - 3, .y = y + 81 });
+        game.focusPaper = false;
+    }
     for (labels, 0..) |label, i| {
         if (widgets.segment(R(l + col * @as(f32, @floatFromInt(i)), y + 63, col - 6, 37), label, @intFromEnum(page.*) == i)) page.* = @enumFromInt(i);
     }
@@ -130,7 +145,18 @@ pub fn draw(game: anytype, page: *Page) bool {
                 rl.drawRectangleRec(R(l + content * @as(f32, @floatFromInt(i)) / 60, top + 270 - h, content / 60 - 2, @max(2, h)), C.green);
             }
             line(rl.textFormat(tr("Reputation %u   ·   %ds left this season", "Reputação %u   ·   %ds nesta estação"), .{ a.reputation, seconds }), l, top + 299, content, 18, C.text);
-            line(tr("Hold I over a bee to meet it. F6 hides the HUD.", "Segure I sobre uma abelha. F6 oculta a interface."), l, top + 334, content, 16, C.sky);
+            const half = (content - 12) / 2;
+            const inspectLabel = if (game.inspecting) tr("Stop inspecting", "Parar inspeção") else if (input.gamepadActive()) tr("Inspect bees  [L3]", "Ver abelhas  [L3]") else tr("Inspect bees", "Ver abelhas");
+            if (widgets.buttonEx(R(l, top + 328, half, 38), inspectLabel, .{ .fontSize = 16, .face = C.sky })) {
+                game.inspecting = !game.inspecting;
+                input.warpCursor(.{ .x = game.width / 2, .y = game.height / 2 });
+                return true;
+            }
+            if (widgets.buttonEx(R(l + half + 12, top + 328, half, 38), if (input.gamepadActive()) tr("Cinematic  [R3]", "Cinema  [R3]") else tr("Cinematic  [F6]", "Cinema  [F6]"), .{ .fontSize = 16, .face = C.green })) {
+                game.inspecting = false;
+                game.cinematic = true;
+                return true;
+            }
         },
         .archive => {
             line(tr("FROM THE NEWSROOM", "DA REDAÇÃO"), l, top, content, 19, C.yellow);
@@ -140,7 +166,7 @@ pub fn draw(game: anytype, page: *Page) bool {
             };
         },
     }
-    line(tr("J / Esc   Close     ·     The colony keeps working", "J / Esc   Fechar     ·     A colmeia continua trabalhando"), l, y + 498, content, 15, C.subtext0);
+    line(if (input.gamepadActive()) tr("LB/RB  Tabs    D-pad  Move    A  Select    B  Close", "LB/RB  Abas    Direcional  Mover    A  Escolher    B  Fechar") else tr("J / Esc   Close     ·     The colony keeps working", "J / Esc   Fechar     ·     A colmeia continua trabalhando"), l, y + 498, content, 15, C.subtext0);
     return false;
 }
 
@@ -149,9 +175,18 @@ pub fn inspect(game: anytype) void {
     const mouse = input.pointerPos();
     const delta = game.grid.scale * 16 / 3;
     const slice = game.world.bees.list.slice();
-    var best: f32 = 32 * 32;
+    if (game.inspecting) {
+        const hint = if (input.gamepadActive()) tr("Inspecting bees · L3 / B to exit", "Ver abelhas · L3 / B para sair") else tr("Inspecting bees · Esc to exit", "Ver abelhas · Esc para sair");
+        const width = @min(game.width - 40, @as(f32, @floatFromInt(text.measure(hint, 16) + 30)));
+        const left = (game.width - width) / 2;
+        rl.drawRectangleRounded(R(left, game.height - 46, width, 34), 0.25, 4, C.mantle);
+        line(hint, left + 15, game.height - 37, width - 30, 16, C.sky);
+        if (input.pointerInUi()) return;
+    }
+    var best: f32 = if (game.inspecting) std.math.inf(f32) else 32 * 32;
     var found: ?usize = null;
     for (slice.items(.pos), 0..) |p, i| {
+        if (p.x + delta < 0 or p.y + delta < 0 or p.x + delta > game.width or p.y + delta > game.height) continue;
         const dx = p.x + delta - mouse.x;
         const dy = p.y + delta - mouse.y;
         const d = dx * dx + dy * dy;
@@ -164,9 +199,12 @@ pub fn inspect(game: anytype) void {
     const ai = slice.items(.ai)[i];
     const life = slice.items(.life)[i];
     const p = slice.items(.pos)[i];
-    rl.drawCircleLinesV(.{ .x = p.x + delta, .y = p.y + delta }, @max(9, delta), C.yellow);
-    const x = std.math.clamp(mouse.x + 20, 8, game.width - 248);
-    const y = std.math.clamp(mouse.y - 105, 8, game.height - 109);
+    const center = rl.Vector2.init(p.x + delta, p.y + delta);
+    const radius = @max(11, delta);
+    rl.drawRing(center, radius - 1, radius + 3, 0, 360, 32, C.mantle);
+    rl.drawRing(center, radius, radius + 2, 0, 360, 32, C.yellow);
+    const x = cardX(center.x, game.width, radius);
+    const y = std.math.clamp(mouse.y - 105, 150, game.height - 155);
     rl.drawRectangleRounded(R(x, y, 240, 100), 0.12, 4, C.mantle);
     const names = [_][:0]const u8{ "Clover", "Bumble", "Pip", "Nectar", "Mochi", "Daisy", "Maple", "Pepper" };
     const role = switch (ai.beeType) {
@@ -180,4 +218,19 @@ pub fn inspect(game: anytype) void {
     line(if (ai.carryingPollen) tr("Special delivery!", "Entrega especial!") else tr("On flower patrol", "Patrulhando as flores"), x + 12, y + 59, 216, 15, C.text);
     rl.drawRectangleRec(R(x + 12, y + 84, 216, 4), C.surface2);
     rl.drawRectangleRec(R(x + 12, y + 84, 216 * std.math.clamp(1 - life.totalTimeAlive / @max(1, life.timeSpan), 0, 1), 4), C.green);
+}
+
+fn cardX(beeX: f32, width: f32, radius: f32) f32 {
+    const gap = radius + 10;
+    return if (beeX + gap + 248 <= width) beeX + gap else beeX - gap - 240;
+}
+
+test "inspection card clears the selected bee at both edges and the center" {
+    for ([_]f32{ 660, 1150, 1280 }) |width| {
+        for ([_]f32{ 0, width / 2, width - 1 }) |x| {
+            const left = cardX(x, width, 24);
+            try std.testing.expect(left >= 8 and left + 240 <= width - 8);
+            try std.testing.expect(left > x + 24 or left + 240 < x - 24);
+        }
+    }
 }

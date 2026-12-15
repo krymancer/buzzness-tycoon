@@ -68,6 +68,7 @@ var prevBlockCount: usize = 0;
 /// and the right stick scrolls instead of panning the camera.
 pub fn beginFrame(menu: bool) void {
     menuMode = menu;
+    if (menu) setStepMode(false);
     confirmConsumed = false;
     prevHotspots = hotspots;
     prevHotspotCount = hotspotCount;
@@ -174,6 +175,19 @@ pub fn confirmReleased() bool {
 /// Gamepad B: back/close, treated like Escape.
 pub fn cancelPressed() bool {
     return padPressed(.right_face_right);
+}
+
+/// View / Select and both stick clicks are already present in the Deck layout.
+pub fn newspaperPressed() bool {
+    return padPressed(.middle_left) or rl.isKeyPressed(.j);
+}
+
+pub fn cinematicPressed() bool {
+    return padPressed(.right_thumb) or rl.isKeyPressed(.f6);
+}
+
+pub fn inspectPressed() bool {
+    return padPressed(.left_thumb);
 }
 
 /// Gamepad Start (menu button).

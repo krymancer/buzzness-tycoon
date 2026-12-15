@@ -557,8 +557,8 @@ pub fn drawNews(ctx: Context, phase: f32, tv: *Broadcast) bool {
         tv.offset = 0;
     }
     const lead = special orelse headlines[tv.reporter];
-    const quote = rl.textFormat(tr("Honey Exchange · %d honey per share · Open J", "Bolsa · %d mel por ação · Abra J"), .{@as(c_int, a.market())});
-    const bulletin = if (a.notice > 0 and a.archive[0] == .award and a.achievement != null) a.achievement.? else if (weatherDesk) tr("Growth and pollen refill +25% during showers", "Crescimento e reposição de pólen +25% durante a precipitação") else if (full) story else if (a.merchant() and !a.deal) tr("Ad · Beetle Bazaar! Studio upgrades 20% off · J", "Anúncio · Bazar! Estúdio com 20% de desconto · J") else if (a.queen() and !a.royal) news(.queen) else if (ctx.resources.honeyPerSec == 0 and a.local() > 10 and std.mem.allEqual(usize, &ctx.beeTypeCounts, 0)) tr("Investigation · Empty hive! Hire a worker", "Investigação · Colmeia vazia! Contrate uma operária") else if (a.local() / 30 % 2 == 1) quote else story;
+    const quote = rl.textFormat(tr("Honey Exchange · %d honey per share · See Market", "Bolsa · %d mel por ação · Veja o jornal"), .{@as(c_int, a.market())});
+    const bulletin = if (a.notice > 0 and a.archive[0] == .award and a.achievement != null) a.achievement.? else if (weatherDesk) tr("Growth and pollen refill +25% during showers", "Crescimento e reposição de pólen +25% durante a precipitação") else if (full) story else if (a.merchant() and !a.deal) tr("Ad · Beetle Bazaar! Studio upgrades 20% off · Market", "Anúncio · Bazar! Estúdio com 20% de desconto · Bolsa") else if (a.queen() and !a.royal) news(.queen) else if (ctx.resources.honeyPerSec == 0 and a.local() > 10 and std.mem.allEqual(usize, &ctx.beeTypeCounts, 0)) tr("Investigation · Empty hive! Hire a worker", "Investigação · Colmeia vazia! Contrate uma operária") else if (a.local() / 30 % 2 == 1) quote else story;
     const left = 22 + logoW;
     const limit = right - 20;
     if (limit <= left) return focus;

@@ -101,6 +101,8 @@ pub const Game = struct {
     calendar: almanac.State = .{},
     paper: ?newspaper.Page = null,
     cinematic: bool = false,
+    inspecting: bool = false,
+    focusPaper: bool = true,
     wasWet: bool = false,
     waitForWorldRelease: bool = false,
     broadcast: @import("bee_tv.zig").State = .{},
@@ -523,7 +525,10 @@ pub const Game = struct {
         switch (action) {
             .play => {
                 self.state = .playing;
-                if (self.calendar.away >= 60) self.paper = .today;
+                if (self.calendar.away >= 60) {
+                    self.paper = .today;
+                    self.focusPaper = true;
+                }
             },
             .new_game => {
                 try self.startNewGame();
@@ -570,7 +575,7 @@ pub const Game = struct {
     /// Handle input specific to playing state
     fn handlePlayingInput(self: *@This()) !void {
         if (self.cinematic) {
-            if (rl.isKeyPressed(.f6) or rl.isKeyPressed(.escape) or input.cancelPressed() or input.confirmPressed()) {
+            if (input.cinematicPressed() or rl.isKeyPressed(.escape) or input.cancelPressed() or input.confirmPressed()) {
                 self.cinematic = false;
                 if (input.confirmPressed()) {
                     input.consumeConfirm();
@@ -579,21 +584,36 @@ pub const Game = struct {
             }
             return;
         }
-        if (self.paper != null) {
-            if (rl.isKeyPressed(.j) or rl.isKeyPressed(.escape) or input.cancelPressed()) {
+        if (self.paper) |*page| {
+            if (input.newspaperPressed() or rl.isKeyPressed(.escape) or input.cancelPressed()) {
                 self.paper = null;
                 self.calendar.away = 0;
+                self.waitForWorldRelease = input.confirmDown();
+            } else {
+                const cycle = input.shoulderCycle();
+                if (cycle != 0) {
+                    page.* = newspaper.cyclePage(page.*, cycle);
+                    self.focusPaper = true;
+                }
             }
             return;
         }
         if (!self.inMenuContext()) {
-            if (rl.isKeyPressed(.f6)) {
+            if (input.inspectPressed() or (self.inspecting and (input.cancelPressed() or rl.isKeyPressed(.escape)))) {
+                self.inspecting = !self.inspecting;
+                self.isDragging = false;
+                input.setStepMode(false);
+                return;
+            }
+            if (input.cinematicPressed()) {
+                self.inspecting = false;
                 self.cinematic = true;
                 self.isDragging = false;
                 return;
             }
-            if (rl.isKeyPressed(.j)) {
+            if (input.newspaperPressed()) {
                 self.paper = .today;
+                self.focusPaper = true;
                 self.isDragging = false;
                 return;
             }
@@ -806,7 +826,7 @@ pub const Game = struct {
         // (input.zig's step zone), a released stick settles on the tile
         // center, and a hard push flies the cursor freely.
         const hovered = self.grid.getHoveredTile();
-        const snapActive = settings.cursorSnap and input.gamepadActive() and !input.pointerInUi() and hovered != null;
+        const snapActive = !self.inspecting and settings.cursorSnap and input.gamepadActive() and !input.pointerInUi() and hovered != null;
         input.setStepMode(snapActive);
         if (snapActive) {
             const tile = hovered.?;
@@ -1291,7 +1311,10 @@ pub const Game = struct {
                 .inputEnabled = !self.inMenuContext(),
             };
             if (sideCtx.inputEnabled) {
-                if (newspaper.launcher(self, ui.action_hud.censusWidth(sideCtx))) self.paper = .today;
+                if (newspaper.launcher(self, ui.action_hud.censusWidth(sideCtx))) {
+                    self.focusPaper = true;
+                    self.paper = .today;
+                }
                 if (ui.action_hud.drawNews(sideCtx, phase, &self.broadcast)) {
                     const center = self.tileCenter(golden.x, golden.y);
                     const delta = rl.Vector2.init(self.width / 2 - center.x, self.height / 2 - center.y);
@@ -1390,7 +1413,7 @@ pub const Game = struct {
 
         if (self.plantMenu.open) try self.drawAndHandlePlantMenu();
 
-        if (!self.inMenuContext() and rl.isKeyDown(.i)) newspaper.inspect(self);
+        if (!self.inMenuContext() and (self.inspecting or rl.isKeyDown(.i))) newspaper.inspect(self);
         // Screen-space popups (purchase "-cost" feedback) above all UI.
         self.floatingTexts.drawScreen();
 
@@ -1615,6 +1638,7 @@ pub const Game = struct {
     /// Tear down the world and restore a fresh run (keeps prestige state).
     fn resetRun(self: *@This()) !void {
         self.calendar = .{ .reputation = self.calendar.reputation };
+        self.inspecting = false;
         self.broadcast = .{};
         golden.reset();
         self.wasWet = false;

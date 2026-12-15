@@ -1,4 +1,5 @@
 test {
+    _ = @import("ui/newspaper.zig");
     _ = @import("ecs/systems/flower_growth_system.zig");
     _ = @import("ecs/systems/flower_spawning_system.zig");
     _ = @import("almanac.zig");

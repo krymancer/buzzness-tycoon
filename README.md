@@ -65,6 +65,15 @@ The new Steam rows append after the original 21. Register harvest_points and the
 
 ## Controls
 
+### Steam Deck and controllers
+
+- **View / Select** opens or closes The Daily Buzz. **LB / RB** cycle tabs, **D-pad** moves focus, **A** selects and **B** closes the paper. The meadow keeps its normal purchase shortcuts while the paper is closed.
+- **L3** toggles bee inspection. Move the left stick toward a bee to see its card. **B** or **L3** exits. **R3** toggles cinematic mode. **B** or **A** also restores the HUD.
+- Prefer to avoid stick clicks? Open **Daily Buzz → Colony** and select **Inspect bees** or **Cinematic** with **A**.
+- Use the **left stick** or Deck right trackpad to point at Bee TV votes, the station logo or **Find**. Select with **A** or click the trackpad. The paper is also clickable next to the honey meter.
+
+### Other shortcuts
+
 - **Mouse** — drag the meadow to pan, scroll to zoom, click an empty tile to plant or a rotten flower to clear it.
 - **1–4 / D-pad** — quick-buy Worker, Swift, Efficient, or Gardener bees.
 - **Tab / LB / RB** — cycle the purchase quantity; Shift-click buys at least ten.
