@@ -6,7 +6,11 @@ The current UI lives in `src/ui/`, drawn with Raylib and the shared BoldPixels f
 
 `hud.zig` uses a 48-logical-pixel strip: honey/capacity, income or a full-storage warning, and a thin meter. Hover (including the controller cursor) reveals overflowing production and hive/night multipliers. Selecting the strip focuses Storage in the existing tree. The translucent backing permits single-pass text instead of nine outline passes.
 
-`action_hud.zig` owns the bee purchase cross, bulk quantity, census, Instant Grow/Aura status, Prestige, Discoveries, and tree button. Focusing a bee slot shows its name, role, quantity, total price, ownership, and milestone. Purchases above current capacity point to Storage instead of displaying an impossible ETA. The tree badge counts affordable upgrades and shows the exact affordable count in a fixed, high-contrast pixel badge.
+The shop only shows unlocked bee roles. Each row keeps its original number key and D-pad direction even when another row is hidden. Counts sit beside prices. Focus a row for role details, purchase estimates, milestones and storage advice. The tree badge shares a single affordability check with Bee TV. Instant Grow, Prestige and Discoveries stay on the right. The Colony page in The Daily Buzz lists the permanent aura multiplier and radius.
+
+Bee TV shows a countdown between events. Hover the station for the ticker or its portrait for the cast. Weather forecasts, live events, full storage and calendar notices expand the strip automatically. Open Today with J or View to act on a vote or find a rare flower.
+
+Inspection searches the sprites drawn this frame, including their vertical animation, and reads details from the matching simulation slot. The renderer caps this list at 4,096 entries. Flower cards and achievement banners wait during inspection. Achievements appear one at a time at bottom right when the meadow is active.
 
 ## Upgrade tree
 

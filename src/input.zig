@@ -70,10 +70,10 @@ pub fn beginFrame(menu: bool) void {
     menuMode = menu;
     if (menu) setStepMode(false);
     confirmConsumed = false;
-    prevHotspots = hotspots;
+    @memcpy(prevHotspots[0..hotspotCount], hotspots[0..hotspotCount]);
     prevHotspotCount = hotspotCount;
     hotspotCount = 0;
-    prevBlockRects = blockRects;
+    @memcpy(prevBlockRects[0..blockCount], blockRects[0..blockCount]);
     prevBlockCount = blockCount;
     blockCount = 0;
 

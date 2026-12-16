@@ -52,6 +52,8 @@ test "bee budget scales with projected area and stays bounded" {
     try std.testing.expectEqual(MAX_BEES, spriteBudget(3840, 2160, 1));
 }
 const BeeRenderData = struct {
+    slot: u16,
+    bob: f32,
     x: f32,
     y: f32,
     carryingPollen: bool,
@@ -310,7 +312,7 @@ pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl
         rl.drawRing(rl.Vector2.init(cx, cy - 20 * gridScale / 3.0), rr - 2.5, rr, -90, -90 + 360 * frac, 40, rl.Color.init(255, 240, 180, 230));
     }
 
-    buildBeeRenderList(world, gridScale);
+    buildBeeRenderList(world, gridScale, time);
 
     {
         const texture = beeTexture;
@@ -328,8 +330,7 @@ pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl
         if (discTexture(&shadowDiscTex, SHADOW_DENSITY)) |disc| {
             for (0..beeRenderCount) |i| {
                 const bee = beeRenderList[i];
-                const phase = @as(f32, @floatFromInt(i)) * 0.7;
-                const bob = @sin(time * 2.0 + phase) * 2.2 * beeScale;
+                const bob = bee.bob;
                 const cx = bee.x + 16 * beeScale;
                 const lift = std.math.clamp(-bob / (3.0 * beeScale), -1.0, 1.0);
                 const shadowScale = 1.0 - 0.25 * lift;
@@ -343,8 +344,7 @@ pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl
             for (0..beeRenderCount) |i| {
                 const bee = beeRenderList[i];
                 if (!bee.carryingPollen) continue;
-                const phase = @as(f32, @floatFromInt(i)) * 0.7;
-                const bob = @sin(time * 2.0 + phase) * 2.2 * beeScale;
+                const bob = bee.bob;
                 const cx = bee.x + 16 * beeScale;
                 const r = 16 * beeScale;
                 drawDisc(disc, cx, bee.y + bob + 14 * beeScale, r, r, rl.Color.init(255, 226, 120, 90));
@@ -379,7 +379,7 @@ pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl
         for (0..beeRenderCount) |i| {
             const bee = beeRenderList[i];
             const phase = @as(f32, @floatFromInt(i)) * 0.7;
-            const bob = @sin(time * 2.0 + phase) * 2.2 * beeScale;
+            const bob = bee.bob;
             const buzz = 1.0 + 0.06 * @sin(time * 26.0 + phase);
             const drawScale = beeScale * buzz;
 
@@ -471,8 +471,48 @@ fn drawDisc(disc: rl.Texture, cx: f32, cy: f32, rx: f32, ry: f32, tint: rl.Color
     rl.drawTexturePro(disc, source, destination, rl.Vector2.init(0, 0), 0, tint);
 }
 
-/// Linear sweep of the dense bee store: frustum-cull, cap at MAX_BEES.
-fn buildBeeRenderList(world: *World, zoom: f32) void {
+const Pick = struct { slot: usize, center: rl.Vector2 };
+
+/// Only pick sprites submitted this frame. The sampled order differs from simulation order.
+pub fn pickBee(pointer: rl.Vector2, delta: f32, nearest: bool) ?Pick {
+    return closest(beeRenderList[0..beeRenderCount], pointer, delta, nearest, cachedScreenWidth, cachedScreenHeight);
+}
+
+fn closest(list: []const BeeRenderData, pointer: rl.Vector2, delta: f32, nearest: bool, width: f32, height: f32) ?Pick {
+    var best: f32 = if (nearest) std.math.inf(f32) else 32 * 32;
+    var found: ?Pick = null;
+    for (list) |bee| {
+        const center = rl.Vector2.init(bee.x + delta, bee.y + bee.bob + delta);
+        if (center.x < 0 or center.y < 0 or center.x > width or center.y > height) continue;
+        const dx = center.x - pointer.x;
+        const dy = center.y - pointer.y;
+        const d = dx * dx + dy * dy;
+        if (d < best) {
+            best = d;
+            found = .{ .slot = bee.slot, .center = center };
+        }
+    }
+    return found;
+}
+
+test "inspection follows visible sprite, bob and original simulated slot" {
+    const list = [_]BeeRenderData{
+        .{ .slot = 1, .x = -20, .y = 10, .bob = 0, .carryingPollen = false, .color = rl.Color.white },
+        .{ .slot = 49999, .x = 50, .y = 10, .bob = 2, .carryingPollen = false, .color = rl.Color.white },
+    };
+    const point = rl.Vector2.init(0, 20);
+    try std.testing.expect(closest(&list, point, 10, false, 200, 100) == null);
+    const hit = closest(&list, point, 10, true, 200, 100).?;
+    try std.testing.expectEqual(49999, hit.slot);
+    try std.testing.expectEqual(@as(f32, 22), hit.center.y);
+    try std.testing.expectEqual(49999, closest(&list, hit.center, 10, false, 200, 100).?.slot);
+}
+
+comptime {
+    if (@import("../../bees.zig").SIM_CAP > 65536) @compileError("Widen the render slot to match the simulation cap");
+}
+
+fn buildBeeRenderList(world: *World, zoom: f32, time: f32) void {
     beeRenderCount = 0;
 
     const slice = world.bees.list.slice();
@@ -499,6 +539,8 @@ fn buildBeeRenderList(world: *World, zoom: f32) void {
         }
 
         beeRenderList[beeRenderCount] = .{
+            .slot = @intCast(slot),
+            .bob = @sin(time * 2 + @as(f32, @floatFromInt(beeRenderCount)) * 0.7) * 2.2 * (zoom / 3),
             .x = position.x,
             .y = position.y,
             .carryingPollen = ai.carryingPollen,

@@ -453,7 +453,7 @@ pub const Game = struct {
     /// Handle input common to all game states (fullscreen, window resize)
     fn handleCommonInput(self: *@This()) void {
         input.beginFrame(self.inMenuContext());
-        if (self.paper == null and !self.cinematic and self.state != .title_screen and self.achievementToasts.clicked(self.width)) {
+        if (!self.inMenuContext() and !self.cinematic and !self.inspectionActive() and self.achievementToasts.clicked(self.width, self.height)) {
             self.showTree = false;
             self.showPrestigeDialog = false;
             self.showPauseMenu = false;
@@ -832,7 +832,7 @@ pub const Game = struct {
         // (input.zig's step zone), a released stick settles on the tile
         // center, and a hard push flies the cursor freely.
         const hovered = self.grid.getHoveredTile();
-        const snapActive = !self.inspecting and settings.cursorSnap and input.gamepadActive() and !input.pointerInUi() and hovered != null;
+        const snapActive = !self.inspectionActive() and settings.cursorSnap and input.gamepadActive() and !input.pointerInUi() and hovered != null;
         input.setStepMode(snapActive);
         if (snapActive) {
             const tile = hovered.?;
@@ -1127,6 +1127,10 @@ pub const Game = struct {
         }
     }
 
+    fn inspectionActive(self: *const @This()) bool {
+        return self.inspecting or rl.isKeyDown(.i);
+    }
+
     fn drawGardenTools(self: *@This()) void {
         if (!self.inMenuContext() and !input.pointerInUi()) {
             if (self.grid.getHoveredTile()) |tile| {
@@ -1320,6 +1324,7 @@ pub const Game = struct {
             }
             const sideCtx = ui.ActionHudContext{
                 .calendar = &self.calendar,
+                .affordable = self.upgradeTree.affordableCount(self.resources.honey, self.prestige.costMul(), self.stats.prestigeCount),
                 .screenWidth = self.width,
                 .screenHeight = self.height,
                 .resources = &self.resources,
@@ -1328,21 +1333,19 @@ pub const Game = struct {
                 .discoveriesTotal = achievements.COUNT,
                 .treeState = &self.upgradeTree,
                 .prestige = &self.prestige,
-                .labs = &self.labs,
                 .textures = &self.textures,
-                .ascensions = self.stats.prestigeCount,
                 .prestigeCostMul = self.prestige.costMul(),
                 .inputEnabled = !self.inMenuContext(),
             };
             if (sideCtx.inputEnabled) {
-                if (newspaper.launcher(self, ui.action_hud.censusWidth(sideCtx))) {
+                if (newspaper.launcher(self, ui.action_hud.statusWidth)) {
                     self.focusPaper = true;
                     self.paper = .today;
                 }
                 if (ui.action_hud.drawNews(sideCtx, phase, &self.broadcast)) self.focusFlower();
             }
 
-            if (ui.plant_menu.planningEnabled) self.drawGardenTools();
+            if (ui.plant_menu.planningEnabled and !self.inspectionActive()) self.drawGardenTools();
 
             // Draw HUD (reuses this frame's cached factor)
             const honeyFactor = self.cachedHoneyFactor;
@@ -1429,7 +1432,7 @@ pub const Game = struct {
 
         if (self.plantMenu.open) try self.drawAndHandlePlantMenu();
 
-        if (!self.inMenuContext() and (self.inspecting or rl.isKeyDown(.i))) newspaper.inspect(self);
+        if (!self.inMenuContext() and self.inspectionActive()) newspaper.inspect(self);
         // Screen-space popups (purchase "-cost" feedback) above all UI.
         self.floatingTexts.drawScreen();
 
@@ -1442,10 +1445,11 @@ pub const Game = struct {
             rl.drawRectangle(0, 0, @intFromFloat(self.width), @intFromFloat(self.height), rl.Color.init(pink.r, pink.g, pink.b, @intFromFloat(235 * t * t)));
         }
 
-        // Achievement banner: animates on the frame clock so it still plays
-        // out while the game is paused underneath it.
-        self.achievementToasts.update(clock.frameTime());
-        self.achievementToasts.draw(self.width);
+        // Hold the queue while a menu or inspector owns the screen.
+        if (!self.inMenuContext() and !self.inspectionActive()) {
+            self.achievementToasts.update(clock.frameTime());
+            self.achievementToasts.draw(self.width, self.height);
+        }
 
         // Draw pause menu
         if (self.showPauseMenu) {

@@ -29,9 +29,9 @@ fn line(label: [:0]const u8, x: f32, y: f32, w: f32, size: i32, color: rl.Color)
     text.draw(label, @intFromFloat(x), @intFromFloat(y), s, color);
 }
 
-pub fn launcher(game: anytype, census: f32) bool {
+pub fn launcher(game: anytype, statusWidth: f32) bool {
     const x = 20 + @min(440, @max(260, game.width * 0.48 - 20));
-    const w = @min(196, game.width - x - census - 20);
+    const w = @min(196, game.width - x - statusWidth - 20);
     if (w < 52) return false;
     const rect = R(x, 12, w, 48);
     input.registerBlock(rect);
@@ -201,6 +201,10 @@ pub fn draw(game: anytype, page: *Page) Result {
         .stats => {
             line(rl.textFormat(tr("%s bees    ·    %s flowers", "%s abelhas    ·    %s flores"), .{ fmt(@floatFromInt(game.cachedBeeCount), &buf).ptr, fmt(@floatFromInt(game.cachedFlowerCount), &aux).ptr }), l, top, content, 23, C.text);
             line(rl.textFormat(tr("Lifetime honey   %s", "Mel total   %s"), .{fmt(game.stats.lifetimeHoney, &buf).ptr}), l, top + 43, content, 18, C.yellow);
+            if (game.upgradeTree.hasEffect(.lab_aura)) {
+                const aura = rl.textFormat(tr("Hive aura  x%.2f  ·  %.0f tiles", "Aura da colmeia  x%.2f  ·  %.0f células"), .{ game.labs.auraMul, game.labs.auraReach });
+                line(aura, l, top + 69, content, 16, C.lavender);
+            }
             line(rl.textFormat(tr("Last 60s   ·   %s honey/s", "Últimos 60s   ·   %s mel/s"), .{fmt(r.honeyPerSec, &buf).ptr}), l, top + 95, content, 17, C.green);
             rl.drawRectangleRounded(R(l, top + 130, content, 146), 0.06, 4, C.surface0);
             const max = @max(1, std.mem.max(f32, &a.history));
@@ -241,34 +245,23 @@ pub fn inspect(game: anytype) void {
     const slice = game.world.bees.list.slice();
     if (game.inspecting) {
         const hint = if (input.gamepadActive()) tr("Inspecting bees · L3 / B to exit", "Ver abelhas · L3 / B para sair") else tr("Inspecting bees · Esc to exit", "Ver abelhas · Esc para sair");
-        const width = @min(game.width - 40, @as(f32, @floatFromInt(text.measure(hint, 16) + 30)));
-        const left = (game.width - width) / 2;
+        const width = @min(game.width - 262, @as(f32, @floatFromInt(text.measure(hint, 16) + 30)));
+        const left = @max(250, (game.width - width) / 2);
         rl.drawRectangleRounded(R(left, game.height - 46, width, 34), 0.25, 4, C.mantle);
         line(hint, left + 15, game.height - 37, width - 30, 16, C.sky);
-        if (input.pointerInUi()) return;
     }
-    var best: f32 = if (game.inspecting) std.math.inf(f32) else 32 * 32;
-    var found: ?usize = null;
-    for (slice.items(.pos), 0..) |p, i| {
-        if (p.x + delta < 0 or p.y + delta < 0 or p.x + delta > game.width or p.y + delta > game.height) continue;
-        const dx = p.x + delta - mouse.x;
-        const dy = p.y + delta - mouse.y;
-        const d = dx * dx + dy * dy;
-        if (d < best) {
-            best = d;
-            found = i;
-        }
-    }
-    const i = found orelse return;
+    if (input.pointerInUi()) return;
+    const hit = @import("../ecs/systems/render_system.zig").pickBee(mouse, delta, game.inspecting) orelse return;
+    const i = hit.slot;
+    if (i >= slice.len) return;
     const ai = slice.items(.ai)[i];
     const life = slice.items(.life)[i];
-    const p = slice.items(.pos)[i];
-    const center = rl.Vector2.init(p.x + delta, p.y + delta);
+    const center = hit.center;
     const radius = @max(11, delta);
     rl.drawRing(center, radius - 1, radius + 3, 0, 360, 32, C.mantle);
     rl.drawRing(center, radius, radius + 2, 0, 360, 32, C.yellow);
     const x = cardX(center.x, game.width, radius);
-    const y = std.math.clamp(mouse.y - 105, 150, game.height - 155);
+    const y = std.math.clamp(center.y - 50, 150, game.height - 155);
     rl.drawRectangleRounded(R(x, y, 240, 100), 0.12, 4, C.mantle);
     const names = [_][:0]const u8{ "Clover", "Bumble", "Pip", "Nectar", "Mochi", "Daisy", "Maple", "Pepper" };
     const role = switch (ai.beeType) {

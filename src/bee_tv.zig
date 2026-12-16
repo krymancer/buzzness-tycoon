@@ -9,6 +9,10 @@ pub const State = struct {
     offset: f32 = 0,
     lastLead: ?[*:0]const u8 = null,
 
+    pub fn onAir(self: *const State, flower: bool, weather: bool, notice: bool, full: bool) bool {
+        return self.mode != .regular or self.challenge.left > 0 or flower or weather or notice or full;
+    }
+
     pub fn update(self: *State, dt: f32, visible: bool, bees: usize) void {
         self.challenge.tick(dt, visible);
         if (!visible and (self.mode == .regular or self.mode == .vote)) return;
@@ -136,4 +140,19 @@ test "hidden meadow delays challenge and a new vote clears old progress" {
     tv.update(75, true, 2);
     try std.testing.expectEqual(Mode.vote, tv.mode);
     try std.testing.expectEqual(@as(usize, 0), tv.challenge.delivered);
+}
+
+test "quiet station expands for live events and returns to standby" {
+    var tv: State = .{};
+    try std.testing.expect(!tv.onAir(false, false, false, false));
+    try std.testing.expect(tv.onAir(true, false, false, false));
+    try std.testing.expect(tv.onAir(false, true, false, false));
+    try std.testing.expect(tv.onAir(false, false, true, false));
+    try std.testing.expect(tv.onAir(false, false, false, true));
+    tv.update(45, true, 10);
+    try std.testing.expect(tv.onAir(false, false, false, false));
+    tv.update(25, true, 10);
+    try std.testing.expect(!tv.onAir(false, false, false, false));
+    tv.update(30, true, 10);
+    try std.testing.expect(tv.onAir(false, false, false, false));
 }
