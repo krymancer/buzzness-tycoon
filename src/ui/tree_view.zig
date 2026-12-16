@@ -288,9 +288,9 @@ fn drawDetails(ctx: TreeContext, catalog: model.Catalog, entry: model.Offer, r: 
     }
     rl.drawRectangleRec(R(x, y + 79, w, 2), C.surface1);
     const desc = locale.nodeDesc(node.id);
-    const descHeight = wrapped(desc, x, y + 94, w, if (compact) 15 else 18, C.text, if (node.id == 40) 8 else 4);
+    const descHeight = text.wrapped(desc, x, y + 94, w, if (compact) 15 else 18, C.text, if (node.id == 40) 8 else 4);
     if (nodeStatus(ctx, node, entry.level, &buf)) |status| {
-        _ = wrapped(status, x, y + 101 + descHeight, w, if (compact) 14 else 16, C.teal, 2);
+        _ = text.wrapped(status, x, y + 101 + descHeight, w, if (compact) 14 else 16, C.teal, 2);
     }
 
     // A closed gate lists every requirement, including those already met.
@@ -377,38 +377,6 @@ fn drawDetails(ctx: TreeContext, catalog: model.Catalog, entry: model.Offer, r: 
         if (jump) |id| follow(id) else return .{ .purchase = node.id };
     }
     return .none;
-}
-
-fn wrapped(value: []const u8, x: f32, y: f32, width: f32, size: i32, color: rl.Color, maxLines: usize) f32 {
-    var words = std.mem.tokenizeScalar(u8, value, ' ');
-    var line: [384]u8 = undefined;
-    var len: usize = 0;
-    var row: usize = 0;
-    const lineH: f32 = @floatFromInt(size + 5);
-    while (words.next()) |word| {
-        var candidate: [384]u8 = undefined;
-        const joined = std.fmt.bufPrintZ(&candidate, "{s}{s}{s}", .{ line[0..len], if (len > 0) " " else "", word }) catch break;
-        if (len > 0 and @as(f32, @floatFromInt(text.measure(joined, size))) > width) {
-            line[len] = 0;
-            text.draw(line[0..len :0], @intFromFloat(x), @intFromFloat(y + @as(f32, @floatFromInt(row)) * lineH), size, color);
-            row += 1;
-            if (row >= maxLines) return @as(f32, @floatFromInt(row)) * lineH;
-            len = 0;
-        }
-        if (len > 0) {
-            line[len] = ' ';
-            len += 1;
-        }
-        if (len + word.len >= line.len) break;
-        @memcpy(line[len..][0..word.len], word);
-        len += word.len;
-    }
-    if (len > 0 and row < maxLines) {
-        line[len] = 0;
-        text.draw(line[0..len :0], @intFromFloat(x), @intFromFloat(y + @as(f32, @floatFromInt(row)) * lineH), size, color);
-        row += 1;
-    }
-    return @as(f32, @floatFromInt(row)) * lineH;
 }
 
 /// Small effect glyph on the node's left edge, from the shared primitive

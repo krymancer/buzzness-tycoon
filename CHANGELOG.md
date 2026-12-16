@@ -2,6 +2,9 @@
 
 ## 0.5.0 — The Daily Buzz (unreleased)
 
+- New colonies get a first-delivery hint. Planting previews distinguish immediate planting from queued replacements and show how to stop the brush.
+- Rainbow flowers explain their honey bonus and show how to collect. Recenter the hive after Find with H, Home or the on-screen button.
+- New Game explains what it replaces and what carries over. Discovery cards wrap long descriptions and label cross-run totals.
 - Click a withered bloom or stem to clear the flower, even when it overlaps an empty tile. Transparent gaps still let you plant.
 - Village buildings have their own edge tiles, and honey gains float above the hive.
 - Upgrades opens on Next up. Trackpad scrolling moves one row at a time and stops at either end. See what you can afford, follow missing requirements and jump back to your goal.

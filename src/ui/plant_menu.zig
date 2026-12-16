@@ -70,6 +70,7 @@ pub const Context = struct {
     gridScale: f32,
     resources: *const Resources,
     textures: *const Textures,
+    occupied: bool = false,
     removalUnlocked: bool = false,
 };
 
@@ -136,7 +137,7 @@ pub fn draw(state: *const State, ctx: Context) Action {
 
     rl.drawRectangleRounded(panel, 0.12, 6, C.mantle);
     rl.drawRectangleRoundedLinesEx(panel, 0.12, 6, 2, C.green);
-    text.draw(locale.tr("Plant", "Plantar"), @intFromFloat(px + PAD + 2), @intFromFloat(py + PAD), 18, C.green);
+    text.draw(if (ctx.occupied) locale.tr("Queue replacement", "Agendar troca") else locale.tr("Plant", "Plantar"), @intFromFloat(px + PAD + 2), @intFromFloat(py + PAD), 18, C.green);
 
     const mouse = input.pointerPos();
     const clicked = input.confirmPressed();
@@ -160,7 +161,7 @@ pub fn draw(state: *const State, ctx: Context) Action {
         rl.drawTexturePro(tex, src, dst, rl.Vector2.init(0, 0), 0, if (afford) rl.Color.white else C.overlay0);
 
         text.draw(flowerName(entry.flower), @intFromFloat(row.x + 44), @intFromFloat(row.y + 5), 16, if (afford) C.text else C.overlay0);
-        text.draw(flowerHint(entry.flower), @intFromFloat(row.x + 44), @intFromFloat(row.y + 24), 11, if (afford) C.subtext0 else C.overlay0);
+        text.draw(if (ctx.occupied) locale.tr("When this flower dies", "Quando a flor morrer") else if (!afford) locale.tr("Plan only · Need honey", "Só plano · Falta mel") else if (hovered) locale.tr("Plant now", "Plantar agora") else flowerHint(entry.flower), @intFromFloat(row.x + 44), @intFromFloat(row.y + 24), 11, if (afford) C.subtext0 else C.overlay0);
 
         var cbuf: [32]u8 = undefined;
         const cstr = format.formatShort(entry.cost, &cbuf);
@@ -191,7 +192,7 @@ pub fn draw(state: *const State, ctx: Context) Action {
         const removeHover = ctx.removalUnlocked and rl.checkCollisionPointRec(mouse, removeRow);
         rl.drawRectangleRounded(removeRow, 0.25, 4, if (removeHover) C.surface1 else C.surface0);
         rl.drawRectangleRoundedLinesEx(removeRow, 0.25, 4, 1, if (removeHover) C.red else C.surface2);
-        const removalLabel = if (ctx.removalUnlocked) locale.tr("Remove flowers + plans", "Remover flores + planos") else locale.tr("Removal Brush · unlock in tree", "Pincel de Remoção · na árvore");
+        const removalLabel = if (ctx.removalUnlocked) locale.tr("Remove flowers + plans", "Remover flores + planos") else locale.tr("Removal Brush · in Upgrades", "Pincel de Remoção · em Melhorias");
         text.draw(removalLabel, @intFromFloat(removeRow.x + 10), @intFromFloat(removeRow.y + 5), 14, if (removeHover) C.red else if (ctx.removalUnlocked) C.peach else C.overlay0);
         if (clicked and removeHover) action = .remove_flowers;
 

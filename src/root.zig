@@ -1,4 +1,5 @@
 test {
+    _ = @import("grid.zig");
     _ = @import("floating_text.zig");
     _ = @import("ui/newspaper.zig");
     _ = @import("ui/achievement_toast.zig");

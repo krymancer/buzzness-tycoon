@@ -17,10 +17,28 @@ pub const TitleScreenAction = enum {
     options,
 };
 
-/// "New Game" is destructive when a save exists, so the first click arms a
-/// confirm state that expires after a few seconds.
-var newGameArmedUntil: f64 = 0;
-const NEW_GAME_CONFIRM_SECONDS: f64 = 4;
+const input = @import("../input.zig");
+var confirming = false;
+
+fn confirmReset(cx: f32, cy: f32) TitleScreenAction {
+    const C = theme.CatppuccinMocha.Color;
+    const tr = locale.tr;
+    const x = cx - 300;
+    // Keep both choices below the New Game button so a double-click cannot overwrite a save.
+    const y = cy - 94;
+    rl.drawRectangleRounded(rl.Rectangle.init(x, y, 600, 256), 0.08, 6, C.mantle);
+    rl.drawRectangleRoundedLinesEx(rl.Rectangle.init(x, y, 600, 256), 0.08, 6, 2, C.peach);
+    text.draw(tr("Replace your save?", "Substituir o jogo salvo?"), @intFromFloat(x + 22), @intFromFloat(y + 20), 23, C.peach);
+    _ = text.wrapped(tr("New Game erases this meadow, bees, honey, upgrades and Prestige progress, including Royal Jelly.", "Novo Jogo apaga o campo, as abelhas, o mel, as melhorias e o Prestígio, incluindo a Geleia Real."), x + 22, y + 60, 556, 16, C.text, 3);
+    _ = text.wrapped(tr("You keep Discoveries and lifetime stats across runs, including honey earned, rot cleared and peak bee count.", "Descobertas e estatísticas de todas as partidas ficam, incluindo mel ganho, flores podres limpas e recorde de abelhas."), x + 22, y + 126, 556, 15, C.green, 3);
+    if (widgets.button(rl.Rectangle.init(x + 22, y + 194, 262, 42), tr("Cancel", "Cancelar")) or rl.isKeyPressed(.escape) or input.cancelPressed()) {
+        confirming = false;
+    } else if (widgets.buttonEx(rl.Rectangle.init(x + 316, y + 194, 262, 42), tr("Replace save", "Substituir jogo"), .{ .face = C.red })) {
+        confirming = false;
+        return .new_game;
+    }
+    return .none;
+}
 
 // Module-level texture storage for background bees
 var beeTexture: ?rl.Texture = null;
@@ -54,6 +72,7 @@ pub fn draw(screenWidth: f32, screenHeight: f32, hasSave: bool) TitleScreenActio
     drawBackgroundBees(screenWidth, screenHeight, time);
 
     // Title text with shadow
+    if (confirming and hasSave) return confirmReset(centerX, centerY);
     const titleText = "Buzzness Tycoon";
     const titleFontSize: i32 = 64;
     const titleWidth = text.measure(titleText, titleFontSize);
@@ -89,37 +108,23 @@ pub fn draw(screenWidth: f32, screenHeight: f32, hasSave: bool) TitleScreenActio
     const buttonStartY = centerY + 5 - (buttonCount - 3) * buttonSpacing / 2;
     var by = buttonStartY;
 
-    const now = rl.getTime();
-    const armed = hasSave and now < newGameArmedUntil;
-
     // Continue / Play
     const playLabel = if (hasSave) locale.tr("Continue", "Continuar") else locale.tr("Play", "Jogar");
     if (widgets.button(rl.Rectangle.init(buttonX, by, buttonWidth, buttonHeight), playLabel)) {
-        newGameArmedUntil = 0;
         return .play;
     }
     by += buttonSpacing;
 
     // New Game (only when there is something to overwrite)
     if (hasSave) {
-        const label = if (armed) locale.tr("Are you sure?", "Tem certeza?") else locale.tr("New Game", "Novo Jogo");
-        // Armed: red key with dark text — pink-on-yellow was unreadable.
-        const clicked = widgets.buttonEx(rl.Rectangle.init(buttonX, by, buttonWidth, buttonHeight), label, .{
-            .face = if (armed) theme.CatppuccinMocha.Color.red else null,
-            .textColor = if (armed) theme.CatppuccinMocha.Color.crust else null,
-        });
-        if (clicked) {
-            if (armed) {
-                newGameArmedUntil = 0;
-                return .new_game;
-            }
-            newGameArmedUntil = now + NEW_GAME_CONFIRM_SECONDS;
+        if (widgets.button(rl.Rectangle.init(buttonX, by, buttonWidth, buttonHeight), locale.tr("New Game", "Novo Jogo"))) {
+            confirming = true;
+            input.warpCursor(.{ .x = centerX - 147, .y = centerY + 121 });
         }
         by += buttonSpacing;
     }
 
     if (widgets.button(rl.Rectangle.init(buttonX, by, buttonWidth, buttonHeight), locale.tr("Options", "Opções"))) {
-        newGameArmedUntil = 0;
         return .options;
     }
     by += buttonSpacing;

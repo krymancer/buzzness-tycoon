@@ -84,7 +84,7 @@ fn liveButton(l: f32, top: f32, w: f32, index: usize) rl.Rectangle {
 fn drawLive(game: anytype, live: Live, l: f32, top: f32, w: f32) Result {
     const vote = live == .vote;
     const seconds: c_int = @intFromFloat(@ceil(if (vote) game.broadcast.remaining else golden.lifeLeft));
-    const title = if (vote) tr("Viewer vote · Choose a 20s boost", "Votação · Escolha um bônus de 20s") else if (golden.rainbow) tr("Rainbow flower", "Flor arco-íris") else tr("Golden flower", "Flor dourada");
+    const title = if (vote) tr("Viewer vote · Choose a 20s boost", "Votação · Escolha um bônus de 20s") else if (golden.rainbow) tr("Rainbow · +25% honey reward", "Arco-íris · +25% de mel na coleta") else tr("Golden flower", "Flor dourada");
     line(rl.textFormat(tr("%s   ·   %ds left (paused)", "%s   ·   %ds restantes (pausa)"), .{ title.ptr, seconds }), l, top + 123, w, 18, C.yellow);
     if (vote) {
         if (widgets.buttonEx(liveButton(l, top, w, 0), tr("+50% honey", "+50% mel"), .{ .fontSize = 16 })) {

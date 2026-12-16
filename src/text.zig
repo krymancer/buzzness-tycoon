@@ -1,6 +1,7 @@
 //! Shared BoldPixels UI font by YukiPixels (CC BY-SA 4.0).
 //! Uses a point-filtered atlas and matching draw/measure spacing.
 
+const std = @import("std");
 const rl = @import("raylib");
 const rg = @import("raygui");
 const assets = @import("assets.zig");
@@ -90,4 +91,36 @@ pub fn drawShadow(txt: [:0]const u8, x: i32, y: i32, size: i32, color: rl.Color)
     const sa: u8 = @intFromFloat(@as(f32, @floatFromInt(color.a)) * 0.6);
     draw(txt, x + off, y + off, size, rl.Color.init(0, 0, 0, sa));
     draw(txt, x, y, size, color);
+}
+
+pub fn wrapped(value: []const u8, x: f32, y: f32, width: f32, size: i32, color: rl.Color, maxLines: usize) f32 {
+    var words = std.mem.tokenizeScalar(u8, value, ' ');
+    var line: [384]u8 = undefined;
+    var len: usize = 0;
+    var row: usize = 0;
+    const lineH: f32 = @floatFromInt(size + 5);
+    while (words.next()) |word| {
+        var candidate: [384]u8 = undefined;
+        const joined = std.fmt.bufPrintZ(&candidate, "{s}{s}{s}", .{ line[0..len], if (len > 0) " " else "", word }) catch break;
+        if (len > 0 and @as(f32, @floatFromInt(measure(joined, size))) > width) {
+            line[len] = 0;
+            draw(line[0..len :0], @intFromFloat(x), @intFromFloat(y + @as(f32, @floatFromInt(row)) * lineH), size, color);
+            row += 1;
+            if (row >= maxLines) return @as(f32, @floatFromInt(row)) * lineH;
+            len = 0;
+        }
+        if (len > 0) {
+            line[len] = ' ';
+            len += 1;
+        }
+        if (len + word.len >= line.len) break;
+        @memcpy(line[len..][0..word.len], word);
+        len += word.len;
+    }
+    if (len > 0 and row < maxLines) {
+        line[len] = 0;
+        draw(line[0..len :0], @intFromFloat(x), @intFromFloat(y + @as(f32, @floatFromInt(row)) * lineH), size, color);
+        row += 1;
+    }
+    return @as(f32, @floatFromInt(row)) * lineH;
 }

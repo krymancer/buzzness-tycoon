@@ -159,14 +159,57 @@ pub fn drawBrushCursor(grid: *const Grid, textures: *const Textures, cur: BrushC
     const what = if (!cur.valid)
         std.fmt.bufPrintZ(&lbuf, "{s}", .{locale.tr("can't plant here", "não dá para plantar aqui")}) catch name
     else if (cur.occupied)
-        std.fmt.bufPrintZ(&lbuf, "{s} · {s}", .{ name, locale.tr("plan (replaces when it dies)", "plano (substitui quando morrer)") }) catch name
+        std.fmt.bufPrintZ(&lbuf, "{s} · {s}", .{ name, locale.tr("Queue after this flower dies", "Trocar quando a flor morrer") }) catch name
     else if (cur.afford)
-        std.fmt.bufPrintZ(&lbuf, "{s} · {s} {s}", .{ name, format.formatShort(cur.cost, &cbuf), locale.tr("honey", "de mel") }) catch name
+        std.fmt.bufPrintZ(&lbuf, "{s} · {s} · {s}", .{ name, locale.tr("Plant now", "Plantar agora"), format.formatShort(cur.cost, &cbuf) }) catch name
     else
         std.fmt.bufPrintZ(&lbuf, "{s} · {s} ({s})", .{ name, locale.tr("plan only", "só o plano"), format.formatShort(cur.cost, &cbuf) }) catch name;
     const color = if (!cur.valid) C.red else if (cur.afford or cur.occupied) C.yellow else C.peach;
     if (cur.showCard and cur.valid and !cur.occupied) {
-        const price = rl.textFormat(locale.tr("%s honey", "%s de mel"), .{format.formatShort(cur.cost, &cbuf).ptr});
-        card(name, brush.stats().pollenMul, adjacency.preview(cur.x, cur.y, brush), null, if (cur.afford) price else rl.textFormat(locale.tr("Plan only · %s", "Só o plano · %s"), .{price.ptr}));
+        const price = rl.textFormat(locale.tr("Plant now · %s honey", "Plantar agora · %s de mel"), .{format.formatShort(cur.cost, &cbuf).ptr});
+        card(name, brush.stats().pollenMul, adjacency.preview(cur.x, cur.y, brush), null, if (cur.afford) price else rl.textFormat(locale.tr("Plan only · Need %s honey", "Só plano · Custa %s de mel"), .{format.formatShort(cur.cost, &cbuf).ptr}));
     } else labelAbove(grid, cur.x, cur.y, what, 20, color, 20, screenW);
+}
+
+const input = @import("../input.zig");
+const tr = locale.tr;
+
+fn centered(line: [:0]const u8, box: rl.Rectangle, y: f32, color: rl.Color) void {
+    var size: i32 = 15;
+    while (size > 10 and text.measure(line, size) > @as(i32, @intFromFloat(box.width - 16))) size -= 1;
+    text.draw(line, @as(i32, @intFromFloat(box.x + box.width / 2)) - @divFloor(text.measure(line, size), 2), @intFromFloat(y), size, color);
+}
+
+pub fn guidance(w: f32, h: f32, tool: *const plant_menu.State, intro: bool, delivered: bool, shifted: bool) bool {
+    const pad = input.gamepadActive();
+    const active = tool.brushActive();
+    const stacked = (active or intro) and shifted and w < 880;
+    if (active or intro) {
+        const right = w - (if (shifted and !stacked) @as(f32, 214) else 14);
+        const width = @min(right - 256, if (active) @as(f32, 365) else 510);
+        const box = rl.Rectangle.init(@max(256, (right + 14 - width) / 2), h - 72, width, 56);
+        input.registerBlock(box);
+        rl.drawRectangleRounded(box, 0.2, 4, Palette.mantle);
+        if (active) {
+            const name = if (tool.remover) tr("Remove flowers", "Remover flores") else if (tool.eraser) tr("Erase plans", "Apagar planos") else plant_menu.flowerName(tool.brush.?);
+            centered(rl.textFormat(tr("Brush · %s", "Pincel · %s"), .{name.ptr}), box, box.y + 8, Palette.green);
+            centered(if (pad) tr("Hold A to paint · B to stop", "Segure A para pintar · B para sair") else tr("Drag to paint · Esc to stop", "Arraste para pintar · Esc para sair"), box, box.y + 31, Palette.text);
+        } else {
+            centered(if (delivered) tr("First delivery! The hive is in business.", "Primeira entrega! A colmeia abriu as portas.") else tr("Once flowers bloom, bees collect pollen.", "As flores crescem. As abelhas coletam pólen."), box, box.y + 8, Palette.yellow);
+            centered(if (delivered) tr("Spend honey on bees or Upgrades.", "Gaste mel em abelhas ou Melhorias.") else tr("Each delivery makes honey for bees and Upgrades.", "Entregas dão mel para abelhas e Melhorias."), box, box.y + 31, Palette.text);
+        }
+    }
+    if (!shifted) return false;
+    const rect = rl.Rectangle.init(w - 202, h - (if (stacked) @as(f32, 124) else 58), 188, 42);
+    input.registerBlock(rect);
+    return @import("widgets.zig").buttonEx(rect, if (pad) tr("Recenter on hive", "Centrar na colmeia") else tr("Recenter hive [H]", "Ver colmeia [H]"), .{ .fontSize = 14, .face = Palette.sky });
+}
+
+pub fn collectHint(center: rl.Vector2, scale: f32, w: f32, h: f32, full: bool) ?rl.Rectangle {
+    const box = rl.Rectangle.init(std.math.clamp(center.x - 95, 245, w - 202), @max(146, center.y - 26 * scale - 38), 190, 30);
+    if (center.x < box.x or center.x > box.x + box.width or center.y < box.y + 40 + scale * 12 or center.y > h - 12) return null;
+    rl.drawRectangleRounded(box, 0.35, 4, Palette.mantle);
+    const line = if (full) tr("Spend honey first", "Gaste mel primeiro") else if (input.gamepadActive()) tr("A to collect", "A para colher") else tr("Click to collect", "Clique para colher");
+    centered(line, box, box.y + 7, if (full) Palette.peach else Palette.yellow);
+    return box;
 }

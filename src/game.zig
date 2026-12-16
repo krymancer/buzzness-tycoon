@@ -162,6 +162,9 @@ pub const Game = struct {
     savePath: []u8,
     /// True when a save was loaded at startup (title shows Continue/New Game).
     hasSavedGame: bool,
+    introLeft: f32 = 0,
+    firstDelivery: bool = false,
+    collectBox: ?rl.Rectangle = null,
     autosaveTimer: f32,
     saveQueue: @import("save_queue.zig").Queue = .{},
 
@@ -347,6 +350,7 @@ pub const Game = struct {
             error.FileNotFound => {},
             else => std.debug.print("Could not load save '{s}': {}\n", .{ savePath, err }),
         }
+        if (!game.hasSavedGame) game.introLeft = 8;
         if (env.get("BT_LANG") != null) locale.detectFromEnvironment(env);
         if (env.get("BT_CALENDAR")) |v| game.calendar.seconds = finiteInRange(std.fmt.parseFloat(f32, v) catch 0, 0, 1199, 0);
         if (env.get("BT_PAPER")) |v| game.paper = std.meta.stringToEnum(newspaper.Page, v);
@@ -717,10 +721,14 @@ pub const Game = struct {
             self.waitForWorldRelease = input.confirmDown();
             return;
         }
+        if (rl.isKeyPressed(.h) or rl.isKeyPressed(.home)) {
+            self.recenterHive();
+            return;
+        }
         if (golden.active and !mouseInPanel and input.confirmPressed()) {
             var center = self.tileCenter(golden.x, golden.y);
             center.y -= 8 * self.grid.scale;
-            if (rl.checkCollisionPointCircle(mousePos, center, @max(15, 17 * self.grid.scale))) {
+            if (rl.checkCollisionPointCircle(mousePos, center, @max(15, 17 * self.grid.scale)) or (self.collectBox != null and rl.checkCollisionPointRec(mousePos, self.collectBox.?))) {
                 self.waitForWorldRelease = true;
                 self.isDragging = false;
                 input.consumeConfirm();
@@ -776,7 +784,7 @@ pub const Game = struct {
         }
 
         if (input.confirmReleased()) {
-            if (!mouseInPanel) {
+            if (self.isDragging and !mouseInPanel) {
                 self.handleMouseClick(mousePos);
             }
             self.isDragging = false;
@@ -852,6 +860,16 @@ pub const Game = struct {
                 }
             }
         }
+    }
+
+    fn recenterHive(self: *@This()) void {
+        const before = self.grid.offset;
+        self.grid.updateOffset();
+        self.translateBees(.{ .x = self.grid.offset.x - before.x, .y = self.grid.offset.y - before.y });
+        self.cameraOffset = .{ .x = 0, .y = 0 };
+        self.isDragging = false;
+        self.waitForWorldRelease = true;
+        input.setStepMode(false);
     }
 
     fn focusFlower(self: *@This()) void {
@@ -1060,6 +1078,7 @@ pub const Game = struct {
             .gridScale = self.grid.scale,
             .resources = &self.resources,
             .textures = &self.textures,
+            .occupied = self.world.hasFlowerAtGrid(self.plantMenu.tileX, self.plantMenu.tileY),
             .removalUnlocked = self.upgradeTree.hasEffect(.flower_removal_unlock),
         });
         switch (action) {
@@ -1260,6 +1279,8 @@ pub const Game = struct {
         } else {
             self.fullStorageSeconds = 0;
         }
+        if (frameHoneyGain > 0) self.firstDelivery = true;
+        if (self.firstDelivery and visible and !self.plantMenu.brushActive()) self.introLeft = @max(0, self.introLeft - deltaTime);
         self.harvest.tick(deltaTime, frameHoneyGain > 0, &self.stats, self.harvestCrew, self.harvestSupers);
         self.achievementTimer += deltaTime;
         if (self.achievementTimer >= 0.5) {
@@ -1382,6 +1403,11 @@ pub const Game = struct {
             }
 
             if (ui.plant_menu.planningEnabled) self.drawGardenTools();
+            self.collectBox = null;
+            if (sideCtx.inputEnabled) {
+                if (meadow_overlay.guidance(self.width, self.height, &self.plantMenu, self.introLeft > 0, self.firstDelivery, self.grid.isPanned())) self.recenterHive();
+                if (golden.active) self.collectBox = meadow_overlay.collectHint(self.tileCenter(golden.x, golden.y), self.grid.scale, self.width, self.height, self.resources.isAtCapacity());
+            }
 
             // Draw HUD (reuses this frame's cached factor)
             const honeyFactor = self.cachedHoneyFactor;
@@ -1687,12 +1713,16 @@ pub const Game = struct {
         self.calendar = .{};
         try self.resetRun();
         self.hasSavedGame = false;
+        self.introLeft = 8;
         self.saveProgress() catch |err| std.debug.print("Could not save new game: {}\n", .{err});
     }
 
     /// Tear down the world and restore a fresh run (keeps prestige state).
     fn resetRun(self: *@This()) !void {
         self.calendar = .{ .reputation = self.calendar.reputation };
+        self.introLeft = 0;
+        self.firstDelivery = false;
+        self.collectBox = null;
         self.inspectedSlot = 0;
         self.inspecting = false;
         self.broadcast = .{};

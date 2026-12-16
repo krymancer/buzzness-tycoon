@@ -81,7 +81,16 @@ pub const Grid = struct {
     }
 
     pub fn updateOffset(self: *@This()) void {
-        self.offset = utils.calculateCenteredGridOffset(self.width, self.height, self.tileWidth, self.tileHeight, self.scale, self.viewportWidth, self.viewportHeight);
+        self.offset = self.centeredOffset();
+    }
+
+    pub fn isPanned(self: *const @This()) bool {
+        const center = self.centeredOffset();
+        return @abs(center.x - self.offset.x) > 4 or @abs(center.y - self.offset.y) > 4;
+    }
+
+    fn centeredOffset(self: *const @This()) rl.Vector2 {
+        return utils.calculateCenteredGridOffset(self.width, self.height, self.tileWidth, self.tileHeight, self.scale, self.viewportWidth, self.viewportHeight);
     }
 
     pub fn updateViewport(self: *@This(), viewportWidth: f32, viewportHeight: f32) void {
@@ -162,3 +171,23 @@ pub const Grid = struct {
         return .{ .x = gi, .y = gj };
     }
 };
+
+test "recentering after Find restores the meadow at the current zoom" {
+    var grid = std.mem.zeroes(Grid);
+    grid.width = 17;
+    grid.height = 17;
+    grid.viewportWidth = 1280;
+    grid.viewportHeight = 800;
+    grid.tileWidth = 32;
+    grid.tileHeight = 32;
+    grid.scale = 1.8;
+    grid.updateOffset();
+    const center = grid.offset;
+    try std.testing.expect(!grid.isPanned());
+    grid.offset.x += 190;
+    grid.offset.y -= 110;
+    try std.testing.expect(grid.isPanned());
+    grid.updateOffset();
+    try std.testing.expectEqual(center, grid.offset);
+    try std.testing.expectEqual(@as(f32, 1.8), grid.scale);
+}
