@@ -71,7 +71,13 @@ pub fn draw(screenWidth: f32, screenHeight: f32) PauseMenuAction {
 
     if (build.beta and widgets.buttonEx(rl.Rectangle.init(buttonX, buttonStartY + buttonSpacing * 4, buttonWidth, buttonHeight), locale.tr("Feedback on GitHub", "Feedback no GitHub"), .{ .fontSize = 16, .face = theme.CatppuccinMocha.Color.sky })) {
         // Open a draft only. No save data, logs or account details are sent.
-        rl.openURL("https://github.com/krymancer/buzzness-tycoon/issues/new?title=Daily+Buzz+beta+" ++ @tagName(@import("builtin").os.tag) ++ "+feedback");
+        const id = comptime blk: {
+            for (build.version) |c| {
+                if (!@import("std").ascii.isAlphanumeric(c) and c != '-' and c != '.') break :blk "local";
+            }
+            break :blk build.version;
+        };
+        rl.openURL("https://github.com/krymancer/buzzness-tycoon/issues/new?title=Daily+Buzz+beta+" ++ id ++ "+" ++ @tagName(@import("builtin").os.tag) ++ "+feedback");
     }
     return .none;
 }

@@ -137,7 +137,9 @@ pub fn draw(screenWidth: f32, screenHeight: f32, hasSave: bool) TitleScreenActio
     // Version text
     const versionText = if (build_options.beta) "DAILY BUZZ BETA · " ++ build_options.version else "v" ++ build_options.version;
     const versionFontSize: i32 = 16;
-    text.draw(versionText, 10, @as(i32, @intFromFloat(screenHeight)) - 26, versionFontSize, theme.CatppuccinMocha.Color.overlay0);
+    if (build_options.beta) {
+        text.drawOutline(versionText, 10, @as(i32, @intFromFloat(screenHeight)) - 26, versionFontSize, theme.CatppuccinMocha.Color.yellow, theme.CatppuccinMocha.Color.crust);
+    } else text.draw(versionText, 10, @as(i32, @intFromFloat(screenHeight)) - 26, versionFontSize, theme.CatppuccinMocha.Color.overlay0);
 
     text.draw("BoldPixels by YukiPixels | CC BY-SA 4.0", 10, @as(i32, @intFromFloat(screenHeight)) - 48, 12, theme.CatppuccinMocha.Color.overlay0);
 
