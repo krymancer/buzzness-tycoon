@@ -100,6 +100,7 @@ pub fn build(b: *std.Build) void {
     // utils.zig (grid-math tests) uses raylib types.
     lib_unit_tests.root_module.linkLibrary(raylib_artifact);
     lib_unit_tests.root_module.addImport("raylib", raylib);
+    lib_unit_tests.root_module.addImport("sprites", sprites_module);
     lib_unit_tests.root_module.addImport("build_options", build_options_module);
 
     const run_lib_unit_tests = b.addRunArtifact(lib_unit_tests);

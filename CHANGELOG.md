@@ -2,6 +2,7 @@
 
 ## 0.5.0 — The Daily Buzz (unreleased)
 
+- Click a withered bloom or stem to clear the flower, even when it overlaps an empty tile. Transparent gaps still let you plant.
 - The tech tree opens on Next up. See what you can afford, follow missing requirements and jump back to your goal.
 - Fixed disappearing meadow tiles in summer, autumn and winter.
 - A four-season meadow with migrating butterflies, snow flurries, rainbow flowers, natural hybrids and seasonal visitors.

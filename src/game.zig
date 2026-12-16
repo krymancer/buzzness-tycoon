@@ -180,6 +180,7 @@ pub const Game = struct {
         // renders blurry at quarter resolution without this).
         rl.setConfigFlags(.{ .window_highdpi = true });
         rl.initWindow(1280, 720, "Buzzness Tycoon");
+        if (!rl.isWindowReady()) return error.WindowInitializationFailed;
         rl.setExitKey(rl.KeyboardKey.null); // Disable default ESC closing the window
         rl.setWindowState(.{ .window_resizable = true });
         // Dev: BT_WINDOWED runs in a plain window (no fullscreen takeover) so
@@ -746,21 +747,21 @@ pub const Game = struct {
                 self.plantMenu.dropBrush();
                 return;
             }
-            if (input.confirmReleased()) {
-                if (!mouseInPanel and self.plantMenu.lastPaintX >= 0) {
-                    if (self.grid.getHoveredTile()) |tile| try self.paintGardenStroke(tile.x, tile.y);
-                }
-                self.plantMenu.lastPaintX = -1;
-                self.plantMenu.lastPaintY = -1;
-            }
-            if (input.confirmDown() and !mouseInPanel) {
-                if (self.grid.getHoveredTile()) |tile| {
+            const target = if (mouseInPanel) null else self.gardenTarget();
+            // A removed sprite can expose a second flower under a stationary
+            // pointer. Do not keep cutting through the stack on hold/release.
+            const moved = !self.plantMenu.remover or self.plantMenu.lastPaintX < 0 or
+                @abs(mousePos.x - self.lastMousePos.x) + @abs(mousePos.y - self.lastMousePos.y) >= 4;
+            const released = input.confirmReleased();
+            if (moved and (input.confirmDown() or (released and self.plantMenu.lastPaintX >= 0))) {
+                if (target) |tile| {
                     if (tile.x != self.plantMenu.lastPaintX or tile.y != self.plantMenu.lastPaintY) {
+                        self.lastMousePos = mousePos;
                         try self.paintGardenStroke(tile.x, tile.y);
                     }
                 }
             }
-            if (mouseInPanel or self.grid.getHoveredTile() == null) {
+            if (released or target == null) {
                 self.plantMenu.lastPaintX = -1;
                 self.plantMenu.lastPaintY = -1;
             }
@@ -997,8 +998,9 @@ pub const Game = struct {
         // as a click, not a camera drag.
         if (dragDistance >= 12.0) return;
 
+        const target = self.gardenTarget();
         // "Don't Poke the Hive": consecutive clicks on the hive tile.
-        if (self.grid.getHoveredTile()) |tile| {
+        if (target) |tile| {
             const hiveX: i32 = @intCast((self.gridWidth - 1) / 2);
             const hiveY: i32 = @intCast((self.gridHeight - 1) / 2);
             if (tile.x == hiveX and tile.y == hiveY) {
@@ -1014,7 +1016,7 @@ pub const Game = struct {
         // and pay a little honey for the chore (#72). Gardener sweeps
         // (Composting / Cleanup Crew) get nothing: the treat is for the
         // player's own click, and auto-clearing must never become income.
-        if (self.grid.getHoveredTile()) |tile| {
+        if (target) |tile| {
             if (self.world.getFlowerAtGrid(tile.x, tile.y)) |flowerEntity| {
                 if (self.world.getFlowerGrowth(flowerEntity)) |growth| {
                     if (growth.isRotten) {
@@ -1040,7 +1042,7 @@ pub const Game = struct {
     /// Open the plant chooser on the hovered tile if it's an empty meadow
     /// cell (not the hive, not already flowered, inside the grid).
     fn tryOpenPlanterAtHover(self: *@This()) void {
-        const tile = self.grid.getHoveredTile() orelse return;
+        const tile = self.gardenTarget() orelse return;
         if (!ui.plant_menu.planningEnabled and self.world.hasFlowerAtGrid(tile.x, tile.y)) return;
         const centerX = @as(i32, @intCast((self.gridWidth - 1) / 2));
         const centerY = @as(i32, @intCast((self.gridHeight - 1) / 2));
@@ -1135,9 +1137,19 @@ pub const Game = struct {
         }
     }
 
+    fn gardenTarget(self: *@This()) ?grid_mod.Tile {
+        // Keep blueprint strokes and controller tile snapping precise.
+        if ((!self.plantMenu.brushActive() or self.plantMenu.remover) and
+            !(settings.cursorSnap and input.gamepadActive()))
+        {
+            if (render_system.pickFlower(&self.world, self.grid.offset, self.grid.scale, input.pointerPos(), @floatCast(clock.time()))) |tile| return tile;
+        }
+        return self.grid.getHoveredTile();
+    }
+
     fn drawGardenTools(self: *@This()) void {
         if (!self.inMenuContext() and !input.pointerInUi()) {
-            if (self.grid.getHoveredTile()) |tile| {
+            if (self.gardenTarget()) |tile| {
                 meadow_overlay.drawClusterHighlight(&self.grid, adjacency.clusterIdAt(tile.x, tile.y));
                 if (self.plantMenu.brushActive()) {
                     const cost = if (self.plantMenu.brush) |f| f.stats().plantCost else 0;
@@ -1308,7 +1320,7 @@ pub const Game = struct {
                     aura,
                     self.stats.prestigeCount,
                 );
-                try render_system.draw(&self.world, self.grid.offset, self.grid.scale, self.sky.worldTint(), aura, self.labs.auraReach, hive, &self.textures, interactive);
+                try render_system.draw(&self.world, self.grid.offset, self.grid.scale, self.sky.worldTint(), aura, self.labs.auraReach, hive, &self.textures, if (interactive and !self.inMenuContext() and !input.pointerInUi()) self.gardenTarget() else null);
 
                 const hiveCenter = self.tileCenter(@intCast((self.gridWidth - 1) / 2), @intCast((self.gridHeight - 1) / 2));
                 seasonal.village(&self.calendar, hiveCenter, self.grid.scale);

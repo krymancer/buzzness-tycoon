@@ -35,15 +35,28 @@ pub const Textures = struct {
             .dandelion = try assets.loadTextureFromMemory(assets.dandelion_png),
             .bee = try assets.loadTextureFromMemory(assets.bee_png),
             .beehive = try @import("meadow_art.zig").hiveAtlas(),
-            .roseGray = try loadGrayscale(assets.rose_png),
-            .tulipGray = try loadGrayscale(assets.tulip_png),
+            .roseGray = try loadGrayscale(.rose, assets.rose_png),
+            .tulipGray = try loadGrayscale(.tulip, assets.tulip_png),
             .extra = .{ try assets.loadTextureFromMemory(assets.pink_tulip_png), try assets.loadTextureFromMemory(assets.poppy_png), try assets.loadTextureFromMemory(assets.hyacinth_png), try assets.loadTextureFromMemory(assets.red_tulip_png), try assets.loadTextureFromMemory(assets.iris_png) },
-            .extraGray = .{ try loadGrayscale(assets.pink_tulip_png), try loadGrayscale(assets.poppy_png), try loadGrayscale(assets.hyacinth_png), try loadGrayscale(assets.red_tulip_png), try loadGrayscale(assets.iris_png) },
-            .dandelionGray = try loadGrayscale(assets.dandelion_png),
+            .extraGray = .{ try loadGrayscale(.pink_tulip, assets.pink_tulip_png), try loadGrayscale(.poppy, assets.poppy_png), try loadGrayscale(.hyacinth, assets.hyacinth_png), try loadGrayscale(.red_tulip, assets.red_tulip_png), try loadGrayscale(.iris, assets.iris_png) },
+            .dandelionGray = try loadGrayscale(.dandelion, assets.dandelion_png),
         };
     }
 
-    fn loadGrayscale(fileData: []const u8) !rl.Texture {
+    // One bit per source pixel, shared by all flowers. Transparent parts
+    // of a sprite must leave the ground behind it clickable.
+    pub const Mask = std.StaticBitSet(160 * 32);
+    pub var masks: [Flowers.count]Mask = @splat(Mask.initEmpty());
+
+    pub fn flowerMask(colors: []const rl.Color) Mask {
+        var mask = Mask.initEmpty();
+        for (colors, 0..) |c, i| {
+            if (c.a != 0) mask.set(i);
+        }
+        return mask;
+    }
+
+    fn loadGrayscale(kind: Flowers, fileData: []const u8) !rl.Texture {
         var image = try assets.loadImageFromMemory(fileData);
         defer rl.unloadImage(image);
         // Not rl.imageColorGrayscale: that converts the image to a single
@@ -52,6 +65,8 @@ pub const Textures = struct {
         const colors = try rl.loadImageColors(image);
         defer rl.unloadImageColors(colors);
         const width: usize = @intCast(image.width);
+        std.debug.assert(width == 160 and image.height == 32);
+        masks[@intFromEnum(kind)] = flowerMask(colors);
         for (colors, 0..) |c, i| {
             const lum: u32 = (@as(u32, c.r) * 299 + @as(u32, c.g) * 587 + @as(u32, c.b) * 114) / 1000;
             const g: u8 = @intCast(lum);

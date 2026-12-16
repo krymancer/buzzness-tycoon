@@ -9,6 +9,8 @@ const input = @import("input.zig");
 /// per-cell scratch tables in the bee and render systems).
 pub const MAX_WIDTH: usize = 127;
 
+pub const Tile = struct { x: i32, y: i32 };
+
 pub const Grid = struct {
     width: usize,
     height: usize,
@@ -151,7 +153,7 @@ pub const Grid = struct {
     /// cell (the diamonds tile the plane with no gaps), so it's both the
     /// necessary and sufficient test — see the regression test in utils.zig
     /// that pins the transform to the drawn diamonds.
-    pub fn getHoveredTile(self: @This()) ?struct { x: i32, y: i32 } {
+    pub fn getHoveredTile(self: @This()) ?Tile {
         const mouse = input.pointerPos();
         const iso = utils.xyToIso(mouse.x, mouse.y, self.tileWidth, self.tileHeight, self.offset.x, self.offset.y, self.scale);
         const gi: i32 = @intFromFloat(@floor(iso.x));
