@@ -273,7 +273,7 @@ fn drawTreeButton(ctx: Context, mouse: rl.Vector2, out: *Action) void {
     rl.drawRectangleRounded(rect, 0.12, 6, if (hovered) C.surface1 else C.mantle);
     rl.drawRectangleRoundedLinesEx(rect, 0.12, 6, 1, if (hovered) C.mauve else C.surface1);
     prompt_icons.draw(if (input.gamepadActive()) .pad_y else .key_t, rect.x + 8, rect.y + 12, 28);
-    text.draw(locale.tr("Tech tree", "Tecnologias"), @intFromFloat(rect.x + 42), @intFromFloat(rect.y + 17), 20, C.mauve);
+    text.draw(locale.tr("Upgrades", "Melhorias"), @intFromFloat(rect.x + 42), @intFromFloat(rect.y + 17), 20, C.mauve);
     const affordable = ctx.affordable;
     if (affordable > 0) {
         const badge = rl.Rectangle.init(rect.x + rect.width - 38, rect.y + 14, 30, 24);
@@ -488,7 +488,7 @@ pub fn drawNews(ctx: Context, phase: f32, tv: *Broadcast) bool {
     text.draw(forecast, right, 73, 16, C.sky);
     rl.drawRectangle(right - 11, 72, 2, 18, C.surface2);
 
-    const story = if (full) tr("Storage full! Spend honey to make room", "Armazém cheio! Gaste mel para liberar espaço") else if (ctx.treeState.hasEffect(.growth_boost_unlock) and ctx.resources.canUseGrowthBoost()) tr("Instant Grow is ready", "Crescimento instantâneo disponível") else if (ctx.affordable > 0) tr("Upgrades available! Check the tree", "Melhorias disponíveis! Confira a árvore") else tr("Plant three matching flowers together for a cluster bonus", "Junte três flores iguais para ganhar um bônus");
+    const story = if (full) tr("Storage full! Spend honey to make room", "Armazém cheio! Gaste mel para liberar espaço") else if (ctx.treeState.hasEffect(.growth_boost_unlock) and ctx.resources.canUseGrowthBoost()) tr("Instant Grow is ready", "Crescimento instantâneo disponível") else if (ctx.affordable > 0) tr("Upgrades available! Check the prices", "Melhorias disponíveis! Confira os preços") else tr("Plant three matching flowers together for a cluster bonus", "Junte três flores iguais para ganhar um bônus");
     const voteNews = tr("Viewer vote · Double flower growth and pollen refill or earn 50% more honey for 20s", "Vote · Dobre o crescimento e a reposição de pólen ou ganhe 50% mais mel por 20s");
     const a = ctx.calendar;
     const news = @import("../almanac.zig").headline;

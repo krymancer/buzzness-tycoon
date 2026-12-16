@@ -1311,7 +1311,9 @@ pub const Game = struct {
                 var viewGrid = self.grid;
                 const interactive = !self.cinematic and !self.inspecting;
                 viewGrid.debug = viewGrid.debug and interactive;
-                viewGrid.draw(seasonal.tint(&self.calendar, self.sky.worldTint()));
+                const terrainTint = seasonal.tint(&self.calendar, self.sky.worldTint());
+                seasonal.village(&self.calendar, viewGrid.width, viewGrid.offset, viewGrid.scale, viewGrid.tileTexture, terrainTint);
+                viewGrid.draw(terrainTint);
 
                 const aura = self.upgradeTree.level(upgrade_tree.AURA_ID);
                 const hive = @import("meadow_art.zig").Hive.fromLevels(
@@ -1323,7 +1325,6 @@ pub const Game = struct {
                 try render_system.draw(&self.world, self.grid.offset, self.grid.scale, self.sky.worldTint(), aura, self.labs.auraReach, hive, &self.textures, if (interactive and !self.inMenuContext() and !input.pointerInUi()) self.gardenTarget() else null);
 
                 const hiveCenter = self.tileCenter(@intCast((self.gridWidth - 1) / 2), @intCast((self.gridHeight - 1) / 2));
-                seasonal.village(&self.calendar, hiveCenter, self.grid.scale);
                 seasonal.visitors(&self.calendar, hiveCenter, self.grid.scale, self.textures.bee);
                 if (interactive) self.floatingTexts.draw(self.grid.offset, self.grid.scale);
             }

@@ -44,9 +44,45 @@ var browser: model.Browser = .{};
 var flash: ?model.Id = null;
 var flashTime: f32 = 0;
 var focusRow = false;
+var scroll: Scroll = .{};
+var firstRow: usize = 0;
+
+const Scroll = struct {
+    distance: f32 = 0,
+    lastEvent: f64 = -1,
+    lastStep: f64 = -1,
+
+    fn move(self: *Scroll, index: usize, count: usize, delta: f32, now: f64) usize {
+        if (delta == 0) return index;
+        // Accumulate fractional trackpad motion, but never queue an inertial
+        // burst for later frames. A single mouse detent still moves one row.
+        if (now - self.lastEvent > 0.2 or self.distance * delta < 0) self.distance = 0;
+        self.lastEvent = now;
+        if (now - self.lastStep < 0.14) return index;
+        self.distance += delta;
+        if (@abs(self.distance) < 1) return index;
+        self.distance = 0;
+        self.lastStep = now;
+        return if (delta > 0) index -| 1 else @min(index + 1, count - 1);
+    }
+};
+
+test "wheel accumulates fine motion, limits a fling and stops at either end" {
+    var wheel: Scroll = .{};
+    try std.testing.expectEqual(1, wheel.move(1, 5, -0.25, 0));
+    try std.testing.expectEqual(2, wheel.move(1, 5, -0.75, 0.02));
+    try std.testing.expectEqual(2, wheel.move(2, 5, -30, 0.04));
+    try std.testing.expectEqual(3, wheel.move(2, 5, -30, 0.18));
+    try std.testing.expectEqual(3, wheel.move(3, 5, 0, 0.35));
+    try std.testing.expectEqual(4, wheel.move(4, 5, -1, 0.5));
+    try std.testing.expectEqual(0, wheel.move(0, 5, 1, 1));
+    try std.testing.expectEqual(2, wheel.move(3, 5, 1, 1.2));
+}
 
 pub fn resetView() void {
     browser = .{};
+    scroll = .{};
+    firstRow = 0;
     focusRow = true;
     flash = null;
 }
@@ -137,7 +173,7 @@ pub fn draw(ctx: TreeContext) TreeAction {
     flashTime = @max(0, flashTime - rl.getFrameTime());
     input.registerBlock(R(0, 0, w, h));
     rl.drawRectangleRec(R(0, 0, w, h), C.mantle);
-    label(tr("Tech tree", "Tecnologias"), 20, 17, 200, 28, C.mauve);
+    label(tr("Upgrades", "Melhorias"), 20, 17, 200, 28, C.mauve);
     var buf: [64]u8 = undefined;
     const amount = format.formatShort(ctx.resources.honey, &buf);
     const ready = ctx.state.affordableCount(ctx.resources.honey, ctx.prestigeCostMul, ctx.ascensions);
@@ -175,26 +211,36 @@ pub fn draw(ctx: TreeContext) TreeAction {
     const pitch = @min(82, (bodyH - 44) / @as(f32, @floatFromInt(pageSize)));
     const pageCount = (rows.len + pageSize - 1) / pageSize;
     const controlsY = h - 94;
-    const wheel = rl.getMouseWheelMoveV().y;
-    const up = input.dpadPressed(.up) or rl.isKeyPressed(.up) or wheel > 0;
-    const down = input.dpadPressed(.down) or rl.isKeyPressed(.down) or wheel < 0;
+    const up = input.dpadPressed(.up) or rl.isKeyPressed(.up);
+    const down = input.dpadPressed(.down) or rl.isKeyPressed(.down);
     if (up or down) {
         index = shift(index, rows.len, if (up) -1 else 1);
         focusRow = true;
+    } else if (focusRow) {
+        scroll = .{};
+        firstRow = index / pageSize * pageSize;
+    } else {
+        index = scroll.move(index, rows.len, rl.getMouseWheelMoveV().y, rl.getTime());
     }
-    const page = index / pageSize;
+    const maxStart = rows.len -| pageSize;
+    firstRow = @min(maxStart, std.math.clamp(firstRow, index + 1 -| pageSize, index));
     if (pageCount > 1) {
         const opts: widgets.ButtonOpts = .{ .face = C.surface0, .textColor = C.text, .fontSize = 16 };
-        const prev = widgets.buttonEx(R(18, controlsY, 82, 36), tr("< Prev", "< Ant."), opts) or rl.isKeyPressed(.page_up);
-        const next = widgets.buttonEx(R(18 + listW - 82, controlsY, 82, 36), tr("Next >", "Próx. >"), opts) or rl.isKeyPressed(.page_down);
-        if (prev or next) {
-            index = shift(page, pageCount, if (prev) -1 else 1) * pageSize;
+        var prevOpts = opts;
+        var nextOpts = opts;
+        prevOpts.enabled = firstRow > 0;
+        nextOpts.enabled = firstRow < maxStart;
+        const prev = widgets.buttonEx(R(18, controlsY, 82, 36), tr("< Prev", "< Ant."), prevOpts) or rl.isKeyPressed(.page_up);
+        const next = widgets.buttonEx(R(18 + listW - 82, controlsY, 82, 36), tr("Next >", "Próx. >"), nextOpts) or rl.isKeyPressed(.page_down);
+        if ((prev and prevOpts.enabled) or (next and nextOpts.enabled)) {
+            index = if (prev) firstRow -| pageSize else firstRow + pageSize;
+            firstRow = @min(index, maxStart);
             focusRow = true;
         }
-        const pages = rl.textFormat("%d / %d", .{ @as(c_int, @intCast(index / pageSize + 1)), @as(c_int, @intCast(pageCount)) });
-        label(pages, 18 + listW / 2 - 22, controlsY + 9, 75, 16, C.subtext1);
+        const range = rl.textFormat("%d-%d / %d", .{ @as(c_int, @intCast(firstRow + 1)), @as(c_int, @intCast(firstRow + pageSize)), @as(c_int, @intCast(rows.len)) });
+        label(range, 18 + listW / 2 - 50, controlsY + 9, 110, 16, C.subtext1);
     }
-    const start = index / pageSize * pageSize;
+    const start = firstRow;
     const end = @min(rows.len, start + pageSize);
     for (rows[start..end], start..) |entry, i| {
         const rect = R(18, 114 + @as(f32, @floatFromInt(i - start)) * pitch, listW, pitch - 6);

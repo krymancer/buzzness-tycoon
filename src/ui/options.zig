@@ -168,7 +168,7 @@ fn drawControlsTab(ctx: Context, px: f32, startY: f32, mouse: rl.Vector2, action
         .{ .name = "Zoom", .keys = locale.tr("+/- · Wheel · Triggers", "+/- · Roda · Gatilhos") },
         .{ .name = locale.tr("Interact", "Interagir"), .keys = locale.tr("Click · A", "Clique · A") },
         .{ .name = locale.tr("Plant on tile", "Plantar na célula"), .keys = locale.tr("Click · A / X", "Clique · A / X") },
-        .{ .name = locale.tr("Tech tree", "Árvore de melhorias"), .keys = "T · Y" },
+        .{ .name = locale.tr("Upgrades", "Melhorias"), .keys = "T · Y" },
         .{ .name = locale.tr("Quick-buy bees", "Compra rápida de abelhas"), .keys = locale.tr("1-4 · D-pad", "1-4 · Direcional") },
         .{ .name = locale.tr("Buy quantity", "Quantidade de compra"), .keys = "Tab · LB / RB" },
         .{ .name = locale.tr("Inspect bees", "Ver abelhas"), .keys = locale.tr("I / L3 · Arrows or LB/RB", "I / L3 · Setas ou LB/RB") },

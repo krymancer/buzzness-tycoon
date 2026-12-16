@@ -4,7 +4,7 @@ Buzzness Tycoon is a simple game that I'm working on to learn Zig and have an ex
 
 ## Concept
 
-A chill, cozy idle game. On an isometric floating meadow, bees drift between flowers gathering pollen and carrying it back to the hive to make honey. Spend honey in the shop and upgrade tree to unlock faster bees, bigger grids, labs, and prestige — then sit back and watch the little world hum along.
+A chill, cozy idle game. On an isometric floating meadow, bees drift between flowers gathering pollen and carrying it back to the hive to make honey. Spend honey in the shop and Upgrades to unlock faster bees, bigger grids, labs, and prestige — then sit back and watch the little world hum along.
 
 ## Ambience & feel
 
@@ -78,7 +78,7 @@ The new Steam rows append after the original 21. Register harvest_points and the
 - **Mouse** — drag the meadow to pan, scroll to zoom, click an empty tile to plant or a rotten flower to clear it.
 - **1–4 / D-pad** — quick-buy Worker, Swift, Efficient, or Gardener bees.
 - **Tab / LB / RB** — cycle the purchase quantity; Shift-click buys at least ten.
-- **T / Y** — open the tech tree. Next up lists unlocked upgrades by price. Switch branches with Tab or LB/RB. Browse with the wheel, arrows or D-pad up/down. Select a requirement to follow it. Enter or X performs the displayed action. Esc or B retraces your steps, then closes the tree.
+- **T / Y** — open Upgrades. Next up lists unlocked upgrades by price. Switch branches with Tab or LB/RB. Browse with the wheel, arrows or D-pad up/down. Select a requirement to follow it. Enter or X performs the displayed action. Esc or B retraces your steps, then closes the tree.
 - **B** — open the Discoveries achievement book. Scroll/right stick browses it. Click a filter or use Tab / LB / RB to cycle through All, Remaining, and Found.
 - **WASD / arrows / right stick** — pan; **+/− / triggers** — zoom.
 - **Esc / controller B** — close the current menu or open pause; **Start** pauses from the meadow.

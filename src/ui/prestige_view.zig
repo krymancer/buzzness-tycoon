@@ -216,7 +216,7 @@ fn drawAscendCard(ctx: Context, x: f32, y: f32, w: f32, h: f32, now: f32, out: *
 
     const noteW: i32 = @intFromFloat(w - 36);
     if (!ctx.ascendUnlocked) {
-        drawFitted(locale.tr("Buy Prestige in the upgrade tree to ascend this run.", "Compre Prestígio na árvore para ascender nesta partida."), lx, @intFromFloat(ly), 15, noteW, C.peach);
+        drawFitted(locale.tr("Buy Prestige in Upgrades to ascend this run.", "Compre Prestígio em Melhorias para ascender nesta partida."), lx, @intFromFloat(ly), 15, noteW, C.peach);
     } else if (canAscend) {
         drawFitted(locale.tr("Resets honey, tree, labs, grid, bees.", "Reinicia mel, árvore, labs, grade e abelhas."), lx, @intFromFloat(ly), 15, noteW, C.red);
     } else {
@@ -257,7 +257,7 @@ fn drawShopCard(ctx: Context, x: f32, y: f32, w: f32, h: f32, out: *Action) void
     const hint = if (ctx.ascendUnlocked)
         locale.tr("Permanent · survives every prestige", "Permanente · sobrevive a todo prestígio")
     else
-        locale.tr("Buy Prestige in the upgrade tree to shop this run.", "Compre Prestígio na árvore para comprar nesta partida.");
+        locale.tr("Buy Prestige in Upgrades to shop this run.", "Compre Prestígio em Melhorias para comprar nesta partida.");
     const hintCol = if (ctx.ascendUnlocked) C.overlay1 else C.peach;
     const hw = text.measure(hint, 14);
     text.draw(hint, @as(i32, @intFromFloat(x + w - 16)) - hw, @intFromFloat(y + 16), 14, hintCol);

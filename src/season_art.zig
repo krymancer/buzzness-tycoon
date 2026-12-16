@@ -99,18 +99,28 @@ fn butterfly(x: f32, y: f32, s: f32, t: f32, color: rl.Color) void {
     rl.drawRectangleRec(rl.Rectangle.init(x - s, y - 5 * s, 2 * s, 11 * s), C.crust);
 }
 
-// The village grows around the hive, staying anchored to its grid position.
-pub fn village(a: *const State, center: rl.Vector2, scale: f32) void {
+// A decorative row just beyond the two rear edges. Draw before the
+// playable grid so the front faces tuck behind the meadow.
+fn villageLot(offset: rl.Vector2, scale: f32, i: f32, j: f32, atlas: rl.Texture, tintColor: rl.Color) rl.Vector2 {
+    const pos = @import("utils.zig").isoToXY(i, j, 32, 32, offset.x, offset.y, scale);
+    rl.drawTexturePro(atlas, rl.Rectangle.init(0, 0, 32, 32), rl.Rectangle.init(pos.x, pos.y, 32 * scale, 32 * scale), .{ .x = 0, .y = 0 }, 0, tintColor);
+    return .{ .x = pos.x + 16 * scale, .y = pos.y + 8 * scale };
+}
+
+pub fn village(a: *const State, width: usize, offset: rl.Vector2, scale: f32, atlas: rl.Texture, tintColor: rl.Color) void {
     const s = scale / 2;
+    const middle: f32 = @floatFromInt(width / 2);
     for (0..@min(a.reputation, 3)) |i| {
-        const x = center.x + (31 + @as(f32, @floatFromInt(i)) * 14) * s;
-        const y = center.y - 10 * s + @as(f32, @floatFromInt(i)) * 6 * s;
+        const lot = villageLot(offset, scale, middle - 1 + @as(f32, @floatFromInt(i)), -1, atlas, tintColor);
+        const x = lot.x - 5.5 * s;
+        const y = lot.y - 10 * s;
         rl.drawRectangleRec(rl.Rectangle.init(x, y, 11 * s, 10 * s), C.peach);
         rl.drawTriangle(.{ .x = x + 5 * s, .y = y - 8 * s }, .{ .x = x - 2 * s, .y = y }, .{ .x = x + 13 * s, .y = y }, if (i % 2 == 0) C.maroon else C.mauve);
         rl.drawRectangleRec(rl.Rectangle.init(x + 4 * s, y + 3 * s, 4 * s, 7 * s), C.mantle);
     }
     if (a.studio > 0) {
-        const x = center.x - 56 * s;
+        const center = villageLot(offset, scale, -1, middle, atlas, tintColor);
+        const x = center.x - 11.5 * s;
         const y = center.y - (13 + @as(f32, @floatFromInt(a.studio)) * 5) * s;
         rl.drawRectangleRec(rl.Rectangle.init(x, y, 23 * s, center.y - y), C.surface1);
         rl.drawRectangleRec(rl.Rectangle.init(x + 2 * s, y + 2 * s, 19 * s, 10 * s), C.sky);
