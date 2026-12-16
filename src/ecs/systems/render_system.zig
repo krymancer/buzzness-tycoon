@@ -471,25 +471,70 @@ fn drawDisc(disc: rl.Texture, cx: f32, cy: f32, rx: f32, ry: f32, tint: rl.Color
     rl.drawTexturePro(disc, source, destination, rl.Vector2.init(0, 0), 0, tint);
 }
 
-const Pick = struct { slot: usize, center: rl.Vector2 };
+const Pick = struct { slot: usize, center: rl.Vector2, index: usize };
+
+/// One cursor lock per game. A render index is only a hint: the draw list can
+/// reorder or shrink when the camera moves, so validate the slot every frame.
+pub const BeeFocus = struct {
+    selected: ?Pick = null,
+    anchor: rl.Vector2 = .{ .x = 0, .y = 0 },
+
+    fn resolve(self: *BeeFocus, list: []const BeeRenderData, pointer: rl.Vector2, delta: f32, nearest: bool, width: f32, height: f32) ?Pick {
+        if (self.selected) |last| {
+            const dx = pointer.x - self.anchor.x;
+            const dy = pointer.y - self.anchor.y;
+            if (dx * dx + dy * dy < 36 and last.index < list.len and list[last.index].slot == last.slot) {
+                if (visibleCenter(list[last.index], delta, width, height)) |center| {
+                    return .{ .slot = last.slot, .index = last.index, .center = center };
+                }
+            }
+        }
+        self.anchor = pointer;
+        self.selected = closest(list, pointer, delta, nearest, width, height);
+        return self.selected;
+    }
+};
+
+fn visibleCenter(bee: BeeRenderData, delta: f32, width: f32, height: f32) ?rl.Vector2 {
+    const center = rl.Vector2.init(bee.x + delta, bee.y + bee.bob + delta);
+    if (center.x < 0 or center.y < 0 or center.x > width or center.y > height) return null;
+    return center;
+}
+
+test "focus follows a crossing bee, releases on pointer movement and validates the render index" {
+    var list = [_]BeeRenderData{
+        .{ .slot = 7, .x = 10, .y = 10, .bob = 0, .carryingPollen = false, .color = rl.Color.white },
+        .{ .slot = 4, .x = 20, .y = 10, .bob = 0, .carryingPollen = false, .color = rl.Color.white },
+    };
+    const point = rl.Vector2.init(10, 10);
+    var focus: BeeFocus = .{};
+    try std.testing.expectEqual(7, focus.resolve(&list, point, 0, true, 100, 100).?.slot);
+    list[0].x = 60;
+    try std.testing.expectEqual(7, focus.resolve(&list, point, 0, true, 100, 100).?.slot);
+    const moved = rl.Vector2.init(20, 10);
+    try std.testing.expectEqual(4, focus.resolve(&list, moved, 0, true, 100, 100).?.slot);
+    list[1].slot = 2;
+    list[1].x = 99;
+    try std.testing.expectEqual(7, focus.resolve(&list, moved, 0, true, 100, 100).?.slot);
+    try std.testing.expect(focus.resolve(list[0..0], moved, 0, true, 100, 100) == null);
+}
 
 /// Only pick sprites submitted this frame. The sampled order differs from simulation order.
-pub fn pickBee(pointer: rl.Vector2, delta: f32, nearest: bool) ?Pick {
-    return closest(beeRenderList[0..beeRenderCount], pointer, delta, nearest, cachedScreenWidth, cachedScreenHeight);
+pub fn pickBee(focus: *BeeFocus, pointer: rl.Vector2, delta: f32, nearest: bool) ?Pick {
+    return focus.resolve(beeRenderList[0..beeRenderCount], pointer, delta, nearest, cachedScreenWidth, cachedScreenHeight);
 }
 
 fn closest(list: []const BeeRenderData, pointer: rl.Vector2, delta: f32, nearest: bool, width: f32, height: f32) ?Pick {
     var best: f32 = if (nearest) std.math.inf(f32) else 32 * 32;
     var found: ?Pick = null;
-    for (list) |bee| {
-        const center = rl.Vector2.init(bee.x + delta, bee.y + bee.bob + delta);
-        if (center.x < 0 or center.y < 0 or center.x > width or center.y > height) continue;
+    for (list, 0..) |bee, index| {
+        const center = visibleCenter(bee, delta, width, height) orelse continue;
         const dx = center.x - pointer.x;
         const dy = center.y - pointer.y;
         const d = dx * dx + dy * dy;
         if (d < best) {
             best = d;
-            found = .{ .slot = bee.slot, .center = center };
+            found = .{ .slot = bee.slot, .center = center, .index = index };
         }
     }
     return found;

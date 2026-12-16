@@ -250,8 +250,11 @@ pub fn inspect(game: anytype) void {
         rl.drawRectangleRounded(R(left, game.height - 46, width, 34), 0.25, 4, C.mantle);
         line(hint, left + 15, game.height - 37, width - 30, 16, C.sky);
     }
-    if (input.pointerInUi()) return;
-    const hit = @import("../ecs/systems/render_system.zig").pickBee(mouse, delta, game.inspecting) orelse return;
+    if (input.pointerInUi()) {
+        game.beeFocus = .{};
+        return;
+    }
+    const hit = @import("../ecs/systems/render_system.zig").pickBee(&game.beeFocus, mouse, delta, game.inspecting) orelse return;
     const i = hit.slot;
     if (i >= slice.len) return;
     const ai = slice.items(.ai)[i];
@@ -263,16 +266,18 @@ pub fn inspect(game: anytype) void {
     const x = cardX(center.x, game.width, radius);
     const y = std.math.clamp(center.y - 50, 150, game.height - 155);
     rl.drawRectangleRounded(R(x, y, 240, 100), 0.12, 4, C.mantle);
-    const names = [_][:0]const u8{ "Clover", "Bumble", "Pip", "Nectar", "Mochi", "Daisy", "Maple", "Pepper" };
+    const personality = @import("../bee_personality.zig");
+    const scene = personality.situation(ai.carryingPollen, @import("../weather.zig").raining(game.sky.timeOfDay()), game.calendar.season() == .winter);
+    const bee = personality.profile(i, scene);
     const role = switch (ai.beeType) {
         .worker => tr("Worker", "Operária"),
         .swift => tr("Swift", "Veloz"),
         .efficient => tr("Efficient", "Eficiente"),
         .gardener => tr("Gardener", "Jardineira"),
     };
-    line(rl.textFormat("%s #%d", .{ names[i % names.len].ptr, @as(c_int, @intCast(i + 1)) }), x + 12, y + 10, 216, 18, C.yellow);
-    line(role, x + 12, y + 36, 216, 16, C.sky);
-    line(if (ai.carryingPollen) tr("Special delivery!", "Entrega especial!") else tr("On flower patrol", "Patrulhando as flores"), x + 12, y + 59, 216, 15, C.text);
+    line(rl.textFormat("%s #%d", .{ bee.name.ptr, @as(c_int, @intCast(i + 1)) }), x + 12, y + 10, 216, 18, C.yellow);
+    line(rl.textFormat("%s · %s", .{ role.ptr, bee.trait.ptr }), x + 12, y + 36, 216, 16, C.sky);
+    line(bee.line, x + 12, y + 59, 216, 15, C.text);
     rl.drawRectangleRec(R(x + 12, y + 84, 216, 4), C.surface2);
     rl.drawRectangleRec(R(x + 12, y + 84, 216 * std.math.clamp(1 - life.totalTimeAlive / @max(1, life.timeSpan), 0, 1), 4), C.green);
 }

@@ -102,6 +102,7 @@ pub const Game = struct {
     paper: ?newspaper.Page = null,
     cinematic: bool = false,
     inspecting: bool = false,
+    beeFocus: render_system.BeeFocus = .{},
     focusPaper: bool = true,
     wasWet: bool = false,
     waitForWorldRelease: bool = false,
@@ -1263,6 +1264,7 @@ pub const Game = struct {
     }
 
     pub fn draw(self: *@This()) !void {
+        if (self.beeFocus.selected != null and (self.cinematic or self.inMenuContext() or !self.inspectionActive())) self.beeFocus = .{};
         rl.beginDrawing();
         defer rl.endDrawing();
         // The whole frame (world + UI) draws in logical pixels; the camera

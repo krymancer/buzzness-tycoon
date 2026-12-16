@@ -4,6 +4,7 @@
 
 - A four-season meadow with migrating butterflies, snow flurries, rainbow flowers, natural hybrids and seasonal visitors.
 - Four seasonal tunes follow the weather and time of day. Butterflies join on bells, and busy hives play softer, less frequent delivery chimes.
+- Inspect a bee with I or L3 to meet twelve personalities. The detective interviews tulips. The accountant wants a receipt for the pollen.
 - A smaller bee shop shows prices and owned counts together. Bee TV folds into a countdown between alerts. Inspection follows visible bees and gives their cards room.
 - Bee TV reporters host viewer votes, delivery challenges, weather forecasts and golden flower hunts.
 - The Daily Buzz brings a honey exchange, contracts, studio upgrades, a flower guide, colony charts and a welcome-back edition.
