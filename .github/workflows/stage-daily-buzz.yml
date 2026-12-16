@@ -1,0 +1,41 @@
+name: Stage Daily Buzz 237
+on:
+  push:
+    branches: [codex/steam-beta-upload]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  upload:
+    if: github.repository == 'krymancer/buzzness-tycoon'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: cfc2ff29b41fda62e67cbc57d1ec2727f309c5b7
+      - name: Verify and stage PR92-237
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p content/all
+          gh api repos/krymancer/buzzness-tycoon/actions/artifacts/17061328488/zip > linux.zip
+          gh api repos/krymancer/buzzness-tycoon/actions/artifacts/17060657219/zip > windows.zip
+          echo '14ec44f5928482e0c874d576a4fd87a9a96a60bb3d34e530d40a8e7b40fbbb80  linux.zip' | sha256sum -c
+          echo '758fdade38b890ad570e61fdf15b3cdf289bfd375307993618560c086b52346b  windows.zip' | sha256sum -c
+          unzip linux.zip buzzness-tycoon -d content/all
+          unzip windows.zip buzzness-tycoon.exe -d content/all
+          for f in content/all/buzzness*; do grep -aqF 'PR92-237' "$f"; grep -aqF '.daily-buzz' "$f"; done
+          chmod +x content/all/buzzness-tycoon
+          cp -r licenses CREDITS.md steam_input content/all/
+          rm content/all/steam_input/README.md
+      - name: Upload only, without setting any branch live
+        uses: game-ci/steam-deploy@e7611639217c867b632617692cdfe82aab92e12e
+        with:
+          username: ${{ secrets.STEAM_USERNAME }}
+          configVdf: ${{ secrets.STEAM_CONFIG_VDF }}
+          appId: 4980570
+          buildDescription: Daily Buzz Beta PR92-237
+          rootPath: content
+          depot1Path: all
