@@ -4,13 +4,34 @@ const C = @import("theme.zig").CatppuccinMocha.Color;
 const clock = @import("clock.zig");
 
 pub fn tint(a: *const State, base: rl.Color) rl.Color {
-    const color = switch (a.season()) {
-        .spring => rl.Color.white,
-        .summer => rl.Color.init(255, 242, 190, 255),
-        .autumn => rl.Color.init(255, 173, 132, 255),
-        .winter => rl.Color.init(189, 224, 255, 255),
+    // The terrain is opaque in every season. Scale RGB only, leaving the
+    // atlas itself responsible for the transparent corners of each tile.
+    const rgb = [_][3]u16{ .{ 255, 255, 255 }, .{ 255, 242, 190 }, .{ 255, 173, 132 }, .{ 189, 224, 255 } };
+    const mul = rgb[@intFromEnum(a.season())];
+    return .{
+        .r = @intCast(@as(u16, base.r) * mul[0] / 255),
+        .g = @intCast(@as(u16, base.g) * mul[1] / 255),
+        .b = @intCast(@as(u16, base.b) * mul[2] / 255),
+        .a = 255,
     };
-    return rl.colorTint(base, color);
+}
+
+test "terrain stays opaque through the seasonal cycle at noon and dusk" {
+    const std = @import("std");
+    for ([_]f64{ 0, 299.99, 300, 599.99, 600, 899.99, 900, 1199.99 }) |seconds| {
+        const state: State = .{ .seconds = seconds };
+        for ([_]rl.Color{ rl.Color.white, rl.Color.init(150, 165, 210, 254) }) |base| {
+            const result = tint(&state, base);
+            try std.testing.expectEqual(255, result.a);
+            const expected = switch (state.season()) {
+                .spring => base.g,
+                .summer => if (base.g == 255) @as(u8, 242) else 156,
+                .autumn => if (base.g == 255) @as(u8, 173) else 111,
+                .winter => if (base.g == 255) @as(u8, 224) else 144,
+            };
+            try std.testing.expectEqual(expected, result.g);
+        }
+    }
 }
 
 pub fn draw(a: *const State, w: f32, h: f32) void {

@@ -2,6 +2,8 @@
 
 ## 0.5.0 — The Daily Buzz (unreleased)
 
+- The tech tree opens on Next up. See what you can afford, follow missing requirements and jump back to your goal.
+- Fixed disappearing meadow tiles in summer, autumn and winter.
 - A four-season meadow with migrating butterflies, snow flurries, rainbow flowers, natural hybrids and seasonal visitors.
 - Four seasonal tunes follow the weather and time of day. Butterflies join on bells, and busy hives play softer, less frequent delivery chimes.
 - Borderless windows on Mac respect the menu bar and Dock.

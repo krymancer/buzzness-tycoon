@@ -280,12 +280,7 @@ pub const Game = struct {
             .metrics = Metrics.init(io),
             .floatingTexts = floating_text.Manager.init(allocator),
             .upgradeTree = upgrade_tree.State.init(allocator),
-            // Dev: BT_OPEN_TREE starts with the upgrade tree open (screenshots);
-            // BT_TREE_ZOOM=<factor> opens it zoomed instead of fitted.
-            .showTree = blk: {
-                if (env.get("BT_TREE_ZOOM")) |z| ui.tree_view.devOpenZoom = std.fmt.parseFloat(f32, z) catch null;
-                break :blk env.get("BT_OPEN_TREE") != null;
-            },
+            .showTree = env.get("BT_OPEN_TREE") != null,
             // Dev: BT_OPEN_OPTIONS starts with the options panel open.
             .showOptions = env.get("BT_OPEN_OPTIONS") != null,
             .showDiscoveries = env.get("BT_OPEN_DISCOVERIES") != null,
@@ -454,7 +449,7 @@ pub const Game = struct {
 
     /// Handle input common to all game states (fullscreen, window resize)
     fn handleCommonInput(self: *@This()) void {
-        input.beginFrame(self.inMenuContext() and !self.inspecting);
+        input.beginFrame(self.inMenuContext() and !self.inspecting and !self.showTree);
         if (!self.inMenuContext() and !self.cinematic and self.achievementToasts.clicked(self.width, self.height)) {
             self.showTree = false;
             self.showPrestigeDialog = false;
@@ -650,7 +645,7 @@ pub const Game = struct {
                 self.showPrestigeDialog = false;
                 return;
             } else if (self.showTree) {
-                self.showTree = false;
+                if (!ui.tree_view.back()) self.showTree = false;
                 return;
             } else if (self.plantMenu.open) {
                 self.plantMenu.open = false;

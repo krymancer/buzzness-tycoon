@@ -20,9 +20,9 @@ The existing card pairs the role with a personality and one contextual line. Del
 
 ## Upgrade tree
 
-`tree_view.zig` is a full-screen pannable map. It opens at a readable scale, remembers selection/pan/zoom across visits, and provides Bees/Honey/Meadow/Colony/Labs shortcuts. Fit is an optional overview. Node selection and purchase are separate actions; dragging cannot purchase. Visible locked nodes remain controller-focusable.
+`upgrade_browser.zig` groups the upgrades into five branches. Next up orders unlocked unfinished upgrades by price and keeps a just-completed selection visible. The inspector in `tree_view.zig` shows the effect, level, affordability and any storage limits.
 
-The selected upgrade has a fixed inspector on wide logical canvases, or below the map on narrower ones. Its description, Now/Next effect, level/cap, missing prerequisites, and buy action stay readable independently of map zoom. ETAs live here rather than competing with card levels. "Cheapest" is a price hint, not a claim about the best strategy.
+Select a requirement or a downstream upgrade to follow the link. Back retraces the path. D-pad up/down selects rows, left/right cycles detail controls, A selects and X invokes the displayed action. Selecting a row never spends honey.
 
 The simulation continues while full-screen views are open; the covered meadow is not rendered.
 
@@ -35,5 +35,3 @@ The simulation continues while full-screen views are open; the covered meadow is
 Use throwaway `BT_SAVE_PATH` files. Check English and Portuguese at 1280x800, 1920x1080, and increased UI scale; inspect unaffordable, storage-blocked, locked, purchased, and capped nodes. `zig build check`, `zig build test`, and the headless `zig build bench -Doptimize=ReleaseFast` cover compile, behavior, and simulation checks. Rendering captures require a display or Xvfb.
 
 BoldPixels is loaded unchanged with point filtering and no extra letter spacing. The badge uses a 16px label; other UI sizes still follow the existing scale setting, so arbitrary window/UI scales are not guaranteed to be pixel-integer multiples. Attribution and the font notice ship with Steam staging and release archives.
-
-Tree cards use a 240×60 layout (previously 208×84), with two text rows and 50% larger effect icons. Standard headings are 20px and prices 18px; long localized headings scale down to preserve the full name. Row spacing is 84px instead of 108px. Buy-button currency is “Honey” in English and “Mel” in Portuguese.

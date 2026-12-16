@@ -7,6 +7,9 @@ test {
     _ = @import("bee_tv.zig");
     _ = @import("bee_personality.zig");
     _ = @import("cinema.zig");
+    _ = @import("season_art.zig");
+    _ = @import("ui/tree_view.zig");
+    _ = @import("upgrade_browser.zig");
     _ = @import("weather.zig");
     _ = @import("meadow_art.zig");
     _ = @import("audio.zig").Audio;
