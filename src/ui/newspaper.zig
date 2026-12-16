@@ -1,3 +1,4 @@
+const golden = @import("../golden_flower.zig");
 const std = @import("std");
 const rl = @import("raylib");
 const input = @import("../input.zig");
@@ -39,7 +40,13 @@ pub fn launcher(game: anytype, census: f32) bool {
     rl.drawRectangleRounded(rect, 0.18, 4, if (hot) C.surface1 else C.mantle);
     const a = &game.calendar;
     line(if (w < 116) tr("News", "Jornal") else if (input.gamepadActive()) tr("News  [View]", "Jornal  [View]") else tr("Daily Buzz  [J]", "Jornal  [J]"), x + 9, 18, w - 18, 16, C.yellow);
-    line(if (w < 116) (if (a.migration()) "+50%" else tr("Open", "Abrir")) else if (a.migration()) tr("Butterflies +50%", "Borboletas +50%") else a.season().name(), x + 9, 38, w - 18, 14, C.green);
+    const status = if (w < 116) (if (a.migration()) "+50%" else tr("Open", "Abrir")) else switch (liveAction(game.broadcast.mode == .vote, golden.active, game.resources.isAtCapacity())) {
+        .vote => tr("Vote now", "Vote agora"),
+        .flower => tr("Find flower", "Localizar flor"),
+        .full => tr("Storage full", "Armazém cheio"),
+        .none => if (a.migration()) tr("Butterflies +50%", "Borboletas +50%") else a.season().name(),
+    };
+    line(status, x + 9, 38, w - 18, 14, C.green);
     if (hot and input.confirmPressed()) {
         input.consumeConfirm();
         return true;
@@ -53,7 +60,52 @@ fn button(a: *calendar.State, r: anytype, x: f32, y: f32, w: f32, label: [:0]con
     }
 }
 
-pub fn draw(game: anytype, page: *Page) bool {
+pub const Result = enum { stay, close, find };
+
+const Live = enum { none, vote, flower, full };
+
+fn liveAction(vote: bool, flower: bool, full: bool) Live {
+    if (flower) return if (full) .full else .flower;
+    return if (vote) .vote else .none;
+}
+
+test "live actions keep full storage from wasting a flower" {
+    try std.testing.expectEqual(Live.none, liveAction(false, false, false));
+    try std.testing.expectEqual(Live.vote, liveAction(true, false, true));
+    try std.testing.expectEqual(Live.flower, liveAction(false, true, false));
+    try std.testing.expectEqual(Live.full, liveAction(false, true, true));
+}
+
+fn liveButton(l: f32, top: f32, w: f32, index: usize) rl.Rectangle {
+    const half = (w - 12) / 2;
+    return R(l + @as(f32, @floatFromInt(index)) * (half + 12), top + 168, half, 43);
+}
+
+fn drawLive(game: anytype, live: Live, l: f32, top: f32, w: f32) Result {
+    const vote = live == .vote;
+    const seconds: c_int = @intFromFloat(@ceil(if (vote) game.broadcast.remaining else golden.lifeLeft));
+    const title = if (vote) tr("Viewer vote · Choose a 20s boost", "Votação · Escolha um bônus de 20s") else if (golden.rainbow) tr("Rainbow flower", "Flor arco-íris") else tr("Golden flower", "Flor dourada");
+    line(rl.textFormat(tr("%s   ·   %ds left (paused)", "%s   ·   %ds restantes (pausa)"), .{ title.ptr, seconds }), l, top + 123, w, 18, C.yellow);
+    if (vote) {
+        if (widgets.buttonEx(liveButton(l, top, w, 0), tr("+50% honey", "+50% mel"), .{ .fontSize = 16 })) {
+            game.broadcast.choose(.honey);
+            return .close;
+        }
+        if (widgets.buttonEx(liveButton(l, top, w, 1), tr("2x growth and refill", "2x crescimento e pólen"), .{ .fontSize = 16, .face = C.green })) {
+            game.broadcast.choose(.bloom);
+            return .close;
+        }
+    } else if (live == .full) {
+        line(tr("Storage full. Spend honey in Market, then return here.", "Armazém cheio. Gaste mel na Bolsa e volte aqui."), l, top + 173, w, 17, C.peach);
+    } else {
+        if (widgets.buttonEx(liveButton(l, top, w, 0), tr("Find flower", "Localizar flor"), .{ .fontSize = 16, .face = C.green })) return .find;
+        line(if (input.gamepadActive()) tr("Press A again to pick it", "Aperte A de novo para colher") else tr("Click the flower to pick it", "Clique na flor para colher"), l + w / 2 + 9, top + 180, w / 2 - 10, 16, C.text);
+    }
+    return .stay;
+}
+
+pub fn draw(game: anytype, page: *Page) Result {
+    defer input.drawMenuFocus();
     const a = &game.calendar;
     const r = &game.resources;
     const w = @min(778, game.width - 26);
@@ -68,11 +120,18 @@ pub fn draw(game: anytype, page: *Page) bool {
     rl.drawRectangleRoundedLinesEx(rect, 0.045, 6, 2, C.surface2);
     line(tr("THE DAILY BUZZ", "O ZUMZUM DIÁRIO"), l, y + 17, content - 230, 32, C.yellow);
     line(a.season().name(), x + w - 218, y + 26, 120, 18, C.green);
-    if (widgets.buttonEx(R(x + w - 83, y + 16, 60, 34), "X", .{ .fontSize = 16 })) return true;
+    if (widgets.buttonEx(R(x + w - 83, y + 16, 60, 34), "X", .{ .fontSize = 16 })) return .close;
     const labels = [_][:0]const u8{ tr("Today", "Hoje"), tr("Market", "Bolsa"), tr("Flowers", "Flores"), tr("Colony", "Colônia"), tr("Archive", "Arquivo") };
     const col = (content + 6) / 5;
+    const top = y + 120;
+    const live = liveAction(game.broadcast.mode == .vote, golden.active, r.isAtCapacity());
     if (game.focusPaper) {
-        input.warpCursor(.{ .x = l + col * (@as(f32, @floatFromInt(@intFromEnum(page.*))) + 0.5) - 3, .y = y + 81 });
+        if (page.* == .today and (live == .vote or live == .flower)) {
+            const first = liveButton(l, top, content, 0);
+            input.warpCursor(.{ .x = first.x + first.width / 2, .y = first.y + first.height / 2 });
+        } else {
+            input.warpCursor(.{ .x = l + col * (@as(f32, @floatFromInt(@intFromEnum(page.*))) + 0.5) - 3, .y = y + 81 });
+        }
         game.focusPaper = false;
     }
     for (labels, 0..) |label, i| {
@@ -82,18 +141,23 @@ pub fn draw(game: anytype, page: *Page) bool {
     var aux: [64]u8 = undefined;
     const price: c_int = a.market();
     const seconds: c_int = @intCast(300 - a.local());
-    const top = y + 120;
+
     switch (page.*) {
         .today => {
-            reporters.draw(if (a.migration()) .polly else .bea, @intFromFloat(l + 8), @intFromFloat(top), 5, true);
-            const headline = if (a.away >= 60) tr("The boss is back! Hide the tiny hammocks.", "A chefia voltou! Escondam as redes.") else if (a.migration()) tr("Butterflies take the scenic route", "Borboletas escolhem a rota panorâmica") else calendar.headline(a.archive[0] orelse @enumFromInt(@intFromEnum(a.season())));
+            reporters.draw(if (golden.active) .bud else if (live == .vote) .bea else if (a.migration()) .polly else .bea, @intFromFloat(l + 8), @intFromFloat(top), 5, true);
+            const headline = if (golden.active) tr("Bud Bloom · A rare bloom is calling!", "Flor Lima · Uma flor rara te espera!") else if (live == .vote) tr("Bea Buzz · The polls are open!", "Bia Zum · A votação começou!") else if (a.away >= 60) tr("The boss is back! Hide the tiny hammocks.", "A chefia voltou! Escondam as redes.") else if (a.migration()) tr("Butterflies take the scenic route", "Borboletas escolhem a rota panorâmica") else calendar.headline(a.archive[0] orelse @enumFromInt(@intFromEnum(a.season())));
             line(headline, l + 115, top + 6, content - 115, 22, C.text);
             const edition = if (a.away >= 60) rl.textFormat(tr("Away %lld min · Estimated +%s honey", "Ausência %lld min · Estimativa +%s mel"), .{ @as(c_longlong, @divTrunc(a.away, 60)), fmt(a.earned, &buf).ptr }) else rl.textFormat(tr("Season ends in %ds · Reputation %u", "Fim da estação em %ds · Reputação %u"), .{ seconds, a.reputation });
             line(edition, l + 115, top + 45, content - 115, 17, C.subtext1);
             rl.drawRectangleRec(R(l, top + 103, content, 2), C.surface1);
-            line(tr("MEADOW REPORT", "BOLETIM DO CAMPO"), l, top + 124, content, 17, C.sky);
-            line(if (a.migration()) calendar.headline(.migration) else if (a.local() < 15) tr("Butterflies gathering at the gate", "Borboletas na entrada") else tr("Next migration starts 15s into the next season", "Próxima migração 15s após a troca de estação"), l, top + 155, content, 18, C.text);
-            line(if (a.merchant()) calendar.headline(.merchant) else if (a.queen()) calendar.headline(.queen) else tr("Beetle Bazaar at 95s · Royal visit at 205s", "Bazar aos 95s · Visita real aos 205s"), l, top + 190, content, 17, C.subtext1);
+            if (live != .none) {
+                const result = drawLive(game, live, l, top, content);
+                if (result != .stay) return result;
+            } else {
+                line(tr("MEADOW REPORT", "BOLETIM DO CAMPO"), l, top + 124, content, 17, C.sky);
+                line(if (a.migration()) calendar.headline(.migration) else if (a.local() < 15) tr("Butterflies gathering at the gate", "Borboletas na entrada") else tr("Next migration starts 15s into the next season", "Próxima migração 15s após a troca de estação"), l, top + 155, content, 18, C.text);
+                line(if (a.merchant()) calendar.headline(.merchant) else if (a.queen()) calendar.headline(.queen) else tr("Beetle Bazaar at 95s · Royal visit at 205s", "Bazar aos 95s · Visita real aos 205s"), l, top + 190, content, 17, C.subtext1);
+            }
             line(tr("NEIGHBORHOOD CONTRACT", "CONTRATO DA VIZINHANÇA"), l, top + 239, content, 17, C.green);
             line(rl.textFormat(tr("%d/20 deliveries · Earn one reputation each season", "%d/20 entregas · Ganhe reputação a cada estação"), .{@as(c_int, a.order)}), l, top + 268, content, 17, C.text);
             rl.drawRectangleRec(R(l, top + 301, content, 6), C.surface1);
@@ -150,12 +214,12 @@ pub fn draw(game: anytype, page: *Page) bool {
             if (widgets.buttonEx(R(l, top + 328, half, 38), inspectLabel, .{ .fontSize = 16, .face = C.sky })) {
                 game.inspecting = !game.inspecting;
                 input.warpCursor(.{ .x = game.width / 2, .y = game.height / 2 });
-                return true;
+                return .close;
             }
             if (widgets.buttonEx(R(l + half + 12, top + 328, half, 38), if (input.gamepadActive()) tr("Cinematic  [R3]", "Cinema  [R3]") else tr("Cinematic  [F6]", "Cinema  [F6]"), .{ .fontSize = 16, .face = C.green })) {
                 game.inspecting = false;
                 game.cinematic = true;
-                return true;
+                return .close;
             }
         },
         .archive => {
@@ -167,7 +231,7 @@ pub fn draw(game: anytype, page: *Page) bool {
         },
     }
     line(if (input.gamepadActive()) tr("LB/RB  Tabs    D-pad  Move    A  Select    B  Close", "LB/RB  Abas    Direcional  Mover    A  Escolher    B  Fechar") else tr("J / Esc   Close     ·     The colony keeps working", "J / Esc   Fechar     ·     A colmeia continua trabalhando"), l, y + 498, content, 15, C.subtext0);
-    return false;
+    return .stay;
 }
 
 /// A field nickname follows a simulated slot. No ID table for dormant bees.

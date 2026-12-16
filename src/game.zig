@@ -613,6 +613,7 @@ pub const Game = struct {
             }
             if (input.newspaperPressed()) {
                 self.paper = .today;
+                input.consumeConfirm();
                 self.focusPaper = true;
                 self.isDragging = false;
                 return;
@@ -837,6 +838,22 @@ pub const Game = struct {
                 }
             }
         }
+    }
+
+    fn focusFlower(self: *@This()) void {
+        if (!golden.active) return;
+        const center = self.tileCenter(golden.x, golden.y);
+        const delta = rl.Vector2.init(self.width / 2 - center.x, self.height / 2 - center.y);
+        self.cameraOffset.x += delta.x;
+        self.cameraOffset.y += delta.y;
+        self.grid.offset.x += delta.x;
+        self.grid.offset.y += delta.y;
+        self.translateBees(delta);
+        // The button press and its release must never paint or collect.
+        self.isDragging = false;
+        self.waitForWorldRelease = true;
+        input.setStepMode(false);
+        input.warpCursor(.{ .x = self.width / 2, .y = self.height / 2 });
     }
 
     /// Screen-space center of a tile's diamond top face.
@@ -1287,7 +1304,9 @@ pub const Game = struct {
             if (self.cinematic) return;
             if (self.paper) |*page| {
                 self.isDragging = false;
-                if (newspaper.draw(self, page)) {
+                const action = newspaper.draw(self, page);
+                if (action != .stay) {
+                    if (action == .find) self.focusFlower();
                     self.paper = null;
                     self.calendar.away = 0;
                     self.waitForWorldRelease = true;
@@ -1315,15 +1334,7 @@ pub const Game = struct {
                     self.focusPaper = true;
                     self.paper = .today;
                 }
-                if (ui.action_hud.drawNews(sideCtx, phase, &self.broadcast)) {
-                    const center = self.tileCenter(golden.x, golden.y);
-                    const delta = rl.Vector2.init(self.width / 2 - center.x, self.height / 2 - center.y);
-                    self.cameraOffset.x += delta.x;
-                    self.cameraOffset.y += delta.y;
-                    self.grid.offset.x += delta.x;
-                    self.grid.offset.y += delta.y;
-                    self.translateBees(delta);
-                }
+                if (ui.action_hud.drawNews(sideCtx, phase, &self.broadcast)) self.focusFlower();
             }
 
             if (ui.plant_menu.planningEnabled) self.drawGardenTools();

@@ -291,6 +291,18 @@ pub fn registerHotspot(rect: rl.Rectangle) void {
     hotspotCount += 1;
 }
 
+/// Draw after the menu has registered its enabled controls. Use the same
+/// rectangles as D-pad navigation so disabled buttons never appear focused.
+pub fn drawMenuFocus() void {
+    if (!gamepadActive()) return;
+    for (hotspots[0..hotspotCount]) |r| {
+        if (!rl.checkCollisionPointRec(cursor, r)) continue;
+        const box = rl.Rectangle.init(r.x - 3, r.y - 3, r.width + 6, r.height + 6);
+        rl.drawRectangleLinesEx(box, 2, theme.CatppuccinMocha.Color.sky);
+        return;
+    }
+}
+
 /// Mark a rect as HUD-owned this frame: while the pointer is over it, world
 /// input (camera drag, tile clicks, tile snap) is suppressed.
 pub fn registerBlock(rect: rl.Rectangle) void {

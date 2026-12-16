@@ -10,7 +10,7 @@ Application > Steam Input > Default Controller Configuration is set to
 
 The shipped layout already sends XInput Select (View), left and right stick clicks (L3/R3), both bumpers, the D-pad and A/B. The game handles these directly. View opens the paper, L3 toggles bee inspection and R3 toggles cinematic mode. LB/RB change pages while the newspaper is open. Colony also has clickable buttons for both modes. Keep the right trackpad set to mouse with a left click when re-exporting.
 
-Check a new layout at 1280×800 in Game Mode. Open the paper, cycle tabs in both directions, use D-pad and A on a market action, and exit with B. Check that no bee purchase fires in the menu. Test both Colony buttons and stick clicks, then confirm votes and Find still work with the left stick and the trackpad.
+Check a new layout at 1280×800 in Game Mode. Open the paper, cycle tabs in both directions, use D-pad and A on a market action, and exit with B. Check that no bee purchase fires in the menu. During a vote, press View and check that D-pad left/right and A choose a boost while the timer waits. During a flower hunt, use View, A to find, then a separate A press to pick. Test both Colony buttons and stick clicks, then confirm votes and Find still work with the left stick and the trackpad.
 
 ## Updating the Steam Deck layout
 
