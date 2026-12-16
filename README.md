@@ -123,3 +123,11 @@ Or:
 zig build 
 ./zig-out/bin/buzzness-tycoon.exe # or only buzzness-tycoon if in unix
 ```
+
+## Daily Buzz beta
+
+Pull requests targeting main produce a `daily-buzz-beta-PR…` archive in the Build Binaries workflow. Extract the archive for your platform. These GitHub artifacts are accessible to signed-in GitHub users with repository read access. No release or Steam deployment runs on a PR.
+
+The title and pause menu show the beta build ID. Beta progress uses a separate file ending in `.daily-buzz`, including when overriding `BT_SAVE_PATH`. Steam achievements and stats stay local in beta builds. Pause and select **Feedback on GitHub** to open a public issue draft. Include the build ID, controls, what happened and what you expected. Review before submitting.
+
+To build locally with Zig 0.16.0, run `zig build -Dbeta=true -Dversion=PR92-local -Doptimize=ReleaseFast --prefix zig-out/beta`. Normal builds default to the original save and Steam integration.

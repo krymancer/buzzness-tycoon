@@ -135,7 +135,7 @@ pub fn draw(screenWidth: f32, screenHeight: f32, hasSave: bool) TitleScreenActio
     }
 
     // Version text
-    const versionText = "v" ++ build_options.version;
+    const versionText = if (build_options.beta) "DAILY BUZZ BETA · " ++ build_options.version else "v" ++ build_options.version;
     const versionFontSize: i32 = 16;
     text.draw(versionText, 10, @as(i32, @intFromFloat(screenHeight)) - 26, versionFontSize, theme.CatppuccinMocha.Color.overlay0);
 

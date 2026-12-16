@@ -114,6 +114,17 @@ pub const Data = struct {
 };
 
 pub fn path(allocator: std.mem.Allocator, env: *std.process.Environ.Map) ![]u8 {
+    return channelPath(allocator, env, @import("build_options").beta);
+}
+
+fn channelPath(allocator: std.mem.Allocator, env: *std.process.Environ.Map, beta: bool) ![]u8 {
+    const basePath = try standardPath(allocator, env);
+    if (!beta) return basePath;
+    defer allocator.free(basePath);
+    return std.fmt.allocPrint(allocator, "{s}.daily-buzz", .{basePath});
+}
+
+fn standardPath(allocator: std.mem.Allocator, env: *std.process.Environ.Map) ![]u8 {
     if (env.get("BT_SAVE_PATH")) |override| return allocator.dupe(u8, override);
 
     if (@import("builtin").os.tag == .windows) {
@@ -610,4 +621,20 @@ test "unknown stat and achievement names are ignored" {
     try std.testing.expectEqual(@as(f64, 4200), restored.stats.lifetimeHoney);
     try std.testing.expect(restored.achievements[@intFromEnum(achievements.Id.first_drop)]);
     try std.testing.expectEqual(@as(usize, 1), (achievements.Tracker{ .unlocked = restored.achievements }).unlockedCount());
+}
+
+test "Daily Buzz never writes to the normal or overridden save" {
+    const alloc = std.testing.allocator;
+    var env = std.process.Environ.Map.init(alloc);
+    defer env.deinit();
+    for ([_]?[]const u8{ null, "playtest.txt" }) |override| {
+        if (override) |name| try env.put("BT_SAVE_PATH", name);
+        const stable = try channelPath(alloc, &env, false);
+        defer alloc.free(stable);
+        const beta = try channelPath(alloc, &env, true);
+        defer alloc.free(beta);
+        try std.testing.expectEqualStrings(override orelse "buzzness-tycoon-save.txt", stable);
+        try std.testing.expectEqualStrings(stable, beta[0..stable.len]);
+        try std.testing.expectEqualStrings(".daily-buzz", beta[stable.len..]);
+    }
 }

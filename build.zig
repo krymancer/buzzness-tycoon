@@ -33,6 +33,7 @@ pub fn build(b: *std.Build) void {
     const build_options = b.addOptions();
     build_options.addOption([]const u8, "version", version);
     build_options.addOption(bool, "show_debug", show_debug);
+    build_options.addOption(bool, "beta", b.option(bool, "beta", "Daily Buzz beta with isolated saves and local achievements") orelse false);
     const build_options_module = build_options.createModule();
 
     const exe = b.addExecutable(.{

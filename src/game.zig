@@ -358,7 +358,7 @@ pub const Game = struct {
         if (useSavedWindowMode) settings.apply(settings.windowMode);
 
         // Steam comes up after the save so offline unlocks can be re-asserted.
-        steam.init(env);
+        if (!build_options.beta) steam.init(env);
         if (!game.hasSavedGame and env.get("BT_LANG") == null) {
             if (steam.gameLanguage()) |lang| if (locale.fromSteam(lang)) |supported| {
                 locale.set(supported);
