@@ -13,7 +13,7 @@ The meadow is meant to be relaxing to leave running:
 - **Day/night cycle** — a slow (~5 min) dawn → day → dusk → night loop with a gradient sky, drifting clouds, a rising/setting sun, a soft moon and a twinkling star field. The whole scene is lit by the current time of day.
 - **A living world** — bees bob and buzz with soft shadows, flowers sway in the breeze and cast shadows, the hive gently breathes, and pollen-laden bees glow.
 - **Fireflies** — daytime pollen dust warms into glowing fireflies at night.
-- **Procedural audio** — a gentle synthesized music-box loop plus soft pentatonic chimes when honey is delivered. No sample assets; it's all generated at startup.
+- **Procedural audio** — the meadow plays a different tune each season. Listen for glass bells when butterflies visit and gentler arrangements at night and in the rain. [Hear all four seasons](docs/daily-buzz/meadow-suite.m4a).
 
 ## The Daily Buzz
 

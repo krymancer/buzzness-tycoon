@@ -7,6 +7,7 @@ test {
     _ = @import("weather.zig");
     _ = @import("meadow_art.zig");
     _ = @import("audio.zig").Audio;
+    _ = @import("score.zig");
     _ = @import("ecs/systems/render_system.zig");
     _ = @import("localization.zig");
     _ = @import("ui/discoveries_view.zig");

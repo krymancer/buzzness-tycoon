@@ -3,6 +3,7 @@
 ## 0.5.0 — The Daily Buzz (unreleased)
 
 - A four-season meadow with migrating butterflies, snow flurries, rainbow flowers, natural hybrids and seasonal visitors.
+- Four seasonal tunes follow the weather and time of day. Butterflies join on bells, and busy hives play softer, less frequent delivery chimes.
 - Bee TV reporters host viewer votes, delivery challenges, weather forecasts and golden flower hunts.
 - The Daily Buzz brings a honey exchange, contracts, studio upgrades, a flower guide, colony charts and a welcome-back edition.
 - Hold I to inspect a bee, press J for the newspaper or F6 for a cinematic view. The calendar and archive use optional save records. Existing version 1 saves still load.

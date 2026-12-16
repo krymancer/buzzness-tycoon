@@ -466,7 +466,12 @@ pub const Game = struct {
             self.showDiscoveries = true;
         }
         // Keep the ambient audio bed looping in every state, and allow muting.
-        self.audio.update(clock.frameTime(), self.state == .playing and self.calendar.season() != .winter and weather.raining(self.sky.timeOfDay()));
+        self.audio.update(clock.frameTime(), .{
+            .season = self.calendar.season(),
+            .night = self.sky.nightFactor() > 0.5,
+            .wet = self.state == .playing and weather.raining(self.sky.timeOfDay()),
+            .butterflies = self.calendar.migration(),
+        });
         if (rl.isKeyPressed(rl.KeyboardKey.n)) self.audio.toggleMute();
 
         // Alt+Enter toggles between windowed and the chosen fullscreen mode.
