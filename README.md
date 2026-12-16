@@ -17,7 +17,7 @@ The meadow is meant to be relaxing to leave running:
 
 ## The Daily Buzz
 
-Open the newspaper with **J** or its button by the honey meter. **Esc** or **J** closes it. The colony and the calendar continue while you read. **F6** hides the HUD for a quiet meadow view. Hold **I** near a bee to see its field nickname, job, current activity and remaining life. Nicknames follow simulation slots and can change as bees come and go.
+Open the newspaper with **J** or its button by the honey meter. **Esc** or **J** closes it. The colony and the calendar continue while you read. **F6** starts a slow camera tour. Press **Space** to hold or resume the shot and **F6** again to return to your original view. Press **I** once to open a fixed bee card. Use **Previous** and **Next** or the left and right arrow keys to browse. **I** or **Esc** closes the card. Nicknames follow simulation slots and can change as bees come and go.
 
 Spring petals, summer sunshine, autumn leaves and winter snow rotate every five minutes of simulation. Each season has a little routine.
 
@@ -68,7 +68,7 @@ The new Steam rows append after the original 21. Register harvest_points and the
 ### Steam Deck and controllers
 
 - **View / Select** opens or closes The Daily Buzz. **LB / RB** cycle tabs, **D-pad** moves focus, **A** selects and **B** closes the paper. The meadow keeps its normal purchase shortcuts while the paper is closed.
-- **L3** toggles bee inspection. Move the left stick toward a bee to see its card. **B** or **L3** exits. **R3** toggles cinematic mode. **B** or **A** also restores the HUD.
+- **L3** toggles bee inspection. Use **LB/RB** or **D-pad left/right** to browse bees. **B** or **L3** exits. **R3** toggles cinematic mode. **Y** holds or resumes the camera. **B** or **A** also restores the HUD.
 - Prefer to avoid stick clicks? Open **Daily Buzz → Colony** and select **Inspect bees** or **Cinematic** with **A**.
 - **View → Today** pauses the active vote or flower timer and focuses the event. For a vote, choose with **left/right** and press **A**. For a rare flower, press **A** to center the camera and cursor, release, then press **A** again to collect. If storage is full, use **RB** to open Market, spend honey, then **LB** to return.
 - Use the **left stick** or Deck right trackpad to point at Bee TV votes, the station logo or **Find**. Select with **A** or click the trackpad. The paper is also clickable next to the honey meter.

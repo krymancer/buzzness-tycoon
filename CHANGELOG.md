@@ -4,11 +4,12 @@
 
 - A four-season meadow with migrating butterflies, snow flurries, rainbow flowers, natural hybrids and seasonal visitors.
 - Four seasonal tunes follow the weather and time of day. Butterflies join on bells, and busy hives play softer, less frequent delivery chimes.
+- Borderless windows on Mac respect the menu bar and Dock.
 - Inspect a bee with I or L3 to meet twelve personalities. The detective interviews tulips. The accountant wants a receipt for the pollen.
 - A smaller bee shop shows prices and owned counts together. Bee TV folds into a countdown between alerts. Inspection follows visible bees and gives their cards room.
 - Bee TV reporters host viewer votes, delivery challenges, weather forecasts and golden flower hunts.
 - The Daily Buzz brings a honey exchange, contracts, studio upgrades, a flower guide, colony charts and a welcome-back edition.
-- Hold I to inspect a bee, press J for the newspaper or F6 for a cinematic view. The calendar and archive use optional save records. Existing version 1 saves still load.
+- Press I or L3 to browse bees with Previous and Next. J opens the newspaper. F6 or R3 starts a gentle camera tour, and Space or Y holds the shot. The calendar and archive use optional save records. Existing version 1 saves still load.
 
 ## 0.3.4 — 2026-09-06
 

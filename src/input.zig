@@ -186,8 +186,12 @@ pub fn cinematicPressed() bool {
     return padPressed(.right_thumb) or rl.isKeyPressed(.f6);
 }
 
+pub fn holdShotPressed() bool {
+    return padPressed(.right_face_up) or rl.isKeyPressed(.space);
+}
+
 pub fn inspectPressed() bool {
-    return padPressed(.left_thumb);
+    return padPressed(.left_thumb) or rl.isKeyPressed(.i);
 }
 
 /// Gamepad Start (menu button).

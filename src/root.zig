@@ -6,6 +6,7 @@ test {
     _ = @import("almanac.zig");
     _ = @import("bee_tv.zig");
     _ = @import("bee_personality.zig");
+    _ = @import("cinema.zig");
     _ = @import("weather.zig");
     _ = @import("meadow_art.zig");
     _ = @import("audio.zig").Audio;

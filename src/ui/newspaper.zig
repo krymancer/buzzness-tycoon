@@ -214,10 +214,9 @@ pub fn draw(game: anytype, page: *Page) Result {
             }
             line(rl.textFormat(tr("Reputation %u   ·   %ds left this season", "Reputação %u   ·   %ds nesta estação"), .{ a.reputation, seconds }), l, top + 299, content, 18, C.text);
             const half = (content - 12) / 2;
-            const inspectLabel = if (game.inspecting) tr("Stop inspecting", "Parar inspeção") else if (input.gamepadActive()) tr("Inspect bees  [L3]", "Ver abelhas  [L3]") else tr("Inspect bees", "Ver abelhas");
+            const inspectLabel = if (input.gamepadActive()) tr("Inspect bees  [L3]", "Ver abelhas  [L3]") else tr("Inspect bees  [I]", "Ver abelhas  [I]");
             if (widgets.buttonEx(R(l, top + 328, half, 38), inspectLabel, .{ .fontSize = 16, .face = C.sky })) {
-                game.inspecting = !game.inspecting;
-                input.warpCursor(.{ .x = game.width / 2, .y = game.height / 2 });
+                game.inspecting = true;
                 return .close;
             }
             if (widgets.buttonEx(R(l + half + 12, top + 328, half, 38), if (input.gamepadActive()) tr("Cinematic  [R3]", "Cinema  [R3]") else tr("Cinematic  [F6]", "Cinema  [F6]"), .{ .fontSize = 16, .face = C.green })) {
@@ -238,61 +237,88 @@ pub fn draw(game: anytype, page: *Page) Result {
     return .stay;
 }
 
-/// A field nickname follows a simulated slot. No ID table for dormant bees.
+/// The field guide reads a single representative. Slot numbers remain valid
+/// even when the renderer changes its sample or a bee leaves the viewport.
+fn cycleBee(current: usize, count: usize, direction: i32) usize {
+    if (count == 0) return 0;
+    const index = @min(current, count - 1);
+    return if (direction < 0) (if (index == 0) count - 1 else index - 1) else if (direction > 0) (index + 1) % count else index;
+}
+
+test "field guide wraps, handles empty and shrinking colonies, and visits the last representative" {
+    try std.testing.expectEqual(0, cycleBee(9, 0, -1));
+    try std.testing.expectEqual(0, cycleBee(0, 1, 1));
+    try std.testing.expectEqual(3, cycleBee(8, 4, 0));
+    try std.testing.expectEqual(49999, cycleBee(0, 50000, -1));
+    try std.testing.expectEqual(0, cycleBee(49999, 50000, 1));
+    try std.testing.expectEqual(2, cycleBee(1, 4, 1));
+}
+
 pub fn inspect(game: anytype) void {
+    const count = game.world.bees.list.len;
+    const pad = input.gamepadActive();
+    const x = @round((game.width - 464) / 2);
+    const y = game.height - 210;
+    const panel = R(x, y, 464, 192);
+    input.registerBlock(panel);
+    const prev = R(x + 16, y + 136, 136, 42);
+    const next = R(x + 312, y + 136, 136, 42);
+    const close = R(x + 164, y + 136, 136, 42);
+    const cycle = input.shoulderCycle();
+    const back = cycle < 0 or input.dpadPressed(.left) or rl.isKeyPressed(.left);
+    const forward = cycle > 0 or input.dpadPressed(.right) or rl.isKeyPressed(.right);
+    const pressed = input.confirmPressed();
     const mouse = input.pointerPos();
-    const delta = game.grid.scale * 16 / 3;
+    const left = back or (pressed and rl.checkCollisionPointRec(mouse, prev));
+    const right = forward or (pressed and rl.checkCollisionPointRec(mouse, next));
+    game.inspectedSlot = cycleBee(game.inspectedSlot, count, if (left) -1 else if (right) 1 else 0);
+    const i = game.inspectedSlot;
     const slice = game.world.bees.list.slice();
-    if (game.inspecting) {
-        const hint = if (input.gamepadActive()) tr("Inspecting bees · L3 / B to exit", "Ver abelhas · L3 / B para sair") else tr("Inspecting bees · Esc to exit", "Ver abelhas · Esc para sair");
-        const width = @min(game.width - 262, @as(f32, @floatFromInt(text.measure(hint, 16) + 30)));
-        const left = @max(250, (game.width - width) / 2);
-        rl.drawRectangleRounded(R(left, game.height - 46, width, 34), 0.25, 4, C.mantle);
-        line(hint, left + 15, game.height - 37, width - 30, 16, C.sky);
+    if (count > 0) {
+        const p = slice.items(.pos)[i];
+        const delta = game.grid.scale * 16 / 3;
+        const center = rl.Vector2.init(p.x + delta, p.y + delta);
+        const radius = @max(14, delta + 2);
+        // The selected bee may be outside the sprite budget. Draw one
+        // magnified marker instead of searching the swarm for a match.
+        rl.drawCircleV(center, radius, C.mantle);
+        rl.drawRing(center, radius, radius + 2, 0, 360, 32, C.yellow);
+        rl.drawTexturePro(game.textures.bee, R(0, 0, 32, 32), R(center.x - radius, center.y - radius, 2 * radius, 2 * radius), rl.Vector2.init(0, 0), 0, slice.items(.ai)[i].beeType.getColor());
     }
-    if (input.pointerInUi()) {
-        game.beeFocus = .{};
-        return;
+    rl.drawRectangleRounded(panel, 0.13, 6, C.mantle);
+    rl.drawRectangleRoundedLinesEx(panel, 0.13, 6, 2, C.yellow);
+    if (count == 0) {
+        line(tr("No bees on duty", "Ninguém de plantão"), x + 20, y + 32, 420, 23, C.yellow);
+        line(tr("Hire a worker to meet your first bee.", "Contrate uma operária para começar."), x + 20, y + 78, 420, 17, C.text);
+    } else {
+        const ai = slice.items(.ai)[i];
+        const life = slice.items(.life)[i];
+        const personality = @import("../bee_personality.zig");
+        const scene = personality.situation(ai.carryingPollen, @import("../weather.zig").raining(game.sky.timeOfDay()), game.calendar.season() == .winter);
+        const bee = personality.profile(i, scene);
+        const role = switch (ai.beeType) {
+            .worker => tr("Worker", "Operária"),
+            .swift => tr("Swift", "Veloz"),
+            .efficient => tr("Efficient", "Eficiente"),
+            .gardener => tr("Gardener", "Jardineira"),
+        };
+        rl.drawRectangleRounded(R(x + 16, y + 16, 92, 102), 0.2, 5, C.surface0);
+        rl.drawTexturePro(game.textures.bee, R(0, 0, 32, 32), R(x + 22, y + 27, 80, 80), rl.Vector2.init(0, 0), 0, ai.beeType.getColor());
+        line(bee.name, x + 124, y + 15, 130, 23, C.yellow);
+        const page = rl.textFormat(if (game.cachedBeeCount > count) tr("Sample %d / %d", "Amostra %d / %d") else "%d / %d", .{ @as(c_int, @intCast(i + 1)), @as(c_int, @intCast(count)) });
+        line(page, x + 266, y + 19, 182, 15, C.subtext1);
+        line(rl.textFormat("%s · %s", .{ role.ptr, bee.trait.ptr }), x + 124, y + 45, 324, 17, C.sky);
+        line(bee.line, x + 124, y + 72, 324, 17, C.text);
+        line(tr("Life", "Vida"), x + 124, y + 100, 46, 15, C.green);
+        rl.drawRectangleRec(R(x + 174, y + 105, 274, 6), C.surface2);
+        rl.drawRectangleRec(R(x + 174, y + 105, 274 * std.math.clamp(1 - life.totalTimeAlive / @max(1, life.timeSpan), 0, 1), 6), C.green);
     }
-    const hit = @import("../ecs/systems/render_system.zig").pickBee(&game.beeFocus, mouse, delta, game.inspecting) orelse return;
-    const i = hit.slot;
-    if (i >= slice.len) return;
-    const ai = slice.items(.ai)[i];
-    const life = slice.items(.life)[i];
-    const center = hit.center;
-    const radius = @max(11, delta);
-    rl.drawRing(center, radius - 1, radius + 3, 0, 360, 32, C.mantle);
-    rl.drawRing(center, radius, radius + 2, 0, 360, 32, C.yellow);
-    const x = cardX(center.x, game.width, radius);
-    const y = std.math.clamp(center.y - 50, 150, game.height - 155);
-    rl.drawRectangleRounded(R(x, y, 240, 100), 0.12, 4, C.mantle);
-    const personality = @import("../bee_personality.zig");
-    const scene = personality.situation(ai.carryingPollen, @import("../weather.zig").raining(game.sky.timeOfDay()), game.calendar.season() == .winter);
-    const bee = personality.profile(i, scene);
-    const role = switch (ai.beeType) {
-        .worker => tr("Worker", "Operária"),
-        .swift => tr("Swift", "Veloz"),
-        .efficient => tr("Efficient", "Eficiente"),
-        .gardener => tr("Gardener", "Jardineira"),
-    };
-    line(rl.textFormat("%s #%d", .{ bee.name.ptr, @as(c_int, @intCast(i + 1)) }), x + 12, y + 10, 216, 18, C.yellow);
-    line(rl.textFormat("%s · %s", .{ role.ptr, bee.trait.ptr }), x + 12, y + 36, 216, 16, C.sky);
-    line(bee.line, x + 12, y + 59, 216, 15, C.text);
-    rl.drawRectangleRec(R(x + 12, y + 84, 216, 4), C.surface2);
-    rl.drawRectangleRec(R(x + 12, y + 84, 216 * std.math.clamp(1 - life.totalTimeAlive / @max(1, life.timeSpan), 0, 1), 4), C.green);
-}
-
-fn cardX(beeX: f32, width: f32, radius: f32) f32 {
-    const gap = radius + 10;
-    return if (beeX + gap + 248 <= width) beeX + gap else beeX - gap - 240;
-}
-
-test "inspection card clears the selected bee at both edges and the center" {
-    for ([_]f32{ 660, 1150, 1280 }) |width| {
-        for ([_]f32{ 0, width / 2, width - 1 }) |x| {
-            const left = cardX(x, width, 24);
-            try std.testing.expect(left >= 8 and left + 240 <= width - 8);
-            try std.testing.expect(left > x + 24 or left + 240 < x - 24);
-        }
+    const options: widgets.ButtonOpts = .{ .fontSize = 16, .face = C.sky, .enabled = count > 1 };
+    _ = widgets.buttonEx(prev, if (pad) tr("LB  Prev", "LB  Anterior") else tr("< Previous", "< Anterior"), options);
+    _ = widgets.buttonEx(next, if (pad) tr("Next  RB", "Próxima  RB") else tr("Next  >", "Próxima  >"), options);
+    if (widgets.buttonEx(close, if (pad) tr("Close  B", "Fechar  B") else tr("Close  Esc", "Fechar  Esc"), .{ .fontSize = 16, .face = C.yellow })) {
+        game.inspecting = false;
+        game.waitForWorldRelease = true;
     }
+    input.drawMenuFocus();
 }

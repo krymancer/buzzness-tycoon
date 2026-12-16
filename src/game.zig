@@ -102,7 +102,8 @@ pub const Game = struct {
     paper: ?newspaper.Page = null,
     cinematic: bool = false,
     inspecting: bool = false,
-    beeFocus: render_system.BeeFocus = .{},
+    inspectedSlot: usize = 0,
+    tour: @import("cinema.zig").Tour = .{},
     focusPaper: bool = true,
     wasWet: bool = false,
     waitForWorldRelease: bool = false,
@@ -447,14 +448,14 @@ pub const Game = struct {
     /// True when a menu/modal owns input: d-pad navigates and the right
     /// stick scrolls instead of driving world shortcuts and the camera.
     fn inMenuContext(self: *const @This()) bool {
-        return self.paper != null or self.state == .title_screen or self.showOptions or self.showPauseMenu or
+        return self.inspecting or self.paper != null or self.state == .title_screen or self.showOptions or self.showPauseMenu or
             self.showTree or self.showPrestigeDialog or self.showDiscoveries or self.plantMenu.open;
     }
 
     /// Handle input common to all game states (fullscreen, window resize)
     fn handleCommonInput(self: *@This()) void {
-        input.beginFrame(self.inMenuContext());
-        if (!self.inMenuContext() and !self.cinematic and !self.inspectionActive() and self.achievementToasts.clicked(self.width, self.height)) {
+        input.beginFrame(self.inMenuContext() and !self.inspecting);
+        if (!self.inMenuContext() and !self.cinematic and self.achievementToasts.clicked(self.width, self.height)) {
             self.showTree = false;
             self.showPrestigeDialog = false;
             self.showPauseMenu = false;
@@ -583,11 +584,12 @@ pub const Game = struct {
         if (self.cinematic) {
             if (input.cinematicPressed() or rl.isKeyPressed(.escape) or input.cancelPressed() or input.confirmPressed()) {
                 self.cinematic = false;
+                self.tour = .{};
                 if (input.confirmPressed()) {
                     input.consumeConfirm();
                     self.waitForWorldRelease = true;
                 }
-            }
+            } else if (input.holdShotPressed()) self.tour.paused = !self.tour.paused;
             return;
         }
         if (self.paper) |*page| {
@@ -604,9 +606,19 @@ pub const Game = struct {
             }
             return;
         }
+        if (self.inspecting) {
+            if (input.inspectPressed() or input.cancelPressed() or rl.isKeyPressed(.escape) or input.startPressed()) {
+                self.inspecting = false;
+                self.waitForWorldRelease = input.confirmDown();
+            } else if (input.cinematicPressed()) {
+                self.inspecting = false;
+                self.cinematic = true;
+            }
+            return;
+        }
         if (!self.inMenuContext()) {
-            if (input.inspectPressed() or (self.inspecting and (input.cancelPressed() or rl.isKeyPressed(.escape)))) {
-                self.inspecting = !self.inspecting;
+            if (input.inspectPressed()) {
+                self.inspecting = true;
                 self.isDragging = false;
                 input.setStepMode(false);
                 return;
@@ -833,7 +845,7 @@ pub const Game = struct {
         // (input.zig's step zone), a released stick settles on the tile
         // center, and a hard push flies the cursor freely.
         const hovered = self.grid.getHoveredTile();
-        const snapActive = !self.inspectionActive() and settings.cursorSnap and input.gamepadActive() and !input.pointerInUi() and hovered != null;
+        const snapActive = settings.cursorSnap and input.gamepadActive() and !input.pointerInUi() and hovered != null;
         input.setStepMode(snapActive);
         if (snapActive) {
             const tile = hovered.?;
@@ -1128,10 +1140,6 @@ pub const Game = struct {
         }
     }
 
-    fn inspectionActive(self: *const @This()) bool {
-        return self.inspecting or rl.isKeyDown(.i);
-    }
-
     fn drawGardenTools(self: *@This()) void {
         if (!self.inMenuContext() and !input.pointerInUi()) {
             if (self.grid.getHoveredTile()) |tile| {
@@ -1163,6 +1171,7 @@ pub const Game = struct {
         }
 
         const deltaTime = clock.frameTime();
+        if (self.cinematic) self.tour.advance(deltaTime);
 
         self.autosaveTimer += deltaTime;
         if (self.autosaveTimer >= 10.0 and !self.saveQueue.busy()) {
@@ -1264,7 +1273,6 @@ pub const Game = struct {
     }
 
     pub fn draw(self: *@This()) !void {
-        if (self.beeFocus.selected != null and (self.cinematic or self.inMenuContext() or !self.inspectionActive())) self.beeFocus = .{};
         rl.beginDrawing();
         defer rl.endDrawing();
         // The whole frame (world + UI) draws in logical pixels; the camera
@@ -1283,21 +1291,35 @@ pub const Game = struct {
             // Cozy animated sky behind everything.
             self.sky.drawBackground(self.width, self.height);
 
-            self.grid.draw(seasonal.tint(&self.calendar, self.sky.worldTint()));
+            {
+                // Only the meadow moves. Keep the sky, weather and UI in screen space.
+                if (self.cinematic) {
+                    ui_scale.end();
+                    rl.beginMode2D(self.tour.camera(self.width, self.height, ui_scale.factor));
+                }
+                defer if (self.cinematic) {
+                    rl.endMode2D();
+                    ui_scale.begin();
+                };
+                var viewGrid = self.grid;
+                const interactive = !self.cinematic and !self.inspecting;
+                viewGrid.debug = viewGrid.debug and interactive;
+                viewGrid.draw(seasonal.tint(&self.calendar, self.sky.worldTint()));
 
-            const aura = self.upgradeTree.level(upgrade_tree.AURA_ID);
-            const hive = @import("meadow_art.zig").Hive.fromLevels(
-                self.upgradeTree.level(upgrade_tree.STORAGE_ID),
-                self.upgradeTree.level(upgrade_tree.HONEY_DOUBLER_ID),
-                aura,
-                self.stats.prestigeCount,
-            );
-            try render_system.draw(&self.world, self.grid.offset, self.grid.scale, self.sky.worldTint(), aura, self.labs.auraReach, hive, &self.textures);
+                const aura = self.upgradeTree.level(upgrade_tree.AURA_ID);
+                const hive = @import("meadow_art.zig").Hive.fromLevels(
+                    self.upgradeTree.level(upgrade_tree.STORAGE_ID),
+                    self.upgradeTree.level(upgrade_tree.HONEY_DOUBLER_ID),
+                    aura,
+                    self.stats.prestigeCount,
+                );
+                try render_system.draw(&self.world, self.grid.offset, self.grid.scale, self.sky.worldTint(), aura, self.labs.auraReach, hive, &self.textures, interactive);
 
-            const hiveCenter = self.tileCenter(@intCast((self.gridWidth - 1) / 2), @intCast((self.gridHeight - 1) / 2));
-            seasonal.village(&self.calendar, hiveCenter, self.grid.scale);
-            seasonal.visitors(&self.calendar, hiveCenter, self.grid.scale, self.textures.bee);
-            if (!self.cinematic) self.floatingTexts.draw(self.grid.offset, self.grid.scale);
+                const hiveCenter = self.tileCenter(@intCast((self.gridWidth - 1) / 2), @intCast((self.gridHeight - 1) / 2));
+                seasonal.village(&self.calendar, hiveCenter, self.grid.scale);
+                seasonal.visitors(&self.calendar, hiveCenter, self.grid.scale, self.textures.bee);
+                if (interactive) self.floatingTexts.draw(self.grid.offset, self.grid.scale);
+            }
 
             // Ambient day/night light wash + vignette over the whole meadow.
             self.sky.drawAmbientOverlay(self.width, self.height);
@@ -1313,6 +1335,10 @@ pub const Game = struct {
                 if (self.calendar.season() == .winter) seasonal.flurry(self.width, self.height) else weather.draw(self.width, self.height, @floatCast(clock.time()));
             }
             if (self.cinematic) return;
+            if (self.inspecting) {
+                newspaper.inspect(self);
+                return;
+            }
             if (self.paper) |*page| {
                 self.isDragging = false;
                 const action = newspaper.draw(self, page);
@@ -1347,7 +1373,7 @@ pub const Game = struct {
                 if (ui.action_hud.drawNews(sideCtx, phase, &self.broadcast)) self.focusFlower();
             }
 
-            if (ui.plant_menu.planningEnabled and !self.inspectionActive()) self.drawGardenTools();
+            if (ui.plant_menu.planningEnabled) self.drawGardenTools();
 
             // Draw HUD (reuses this frame's cached factor)
             const honeyFactor = self.cachedHoneyFactor;
@@ -1434,7 +1460,6 @@ pub const Game = struct {
 
         if (self.plantMenu.open) try self.drawAndHandlePlantMenu();
 
-        if (!self.inMenuContext() and self.inspectionActive()) newspaper.inspect(self);
         // Screen-space popups (purchase "-cost" feedback) above all UI.
         self.floatingTexts.drawScreen();
 
@@ -1448,7 +1473,7 @@ pub const Game = struct {
         }
 
         // Hold the queue while a menu or inspector owns the screen.
-        if (!self.inMenuContext() and !self.inspectionActive()) {
+        if (!self.inMenuContext()) {
             self.achievementToasts.update(clock.frameTime());
             self.achievementToasts.draw(self.width, self.height);
         }
@@ -1660,6 +1685,7 @@ pub const Game = struct {
     /// Tear down the world and restore a fresh run (keeps prestige state).
     fn resetRun(self: *@This()) !void {
         self.calendar = .{ .reputation = self.calendar.reputation };
+        self.inspectedSlot = 0;
         self.inspecting = false;
         self.broadcast = .{};
         golden.reset();

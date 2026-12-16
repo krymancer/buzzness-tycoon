@@ -10,7 +10,11 @@ The shop only shows unlocked bee roles. Each row keeps its original number key a
 
 Bee TV shows a countdown between events. Hover the station for the ticker or its portrait for the cast. Weather forecasts, live events, full storage and calendar notices expand the strip automatically. Open Today with J or View to act on a vote or find a rare flower.
 
-Inspection searches the sprites drawn this frame, including their vertical animation, and reads details from the matching simulation slot. The renderer caps this list at 4,096 entries. Hold I near a bee or toggle L3 to follow one. Moving the pointer six logical pixels selects again. The inspector checks the selected render index and slot before reusing it. A missing or changed entry triggers a fresh search.
+Press I or L3 to open a stationary inspector. Previous and Next, left and right arrows, D-pad left and right, or LB/RB cycle through simulated slots. Reading one slot and drawing its marker take constant time, including when the renderer samples a large colony. The sample label distinguishes the representatives from the total colony. Close with I, L3, B, Escape or the Close button.
+
+On macOS the borderless window uses the current monitor’s GLFW work area in window points. The usual framebuffer scaling still applies inside that window.
+
+F6 or R3 starts a 48-second drifting camera loop over the meadow. Space or Y holds the current shot while the colony continues working. The camera only affects world drawing, so screen effects and the underlying grid stay in their original coordinate systems.
 
 The existing card pairs the role with a personality and one contextual line. Deliveries take priority over rain and snow. Names and personalities follow field numbers, so a replacement in a reused slot inherits the same character. These are flavor only. No per-bee data, save records or simulation ticks are added. Flower cards and achievement banners wait during inspection. Achievements appear one at a time at bottom right when the meadow is active.
 

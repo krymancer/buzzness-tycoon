@@ -171,6 +171,8 @@ fn drawControlsTab(ctx: Context, px: f32, startY: f32, mouse: rl.Vector2, action
         .{ .name = locale.tr("Tech tree", "Árvore de melhorias"), .keys = "T · Y" },
         .{ .name = locale.tr("Quick-buy bees", "Compra rápida de abelhas"), .keys = locale.tr("1-4 · D-pad", "1-4 · Direcional") },
         .{ .name = locale.tr("Buy quantity", "Quantidade de compra"), .keys = "Tab · LB / RB" },
+        .{ .name = locale.tr("Inspect bees", "Ver abelhas"), .keys = locale.tr("I / L3 · Arrows or LB/RB", "I / L3 · Setas ou LB/RB") },
+        .{ .name = locale.tr("Cinematic", "Cinema"), .keys = locale.tr("F6 / R3 · Hold shot: Space / Y", "F6 / R3 · Fixar câmera: Espaço / Y") },
         .{ .name = locale.tr("Pause", "Pausa"), .keys = "Esc · Start" },
         .{ .name = locale.tr("Back / close", "Voltar / fechar"), .keys = "Esc · B" },
         .{ .name = locale.tr("Mute", "Mudo"), .keys = "N" },
@@ -179,7 +181,7 @@ fn drawControlsTab(ctx: Context, px: f32, startY: f32, mouse: rl.Vector2, action
         text.draw(b.name, @intFromFloat(labelX), @intFromFloat(y), 16, C.subtext1);
         const kw = text.measure(b.keys, 16);
         text.draw(b.keys, @as(i32, @intFromFloat(px + PANEL_W - 28)) - kw, @intFromFloat(y), 16, C.text);
-        y += 24;
+        y += 21;
     }
 }
 
