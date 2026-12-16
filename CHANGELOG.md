@@ -2,6 +2,9 @@
 
 ## 0.5.0 — The Daily Buzz (unreleased)
 
+- The picker confirms planting on the original tile. Flower cards and the picker show planned species, free regrowth and options to replace or clear the plan.
+- Next up keeps upgrade rows stable while shopping. Bee TV shows when voting opens. The bee shop shows lifespans and warns when three or fewer bees remain.
+- Honey Exchange labels quotes and tracks average purchase price and potential gains on held shares. Older holdings show their value until the position is sold.
 - New colonies get a first-delivery hint. Planting previews distinguish immediate planting from queued replacements and show how to stop the brush.
 - Rainbow flowers explain their honey bonus and show how to collect. Recenter the hive after Find with H, Home or the on-screen button.
 - New Game explains what it replaces and what carries over. Discovery cards wrap long descriptions and label cross-run totals.

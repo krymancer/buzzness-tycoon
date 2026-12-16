@@ -77,7 +77,25 @@ pub const Browser = struct {
     path: [tree.NODE_COUNT]Location = undefined,
     depth: usize = 0,
 
+    // Snapshot price order for this visit. Refresh offers in place and
+    // append new unlocks so a purchase never moves its neighbours.
+    order: [tree.NODE_COUNT]Id = undefined,
+    orderLen: usize = 0,
+
+    pub fn offers(self: *Browser, catalog: Catalog, buf: *[tree.NODE_COUNT]Offer) []Offer {
+        const current = catalog.list(self.here.branch, self.here.id, buf);
+        if (self.here.branch != .next) return current;
+        for (current) |entry| {
+            if (std.mem.indexOfScalar(Id, self.order[0..self.orderLen], entry.node.id) != null) continue;
+            self.order[self.orderLen] = entry.node.id;
+            self.orderLen += 1;
+        }
+        for (self.order[0..self.orderLen], 0..) |id, i| buf[i] = catalog.offer(id);
+        return buf[0..self.orderLen];
+    }
+
     pub fn tab(self: *Browser, b: Branch) void {
+        self.orderLen = 0;
         self.here = .{ .branch = b };
         self.depth = 0;
     }
@@ -166,4 +184,22 @@ test "next up agrees with the badge and never silently replaces a completed choi
     try state.markPurchased(20);
     try std.testing.expectEqual(Status.owned, c.list(.next, 20, &buf)[0].status);
     try std.testing.expect(c.list(.next, null, &buf)[0].node.id != 20);
+}
+
+test "Next up keeps neighbouring rows stable after a price change and new unlock" {
+    var state = tree.State.init(std.testing.allocator);
+    defer state.deinit();
+    var res = Resources.init();
+    const catalog = Catalog{ .state = &state, .resources = &res, .multiplier = 1, .ascensions = 0 };
+    var browser: Browser = .{};
+    var before: [tree.NODE_COUNT]Offer = undefined;
+    var after: [tree.NODE_COUNT]Offer = undefined;
+    const old = browser.offers(catalog, &before);
+    try state.setLevel(1, 2);
+    try state.markPurchased(20);
+    const fresh = browser.offers(catalog, &after);
+    try std.testing.expect(fresh.len > old.len);
+    for (old, 0..) |entry, i| try std.testing.expectEqual(entry.node.id, fresh[i].node.id);
+    browser.tab(.next);
+    try std.testing.expect(browser.offers(catalog, &after)[0].node.id != 20);
 }

@@ -755,6 +755,7 @@ pub const Game = struct {
                 self.plantMenu.dropBrush();
                 return;
             }
+            if (input.confirmPressed()) self.plantMenu.pickerPointer = null;
             const target = if (mouseInPanel) null else self.gardenTarget();
             // A removed sprite can expose a second flower under a stationary
             // pointer. Do not keep cutting through the stack on hold/release.
@@ -1091,6 +1092,13 @@ pub const Game = struct {
                 self.plantMenu.open = false;
                 input.consumeConfirm();
             },
+            .clear_here => {
+                meadow_plan.set(self.plantMenu.tileX, self.plantMenu.tileY, null);
+                self.plantMenu.dropBrush();
+                self.plantMenu.open = false;
+                self.waitForWorldRelease = true;
+                input.consumeConfirm();
+            },
             .erase => {
                 self.plantMenu.dropBrush();
                 self.plantMenu.waitForRelease = true;
@@ -1105,7 +1113,10 @@ pub const Game = struct {
                     self.plantMenu.brush = flower;
                     self.plantMenu.eraser = false;
                     self.plantMenu.remover = false;
+                    const before = self.resources.honey;
                     try self.paintGardenCell(self.plantMenu.tileX, self.plantMenu.tileY);
+                    self.plantMenu.pickerPointer = input.pointerPos();
+                    self.plantMenu.receipt = .{ .x = self.plantMenu.tileX, .y = self.plantMenu.tileY, .flower = flower, .paid = self.resources.honey < before, .until = clock.time() + 1.6 };
                     self.plantMenu.open = false;
                     input.consumeConfirm();
                     return;
@@ -1152,7 +1163,7 @@ pub const Game = struct {
         if (!self.world.hasFlowerAtGrid(x, y) and self.resources.spendHoney(flower.stats().plantCost)) {
             _ = try spawners.spawnFlower(&self.world, &self.textures, flower, x, y);
             _ = try spawners.tryMergeSuperFlower(&self.world, x, y);
-            try self.spawnSpendFeedback(before);
+            if (!self.plantMenu.open) try self.spawnSpendFeedback(before);
         }
     }
 
@@ -1167,7 +1178,14 @@ pub const Game = struct {
     }
 
     fn drawGardenTools(self: *@This()) void {
-        if (!self.inMenuContext() and !input.pointerInUi()) {
+        if (self.inMenuContext()) return;
+        if (self.plantMenu.receipt) |receipt| {
+            if (clock.time() < receipt.until) {
+                meadow_overlay.drawReceipt(&self.grid, receipt.x, receipt.y, receipt.flower, receipt.paid, self.width);
+            } else self.plantMenu.receipt = null;
+        }
+        if (self.plantMenu.suppressPreview(input.pointerPos())) return;
+        if (!input.pointerInUi()) {
             if (self.gardenTarget()) |tile| {
                 meadow_overlay.drawClusterHighlight(&self.grid, adjacency.clusterIdAt(tile.x, tile.y));
                 if (self.plantMenu.brushActive()) {

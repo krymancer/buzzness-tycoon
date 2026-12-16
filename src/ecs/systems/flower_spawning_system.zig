@@ -123,3 +123,31 @@ test "tulip hybrids accept either orientation and require a matching neighbor" {
     try std.testing.expectEqual(Flowers.red_tulip, cross(.tulip, .poppy).?);
     try std.testing.expect(cross(.rose, .poppy) == null and cross(.tulip, null) == null);
 }
+
+test "queued species waits for clearing, regrows and persists until erased" {
+    const lifespan = @import("lifespan_system.zig");
+    var world = World.init(std.testing.allocator);
+    defer world.deinit();
+    const atlas = std.mem.zeroes(textures.Textures);
+    meadow_plan.reset();
+    defer meadow_plan.reset();
+    const id = try spawners.spawnFlower(&world, &atlas, .tulip, 2, 3);
+    meadow_plan.set(2, 3, .iris);
+    try trySpawnOnPlannedGap(&world, 8, 8, &atlas);
+    try std.testing.expectEqual(id, world.getFlowerAtGrid(2, 3).?);
+    const growth = world.getFlowerGrowth(id).?;
+    growth.state = 4;
+    lifespan.rotFlower(&world, id, growth, world.getLifespan(id).?);
+    try trySpawnOnPlannedGap(&world, 8, 8, &atlas);
+    try std.testing.expectEqual(id, world.getFlowerAtGrid(2, 3).?);
+    try lifespan.removeFlower(&world, id);
+    try trySpawnOnPlannedGap(&world, 8, 8, &atlas);
+    const replacement = world.getFlowerAtGrid(2, 3).?;
+    try std.testing.expectEqual(Flowers.iris, world.getFlowerGrowth(replacement).?.flowerType);
+    try std.testing.expectEqual(Flowers.iris, meadow_plan.get(2, 3).?);
+    meadow_plan.set(2, 3, null);
+    try std.testing.expectEqual(replacement, world.getFlowerAtGrid(2, 3).?);
+    try lifespan.removeFlower(&world, replacement);
+    try trySpawnOnPlannedGap(&world, 8, 8, &atlas);
+    try std.testing.expect(!world.hasFlowerAtGrid(2, 3));
+}

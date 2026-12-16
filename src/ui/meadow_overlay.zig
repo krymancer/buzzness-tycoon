@@ -68,12 +68,12 @@ const Row = struct {
     }
 };
 
-fn card(name: [:0]const u8, base: f32, b: adjacency.Bonus, life: ?f32, status: [:0]const u8) void {
+fn card(name: [:0]const u8, base: f32, b: adjacency.Bonus, life: ?f32, status: [:0]const u8, plan: ?Flowers) void {
     const p = @import("../input.zig").pointerPos();
     const scale = @import("../ui_scale.zig");
     const w = 270;
     const count: i32 = @as(i32, @intFromBool(b.cluster)) + @as(i32, @intFromBool(b.pair)) + @as(i32, @intFromBool(b.meadow)) + @as(i32, @intFromBool(b.rings > 0));
-    const h: f32 = @floatFromInt(117 + 21 * count + @as(i32, if (life != null) 30 else 0));
+    const h: f32 = @floatFromInt(117 + 40 * @as(i32, @intFromBool(plan != null)) + 21 * count + @as(i32, if (life != null) 30 else 0));
     const x = if (p.x + w + 34 < scale.width()) p.x + 24 else @max(250, p.x - w - 24);
     const y = std.math.clamp(p.y - h / 2, 100, @max(100, scale.height() - h - 132));
     const box = rl.Rectangle.init(x, y, w, h);
@@ -85,6 +85,11 @@ fn card(name: [:0]const u8, base: f32, b: adjacency.Bonus, life: ?f32, status: [
     r.y += 24;
     text.draw(status, r.x + 13, r.y, 14, Palette.subtext1);
     r.y += 23;
+    if (plan) |species| {
+        text.draw(rl.textFormat(tr("Next · %s", "Próxima · %s"), .{plant_menu.flowerName(species).ptr}), r.x + 13, r.y, 14, Palette.green);
+        text.draw(tr("Free regrowth once cleared", "Rebrota grátis após a limpeza"), r.x + 13, r.y + 19, 12, Palette.subtext1);
+        r.y += 40;
+    }
     r.add(locale.tr("Base pollen", "Pólen base"), rl.textFormat("%.2f", .{@as(f64, base)}), Palette.text);
     if (b.cluster) r.add(locale.tr("Cluster", "Grupo"), percent(adjacency.CLUSTER_MUL - 1), Palette.green);
     if (b.pair) r.add(locale.tr("Pair", "Par"), percent(adjacency.PAIR_MUL - 1), Palette.pink);
@@ -108,12 +113,13 @@ fn percent(value: f32) [:0]const u8 {
 pub fn drawFlower(world: *@import("../ecs/world.zig").World, x: i32, y: i32) void {
     const e = world.getFlowerAtGrid(x, y) orelse return;
     const g = world.getFlowerGrowth(e) orelse return;
-    if (g.isRotten) return;
+    const planned = @import("../meadow_plan.zig").get(x, y);
+    if (g.isRotten and planned == null) return;
     const pos = world.getGridPosition(e) orelse return;
     const life = if (world.getLifespan(e)) |l| std.math.clamp(1 - l.totalTimeAlive / @max(0.001, l.timeSpan), 0, 1) else null;
     const name = plant_menu.flowerName(g.flowerType);
-    const status = if (g.hasPollen) locale.tr("Ready", "Pronta") else if (g.state < 4) locale.tr("Growing", "Crescendo") else locale.tr("Refilling pollen", "Repondo pólen");
-    card(if (g.isSuper) rl.textFormat("SUPER %s", .{name.ptr}) else name, g.pollenMultiplier, adjacency.bonusAt(@intFromFloat(pos.x), @intFromFloat(pos.y)), life, status);
+    const status = if (g.isRotten) tr("Withered · Click to clear", "Murcha · Remova para liberar") else if (g.hasPollen) locale.tr("Ready", "Pronta") else if (g.state < 4) locale.tr("Growing", "Crescendo") else locale.tr("Refilling pollen", "Repondo pólen");
+    card(if (g.isSuper) rl.textFormat("SUPER %s", .{name.ptr}) else name, g.pollenMultiplier, adjacency.bonusAt(@intFromFloat(pos.x), @intFromFloat(pos.y)), life, status, planned);
 }
 
 pub const BrushCursor = struct {
@@ -132,7 +138,20 @@ pub const BrushCursor = struct {
     afford: bool,
 };
 
-/// Ghost of the brush flower on the hovered tile with what it would earn.
+/// Confirm the tile chosen before the picker opened, independent of pointer position.
+pub fn drawReceipt(grid: *const Grid, x: i32, y: i32, flower: Flowers, paid: bool, w: f32) void {
+    const name = plant_menu.flowerName(flower);
+    const line = if (paid) rl.textFormat(tr("Planted %s · -%.0f honey", "Plantou %s · -%.0f mel"), .{ name.ptr, @as(f64, flower.stats().plantCost) }) else rl.textFormat(tr("Planned %s · Free", "Plano de %s · Grátis"), .{name.ptr});
+    const pos = utils.isoToXY(@floatFromInt(x), @floatFromInt(y), grid.tileWidth, grid.tileHeight, grid.offset.x, grid.offset.y, grid.scale);
+    tintTile(grid, pos, rl.Color.init(166, 227, 161, 125));
+    const width: f32 = @floatFromInt(text.measure(line, 15) + 22);
+    const left = std.math.clamp(pos.x + 16 * grid.scale - width / 2, 6, w - width - 6);
+    const top = if (pos.y - 20 * grid.scale < 134) pos.y + 16 * grid.scale + 6 else pos.y - 20 * grid.scale - 28;
+    const box = rl.Rectangle.init(left, top, width, 28);
+    rl.drawRectangleRounded(box, 0.25, 4, Palette.mantle);
+    centered(line, box, top + 6, Palette.green);
+}
+
 pub fn drawBrushCursor(grid: *const Grid, textures: *const Textures, cur: BrushCursor, screenW: f32, time: f32) void {
     const C = theme.CatppuccinMocha.Color;
     const pos = utils.isoToXY(@floatFromInt(cur.x), @floatFromInt(cur.y), grid.tileWidth, grid.tileHeight, grid.offset.x, grid.offset.y, grid.scale);
@@ -159,7 +178,7 @@ pub fn drawBrushCursor(grid: *const Grid, textures: *const Textures, cur: BrushC
     const what = if (!cur.valid)
         std.fmt.bufPrintZ(&lbuf, "{s}", .{locale.tr("can't plant here", "não dá para plantar aqui")}) catch name
     else if (cur.occupied)
-        std.fmt.bufPrintZ(&lbuf, "{s} · {s}", .{ name, locale.tr("Queue after this flower dies", "Trocar quando a flor morrer") }) catch name
+        std.fmt.bufPrintZ(&lbuf, "{s} · {s}", .{ name, locale.tr("Queue · Free when clear", "Grátis ao liberar a célula") }) catch name
     else if (cur.afford)
         std.fmt.bufPrintZ(&lbuf, "{s} · {s} · {s}", .{ name, locale.tr("Plant now", "Plantar agora"), format.formatShort(cur.cost, &cbuf) }) catch name
     else
@@ -167,7 +186,7 @@ pub fn drawBrushCursor(grid: *const Grid, textures: *const Textures, cur: BrushC
     const color = if (!cur.valid) C.red else if (cur.afford or cur.occupied) C.yellow else C.peach;
     if (cur.showCard and cur.valid and !cur.occupied) {
         const price = rl.textFormat(locale.tr("Plant now · %s honey", "Plantar agora · %s de mel"), .{format.formatShort(cur.cost, &cbuf).ptr});
-        card(name, brush.stats().pollenMul, adjacency.preview(cur.x, cur.y, brush), null, if (cur.afford) price else rl.textFormat(locale.tr("Plan only · Need %s honey", "Só plano · Custa %s de mel"), .{format.formatShort(cur.cost, &cbuf).ptr}));
+        card(name, brush.stats().pollenMul, adjacency.preview(cur.x, cur.y, brush), null, if (cur.afford) price else rl.textFormat(locale.tr("Plan only · Need %s honey", "Só plano · Custa %s de mel"), .{format.formatShort(cur.cost, &cbuf).ptr}), null);
     } else labelAbove(grid, cur.x, cur.y, what, 20, color, 20, screenW);
 }
 

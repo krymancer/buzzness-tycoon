@@ -170,11 +170,17 @@ pub fn draw(game: anytype, page: *Page) Result {
             for (0..10) |i| {
                 const current = a.local() / 30;
                 const value = calendar.prices[(current + i + 1) % 10];
-                const height = @as(f32, @floatFromInt(value)) * 0.86;
-                rl.drawRectangleRec(R(l + @as(f32, @floatFromInt(i)) * content / 10, top + 135 - height, content / 10 - 6, height), if (i == 9) C.yellow else C.surface2);
+                const height = @as(f32, @floatFromInt(value)) * 0.48;
+                const barX = l + @as(f32, @floatFromInt(i)) * content / 10;
+                line(rl.textFormat("%d", .{@as(c_int, value)}), barX + 3, top + 119 - height, content / 10 - 6, 13, if (i == 9) C.yellow else C.text);
+                rl.drawRectangleRec(R(barX, top + 135 - height, content / 10 - 6, height), if (i == 9) C.yellow else C.surface2);
             }
-            const half = (content - 12) / 2;
             const cost: f32 = @floatFromInt(price);
+            const shares: f32 = @floatFromInt(a.shares);
+            const summary = if (a.averageCost) |avg| rl.textFormat(tr("Avg %.1f · If sold now %+.1f honey", "Média %.1f · Se vender agora %+.1f mel"), .{ @as(f64, avg), @as(f64, (cost - avg) * shares) }) else if (a.shares > 0) rl.textFormat(tr("Value %.0f · Cost unknown", "Valor %.0f · Custo desconhecido"), .{@as(f64, cost * shares)}) else tr("No shares held", "Sem ações");
+            line(summary, l, top + 61, content * 0.62, 14, C.teal);
+            line(tr("30s per bar  >  Now", "30s por barra  >  Agora"), l + content * 0.64, top + 61, content * 0.36, 13, C.subtext1);
+            const half = (content - 12) / 2;
             button(a, r, l, top + 146, half, tr("Buy one", "Comprar uma"), .buy, a.shares < 10 and r.honey >= cost);
             button(a, r, l + half + 12, top + 146, half, if (r.honeyCapacity - r.honey < cost) tr("Storage full", "Sem espaço") else tr("Sell one", "Vender uma"), .sell, a.shares > 0 and r.honeyCapacity - r.honey >= cost);
             line(rl.textFormat(tr("Bee TV Studio · Level %d/3 · +5%% honey per level", "Estúdio · Nível %d/3 · +5%% mel por nível"), .{@as(c_int, a.studio)}), l, top + 203, content, 17, C.text);

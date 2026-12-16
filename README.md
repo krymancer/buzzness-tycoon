@@ -77,10 +77,10 @@ The new Steam rows append after the original 21. Register harvest_points and the
 
 - **Mouse** — drag the meadow to pan, scroll to zoom, click an empty tile to plant or a rotten flower to clear it.
 - **H / Home** — recenter the hive at your current zoom. A button appears after panning or using Find.
-- **Esc / controller B** — put away the active planting brush. A planted tile queues your choice for when the flower dies.
+- **Esc / controller B** — put away the active planting brush. Planting immediately costs honey. An occupied tile keeps its flower and queues free regrowth once cleared. Reopen the picker to change or clear that plan.
 - **1–4 / D-pad** — quick-buy Worker, Swift, Efficient, or Gardener bees.
 - **Tab / LB / RB** — cycle the purchase quantity; Shift-click buys at least ten.
-- **T / Y** — open Upgrades. Next up lists unlocked upgrades by price. Switch branches with Tab or LB/RB. Browse with the wheel, arrows or D-pad up/down. Select a requirement to follow it. Enter or X performs the displayed action. Esc or B retraces your steps, then closes the tree.
+- **T / Y** — open Upgrades. Next up starts in price order and stays in place while you shop. Newly unlocked upgrades appear at the end. Reopen the tab to sort again. Switch branches with Tab or LB/RB. Browse with the wheel, arrows or D-pad up/down. Select a requirement to follow it. Enter or X performs the displayed action. Esc or B retraces your steps, then closes the tree.
 - **B** — open the Discoveries achievement book. Scroll/right stick browses it. Click a filter or use Tab / LB / RB to cycle through All, Remaining, and Found.
 - **WASD / arrows / right stick** — pan; **+/− / triggers** — zoom.
 - **Esc / controller B** — close the current menu or open pause; **Start** pauses from the meadow.

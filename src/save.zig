@@ -158,6 +158,7 @@ pub fn write(io: std.Io, save_path: []const u8, data: *const Data) !void {
     try writer.print("fx_volume {d}\n", .{data.fx_volume});
     const a = data.calendar;
     try writer.print("calendar {d} {d} {d} {d} {d} {d} {d} {d}\n", .{ a.seconds, a.studio, a.reputation, a.shares, a.order, @intFromBool(a.deal), @intFromBool(a.royal), data.saved_at });
+    if (a.averageCost) |avg| try writer.print("share_basis {d}\n", .{avg});
     try writer.writeAll("headlines");
     for (a.archive) |e| try writer.print(" {d}", .{if (e) |item| @intFromEnum(item) else @as(u8, 255)});
     try writer.writeAll("\n");
@@ -284,6 +285,9 @@ pub fn read(allocator: std.mem.Allocator, io: std.Io, save_path: []const u8) !Da
             a.deal = (try parse(u8, tokens.next())) != 0;
             a.royal = (try parse(u8, tokens.next())) != 0;
             data.saved_at = try parse(i64, tokens.next());
+        } else if (std.mem.eql(u8, key, "share_basis")) {
+            const avg = try parse(f32, tokens.next());
+            if (avg > 0 and avg <= 65535 and data.calendar.shares > 0) data.calendar.averageCost = avg;
         } else if (std.mem.eql(u8, key, "headlines")) {
             for (&data.calendar.archive) |*e| e.* = std.enums.fromInt(@import("almanac.zig").Event, try parse(u8, tokens.next()));
         } else if (std.mem.eql(u8, key, "flower_cards")) {
@@ -417,7 +421,7 @@ test "save data survives an atomic round trip" {
     var original = Data{
         .language = 1,
         .flower_cards = 2,
-        .calendar = .{ .seconds = 618.5, .studio = 2, .reputation = 17, .order = 11, .shares = 6, .deal = true },
+        .calendar = .{ .seconds = 618.5, .studio = 2, .reputation = 17, .order = 11, .shares = 6, .averageCost = 44.5, .deal = true },
         .saved_at = 123456789,
         .music_volume = 0.9,
         .fx_volume = 0.25,

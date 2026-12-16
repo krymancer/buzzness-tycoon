@@ -214,7 +214,8 @@ fn drawBeeColumn(ctx: Context, mouse: rl.Vector2, out: *Action) void {
     input.registerBlock(panel);
     rl.drawRectangleRounded(panel, 0.08, 6, withAlpha(C.mantle, 235));
     rl.drawRectangleRoundedLinesEx(panel, 0.08, 6, 1, C.surface1);
-    text.draw(locale.tr("Buy bees", "Comprar abelhas"), @intFromFloat(ox + 12), @intFromFloat(oy + 12), 22, C.yellow);
+    const low = @as(u64, ctx.beeTypeCounts[0]) + ctx.beeTypeCounts[1] + ctx.beeTypeCounts[2] + ctx.beeTypeCounts[3] <= 3;
+    text.draw(if (low) locale.tr("Low crew · Hire bees", "Poucas abelhas") else locale.tr("Buy bees", "Comprar abelhas"), @intFromFloat(ox + 12), @intFromFloat(oy + 12), if (low) 16 else 22, if (low) C.peach else C.yellow);
 
     var hoveredSpec: ?SlotSpec = null;
     var row: f32 = 0;
@@ -261,7 +262,7 @@ fn drawBeeColumn(ctx: Context, mouse: rl.Vector2, out: *Action) void {
         input.consumeConfirm();
         cycleBuyQty(1);
     }
-    if (hoveredSpec) |spec| drawBeeDetails(ctx, spec, ox + 236, @min(oy + 44, ctx.screenHeight - 154), out);
+    if (hoveredSpec) |spec| drawBeeDetails(ctx, spec, ox + 236, @min(oy + 44, ctx.screenHeight - 178), out);
 }
 
 fn drawTreeButton(ctx: Context, mouse: rl.Vector2, out: *Action) void {
@@ -387,7 +388,7 @@ fn drawBeeDetails(ctx: Context, spec: SlotSpec, x: f32, y: f32, out: *Action) vo
     const C = theme.CatppuccinMocha.Color;
     const names = [_][:0]const u8{ locale.tr("Worker", "Operária"), locale.tr("Swift", "Veloz"), locale.tr("Efficient", "Eficiente"), locale.tr("Gardener", "Jardineira") };
     const roles = [_][:0]const u8{ locale.tr("Collects pollen", "Coleta pólen"), locale.tr("Flies twice as fast", "Voa duas vezes mais rápido"), locale.tr("Collects twice as fast", "Coleta duas vezes mais rápido"), locale.tr("Collects and plants flowers", "Coleta e planta flores") };
-    const rect = rl.Rectangle.init(x, @max(110, y), 290, 138);
+    const rect = rl.Rectangle.init(x, @max(110, y), 290, 162);
     input.registerBlock(rect);
     rl.drawRectangleRounded(rect, 0.12, 6, withAlpha(C.mantle, 245));
     rl.drawRectangleRoundedLinesEx(rect, 0.12, 6, 1, spec.accent);
@@ -409,11 +410,13 @@ fn drawBeeDetails(ctx: Context, spec: SlotSpec, x: f32, y: f32, out: *Action) vo
     else
         rl.textFormat(locale.tr("Owned %s", "Possui %s"), .{own.ptr});
     text.draw(label, ix, iy + 72, 15, C.subtext0);
+    const span = rl.textFormat(locale.tr("Lifespan %.0f-%.0fs · Bee Vitality", "Vida %.0f-%.0fs · Vitalidade"), .{ @as(f64, spawners.beeLifespanMul * @as(f32, spawners.BEE_LIFESPAN_MIN_S)), @as(f64, spawners.beeLifespanMul * @as(f32, spawners.BEE_LIFESPAN_MAX_S)) });
+    text.draw(span, ix, iy + 94, 13, C.sky);
     if (ctx.resources.needsStorage(cost)) {
         const storage = upgrade_tree.findNode(upgrade_tree.STORAGE_ID).?;
         var sb: [32]u8 = undefined;
         const storageCost = ctx.treeState.nextCost(storage, ctx.prestigeCostMul);
-        text.draw(rl.textFormat(locale.tr("Click: storage + · %s honey", "Clique: armazém + · %s mel"), .{format.formatShort(storageCost, &sb).ptr}), ix, iy + 100, 15, C.peach);
+        text.draw(rl.textFormat(locale.tr("Click: storage + · %s honey", "Clique: armazém + · %s mel"), .{format.formatShort(storageCost, &sb).ptr}), ix, iy + 119, 15, C.peach);
         // Upgrade capacity without leaving the meadow.
         if (ctx.inputEnabled and input.confirmPressed()) {
             input.consumeConfirm();
@@ -422,7 +425,7 @@ fn drawBeeDetails(ctx: Context, spec: SlotSpec, x: f32, y: f32, out: *Action) vo
     } else if (ctx.resources.purchaseWait(cost)) |secs| {
         if (secs > 0) {
             var b: [16]u8 = undefined;
-            if (format.formatEta(secs, &b)) |eta| text.draw(rl.textFormat(locale.tr("About %s at current production", "Cerca de %s na produção atual"), .{eta.ptr}), ix, iy + 100, 15, C.peach);
+            if (format.formatEta(secs, &b)) |eta| text.draw(rl.textFormat(locale.tr("About %s at current production", "Cerca de %s na produção atual"), .{eta.ptr}), ix, iy + 119, 15, C.peach);
         }
     }
 }
@@ -440,7 +443,7 @@ pub fn drawNews(ctx: Context, phase: f32, tv: *Broadcast) bool {
     const snow = ctx.calendar.season() == .winter;
     var buf: [64]u8 = undefined;
     const countdown = if (Sky.phaseOverride == null) weather.secondsLeft(phase, Sky.dayLengthOverride orelse Sky.DAY_LENGTH) else null;
-    const chip = rl.Rectangle.init(12, 62, 202, 38);
+    const chip = rl.Rectangle.init(12, 62, 252, 38);
     const golden = @import("../golden_flower.zig").active;
     const full = @import("../config.zig").honey_cap_enabled and ctx.resources.isAtCapacity();
     const hovering = rl.checkCollisionPointRec(input.pointerPos(), chip);
@@ -463,7 +466,7 @@ pub fn drawNews(ctx: Context, phase: f32, tv: *Broadcast) bool {
         reporters.onAir(@enumFromInt(tv.reporter % 3), false, false);
         text.draw("BEE TV", 60, 73, 16, C.yellow);
         const next = if (tv.challenge.pending) tv.remaining - 120 else tv.remaining;
-        const label = rl.textFormat(if (tv.challenge.pending) tr("Run %ds", "Meta %ds") else tr("Vote %ds", "Voto %ds"), .{@as(c_int, @intFromFloat(@ceil(@max(0, next))))});
+        const label = rl.textFormat(if (tv.challenge.pending) tr("Run in %ds", "Meta em %ds") else tr("Vote in %ds", "Voto em %ds"), .{@as(c_int, @intFromFloat(@ceil(@max(0, next))))});
         text.draw(label, 123, 74, 14, C.subtext1);
         return false;
     }

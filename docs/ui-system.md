@@ -20,7 +20,7 @@ The existing card pairs the role with a personality and one contextual line. Del
 
 ## Upgrade tree
 
-`upgrade_browser.zig` groups the upgrades into five branches. Next up orders unlocked unfinished upgrades by price and keeps a just-completed selection visible. The inspector in `tree_view.zig` shows the effect, level, affordability and any storage limits.
+`upgrade_browser.zig` groups the upgrades into five branches. Next up snapshots price order on entry, refreshes prices and levels in place, and appends newly eligible upgrades. Reopening the tab rebuilds the order. The inspector in `tree_view.zig` shows the effect, level, affordability and any storage limits.
 
 Select a requirement or a downstream upgrade to follow the link. Back retraces the path. D-pad up/down selects rows, left/right cycles detail controls, A selects and X invokes the displayed action. Selecting a row never spends honey.
 

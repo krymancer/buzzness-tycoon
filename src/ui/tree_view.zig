@@ -93,7 +93,6 @@ pub fn back() bool {
 pub fn flashNode(id: model.Id) void {
     flash = id;
     flashTime = 1.6;
-    focusRow = true;
 }
 
 fn label(value: [:0]const u8, x: f32, y: f32, w: f32, size: i32, tint: rl.Color) void {
@@ -195,7 +194,7 @@ pub fn draw(ctx: TreeContext) TreeAction {
     }
 
     var entries: [upgrade_tree.NODE_COUNT]model.Offer = undefined;
-    var rows = catalog.list(browser.here.branch, browser.here.id, &entries);
+    var rows = browser.offers(catalog, &entries);
     if (rows.len == 0) {
         browser.tab(.labs);
         rows = catalog.list(.labs, null, &entries);

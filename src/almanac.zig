@@ -26,6 +26,7 @@ pub const State = struct {
     studio: u8 = 0,
     reputation: u32 = 0,
     shares: u8 = 0,
+    averageCost: ?f32 = null, // Older saves have no purchase history.
     order: u8 = 0,
     deal: bool = false,
     royal: bool = false,
@@ -105,12 +106,18 @@ pub const State = struct {
         switch (action) {
             .buy => {
                 if (self.shares >= 10 or !r.spendHoney(price)) return false;
+                if (self.shares == 0) {
+                    self.averageCost = price;
+                } else if (self.averageCost) |avg| {
+                    self.averageCost = avg + (price - avg) / @as(f32, @floatFromInt(self.shares + 1));
+                }
                 self.shares += 1;
             },
             .sell => {
                 if (self.shares == 0 or r.honeyCapacity - r.honey < price or !std.math.isFinite(r.honey)) return false;
                 _ = r.addBonus(price);
                 self.shares -= 1;
+                if (self.shares == 0) self.averageCost = null;
             },
             .upgrade => {
                 if (self.studio >= 3 or !r.spendHoney(self.upgradeCost())) return false;
@@ -224,4 +231,20 @@ test "temporary beetle sale only discounts studio purchases during the visit" {
     try std.testing.expectEqual(@as(f32, 100), a.upgradeCost());
     a.tick(60, 0);
     try std.testing.expectEqual(@as(f32, 125), a.upgradeCost());
+}
+
+test "share basis tracks buys, survives partial sales and never guesses legacy prices" {
+    var a: State = .{};
+    var r = Resources.init();
+    try std.testing.expect(a.act(.buy, &r));
+    a.seconds = 30;
+    try std.testing.expect(a.act(.buy, &r));
+    try std.testing.expectEqual(@as(f32, 47.5), a.averageCost.?);
+    try std.testing.expect(a.act(.sell, &r));
+    try std.testing.expectEqual(@as(f32, 47.5), a.averageCost.?);
+    try std.testing.expect(a.act(.sell, &r));
+    try std.testing.expect(a.averageCost == null);
+    a.shares = 1;
+    try std.testing.expect(a.act(.buy, &r));
+    try std.testing.expect(a.averageCost == null);
 }
