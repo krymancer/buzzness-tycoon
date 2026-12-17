@@ -3,9 +3,10 @@ const std = @import("std");
 const tree = @import("upgrade_tree.zig");
 const Resources = @import("resources.zig").Resources;
 pub const Id = tree.NodeId;
-pub const Branch = enum { next, bees, honey, meadow, colony, labs };
+pub const Branch = enum { map, next, bees, honey, meadow, colony, labs };
 pub const branches = std.enums.values(Branch);
 const groups = [_][]const Id{
+    &.{},
     &.{},
     &.{ 4, 5, 6, 26, 27, 28 },
     &.{ 1, 24, 13, 32 },
@@ -96,7 +97,7 @@ pub const Browser = struct {
 
     pub fn tab(self: *Browser, b: Branch) void {
         self.orderLen = 0;
-        self.here = .{ .branch = b };
+        self.here = .{ .branch = b, .id = if (b == .map) self.here.id else null };
         self.depth = 0;
     }
     pub fn follow(self: *Browser, id: Id) void {
@@ -112,7 +113,7 @@ pub const Browser = struct {
             self.path[self.depth] = self.here;
             self.depth += 1;
         }
-        self.here = .{ .branch = branchOf(id), .id = id };
+        self.here = .{ .branch = if (self.here.branch == .map) .map else branchOf(id), .id = id };
     }
     pub fn back(self: *Browser) bool {
         if (self.depth == 0) return false;
@@ -202,4 +203,20 @@ test "Next up keeps neighbouring rows stable after a price change and new unlock
     for (old, 0..) |entry, i| try std.testing.expectEqual(entry.node.id, fresh[i].node.id);
     browser.tab(.next);
     try std.testing.expect(browser.offers(catalog, &after)[0].node.id != 20);
+}
+
+test "map links stay on the map and back returns to the chosen goal" {
+    var b: Browser = .{};
+    b.tab(.map);
+    b.follow(tree.PRESTIGE_ID);
+    b.follow(tree.AURA_REACH_ID);
+    b.follow(tree.AURA_ID);
+    try std.testing.expectEqual(Branch.map, b.here.branch);
+    try std.testing.expect(b.back());
+    try std.testing.expectEqual(tree.AURA_REACH_ID, b.here.id.?);
+    try std.testing.expect(b.back());
+    try std.testing.expectEqual(tree.PRESTIGE_ID, b.here.id.?);
+    try std.testing.expect(!b.back());
+    b.tab(.next);
+    try std.testing.expectEqual(0, b.depth);
 }

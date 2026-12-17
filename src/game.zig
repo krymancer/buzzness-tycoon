@@ -121,6 +121,7 @@ pub const Game = struct {
     labs: labs.LabState,
     prestige: prestige_mod.PrestigeState,
     showPrestigeDialog: bool,
+    returnToTree: bool = false,
     /// Seconds left on the full-screen ascend flash after a prestige.
     prestigeFlash: f32,
 
@@ -466,7 +467,6 @@ pub const Game = struct {
             self.plantMenu.open = false;
             self.plantMenu.dropBrush();
             self.isDragging = false;
-            ui.tree_view.resetView();
             self.showDiscoveries = true;
         }
         // Keep the ambient audio bed looping in every state, and allow muting.
@@ -649,7 +649,7 @@ pub const Game = struct {
                 self.showDiscoveries = false;
                 return;
             } else if (self.showPrestigeDialog) {
-                self.showPrestigeDialog = false;
+                self.closePrestige();
                 return;
             } else if (self.showTree) {
                 if (!ui.tree_view.back()) self.showTree = false;
@@ -694,7 +694,7 @@ pub const Game = struct {
                 return;
             } else if (!self.inMenuContext()) {
                 self.showTree = true;
-                ui.tree_view.resetView();
+                ui.tree_view.open();
                 return;
             }
         }
@@ -1450,7 +1450,7 @@ pub const Game = struct {
                 .none => {},
                 .open_tree => {
                     self.showTree = true;
-                    ui.tree_view.resetView();
+                    ui.tree_view.open();
                 },
                 .open_prestige => self.showPrestigeDialog = true,
                 .open_discoveries => self.showDiscoveries = true,
@@ -1495,11 +1495,17 @@ pub const Game = struct {
                 .textures = &self.textures,
                 .prestigeCostMul = self.prestige.costMul(),
                 .ascensions = self.stats.prestigeCount,
+                .hasPrestige = self.prestige.hasUnlockedPrestige,
             };
             const treeAction = ui.tree_view.draw(treeCtx);
             switch (treeAction) {
                 .none => {},
                 .close => self.showTree = false,
+                .prestige => {
+                    self.showTree = false;
+                    self.showPrestigeDialog = true;
+                    self.returnToTree = true;
+                },
                 .purchase => |nid| {
                     const before = self.upgradeTree.level(nid);
                     try self.purchaseUpgrade(nid);
@@ -1648,6 +1654,13 @@ pub const Game = struct {
         return null;
     }
 
+    fn closePrestige(self: *@This()) void {
+        self.showPrestigeDialog = false;
+        self.showTree = self.returnToTree;
+        self.returnToTree = false;
+        if (self.showTree) ui.tree_view.open();
+    }
+
     fn drawAndHandlePrestigeDialog(self: *@This()) !void {
         const ascendUnlocked = self.upgradeTree.hasEffect(.prestige_unlock);
         const action = ui.prestige_view.draw(.{
@@ -1659,9 +1672,10 @@ pub const Game = struct {
         });
         switch (action) {
             .none => {},
-            .close => self.showPrestigeDialog = false,
+            .close => self.closePrestige(),
             .confirm => |gain| {
                 if (!ascendUnlocked) return;
+                self.returnToTree = false;
                 try self.doPrestige(gain);
                 self.showPrestigeDialog = false;
             },
@@ -1747,6 +1761,7 @@ pub const Game = struct {
 
     /// Tear down the world and restore a fresh run (keeps prestige state).
     fn resetRun(self: *@This()) !void {
+        ui.tree_view.resetView();
         self.calendar = .{ .reputation = self.calendar.reputation };
         self.introLeft = 0;
         self.firstDelivery = false;

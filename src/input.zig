@@ -274,6 +274,14 @@ pub fn menuStickX() f32 {
     return stickVector(.left_x, .left_y).x;
 }
 
+/// Right stick alone. Directional keys stay available for stepping between cells.
+pub fn menuPan() rl.Vector2 {
+    if (device != .gamepad) return rl.Vector2.init(0, 0);
+    const stick = stickVector(.right_x, .right_y);
+    const step = PAN_SPEED * rl.getFrameTime();
+    return rl.Vector2.init(stick.x * step, stick.y * step);
+}
+
 /// Scroll input for menus: mouse wheel plus (in menu mode) the right stick.
 pub fn scrollV() rl.Vector2 {
     var v = rl.getMouseWheelMoveV();
