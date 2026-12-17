@@ -59,6 +59,9 @@ pub const Data = struct {
     fx_volume: f32 = 0.7,
     cursor_snap: bool = true,
     flower_cards: u8 = 0,
+    compact_hud: bool = true,
+    field_notes: u16 = 0,
+    hints_seen: u16 = 0,
     honey: f32 = 100,
     honey_capacity: f32 = 500,
     storage_level: u32 = 1,
@@ -173,6 +176,8 @@ pub fn write(io: std.Io, save_path: []const u8, data: *const Data) !void {
     try writer.writeAll("headlines");
     for (a.archive) |e| try writer.print(" {d}", .{if (e) |item| @intFromEnum(item) else @as(u8, 255)});
     try writer.writeAll("\n");
+    try writer.print("handbook {d} {d}\n", .{ data.field_notes, data.hints_seen });
+    try writer.print("compact_hud {d}\n", .{@intFromBool(data.compact_hud)});
     try writer.print("flower_cards {d}\n", .{data.flower_cards});
     try writer.print("cursor_snap {d}\n", .{@intFromBool(data.cursor_snap)});
     try writer.print("resources {d} {d} {d} {d} {d} {d} {d}\n", .{
@@ -301,6 +306,11 @@ pub fn read(allocator: std.mem.Allocator, io: std.Io, save_path: []const u8) !Da
             if (avg > 0 and avg <= 65535 and data.calendar.shares > 0) data.calendar.averageCost = avg;
         } else if (std.mem.eql(u8, key, "headlines")) {
             for (&data.calendar.archive) |*e| e.* = std.enums.fromInt(@import("almanac.zig").Event, try parse(u8, tokens.next()));
+        } else if (std.mem.eql(u8, key, "handbook")) {
+            data.field_notes = try parse(u16, tokens.next());
+            data.hints_seen = try parse(u16, tokens.next());
+        } else if (std.mem.eql(u8, key, "compact_hud")) {
+            data.compact_hud = (try parse(u8, tokens.next())) != 0;
         } else if (std.mem.eql(u8, key, "flower_cards")) {
             data.flower_cards = try parse(u8, tokens.next());
         } else if (std.mem.eql(u8, key, "cursor_snap")) {
@@ -432,6 +442,9 @@ test "save data survives an atomic round trip" {
     var original = Data{
         .language = 1,
         .flower_cards = 2,
+        .compact_hud = false,
+        .field_notes = 13,
+        .hints_seen = 201,
         .calendar = .{ .seconds = 618.5, .studio = 2, .reputation = 17, .order = 11, .shares = 6, .averageCost = 44.5, .deal = true },
         .saved_at = 123456789,
         .music_volume = 0.9,
@@ -486,6 +499,9 @@ test "save data survives an atomic round trip" {
     try std.testing.expectEqualDeep(original.calendar, restored.calendar);
     try std.testing.expectEqual(original.saved_at, restored.saved_at);
     try std.testing.expectEqual(original.flower_cards, restored.flower_cards);
+    try std.testing.expect(!restored.compact_hud);
+    try std.testing.expectEqual(original.field_notes, restored.field_notes);
+    try std.testing.expectEqual(original.hints_seen, restored.hints_seen);
     try std.testing.expectEqual(original.stats.harvestPoints, restored.stats.harvestPoints);
 
     try std.testing.expectEqualSlices(PlanCell, original.plans.items, restored.plans.items);
@@ -543,6 +559,8 @@ test "flower lines without the is_super field still parse (old saves)" {
     var restored = try read(std.testing.allocator, std.testing.io, save_path);
     defer restored.deinit(std.testing.allocator);
     try std.testing.expectEqual(@as(u8, 0), restored.flower_cards);
+    try std.testing.expect(restored.compact_hud);
+    try std.testing.expectEqual(0, restored.hints_seen | restored.field_notes);
     try std.testing.expectEqual(@as(i64, 0), restored.saved_at);
     try std.testing.expectEqual(@as(f64, 0), restored.calendar.seconds);
 

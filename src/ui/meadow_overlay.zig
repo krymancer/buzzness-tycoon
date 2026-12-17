@@ -110,9 +110,10 @@ fn percent(value: f32) [:0]const u8 {
     return rl.textFormat("+%.0f%%", .{@as(f64, value * 100)});
 }
 
-pub fn drawFlower(world: *@import("../ecs/world.zig").World, x: i32, y: i32) void {
-    const e = world.getFlowerAtGrid(x, y) orelse return;
-    const g = world.getFlowerGrowth(e) orelse return;
+/// Returns whether the idle pointer is resting on a spent bloom.
+pub fn drawFlower(world: *@import("../ecs/world.zig").World, x: i32, y: i32) bool {
+    const e = world.getFlowerAtGrid(x, y) orelse return false;
+    const g = world.getFlowerGrowth(e) orelse return false;
     const planned = @import("../meadow_plan.zig").get(x, y);
     if (g.isRotten) {
         const scale = @import("../ui_scale.zig");
@@ -123,13 +124,14 @@ pub fn drawFlower(world: *@import("../ecs/world.zig").World, x: i32, y: i32) voi
         rl.drawRectangleRounded(box, 0.2, 4, Palette.mantle);
         centered(line, box, box.y + 9, Palette.peach);
         if (planned) |species| centered(rl.textFormat(tr("Next · %s", "Próxima · %s"), .{plant_menu.flowerName(species).ptr}), box, box.y + 30, Palette.green);
-        return;
+        return true;
     }
-    const pos = world.getGridPosition(e) orelse return;
+    const pos = world.getGridPosition(e) orelse return false;
     const life = if (world.getLifespan(e)) |l| std.math.clamp(1 - l.totalTimeAlive / @max(0.001, l.timeSpan), 0, 1) else null;
     const name = plant_menu.flowerName(g.flowerType);
     const status = if (g.hasPollen) locale.tr("Ready", "Pronta") else if (g.state < 4) locale.tr("Growing", "Crescendo") else locale.tr("Refilling pollen", "Repondo pólen");
     card(if (g.isSuper) rl.textFormat("SUPER %s", .{name.ptr}) else name, g.pollenMultiplier, adjacency.bonusAt(@intFromFloat(pos.x), @intFromFloat(pos.y)), life, status, planned);
+    return false;
 }
 
 pub const BrushCursor = struct {

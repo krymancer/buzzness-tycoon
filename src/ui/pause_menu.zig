@@ -10,17 +10,19 @@ pub const PauseMenuAction = enum {
     continue_game,
     exit_game,
     options,
+    book,
+    toggle_hud,
     title_screen,
 };
 
 /// Draw pause menu overlay. Returns action taken by user.
-pub fn draw(screenWidth: f32, screenHeight: f32) PauseMenuAction {
+pub fn draw(screenWidth: f32, screenHeight: f32, compact: bool) PauseMenuAction {
     // Draw semi-transparent overlay
     rl.drawRectangle(0, 0, @intFromFloat(screenWidth), @intFromFloat(screenHeight), theme.CatppuccinMocha.Color.pauseOverlay);
 
     // Popup dimensions
     const popupWidth: f32 = 360;
-    const popupHeight: f32 = if (build.beta) 402 else 346;
+    const popupHeight: f32 = if (build.beta) 514 else 458;
     const popupX: f32 = (screenWidth - popupWidth) / 2;
     const popupY: f32 = (screenHeight - popupHeight) / 2;
 
@@ -57,19 +59,22 @@ pub fn draw(screenWidth: f32, screenHeight: f32) PauseMenuAction {
         return .continue_game;
     }
 
-    if (widgets.button(rl.Rectangle.init(buttonX, buttonStartY + buttonSpacing, buttonWidth, buttonHeight), locale.tr("Options", "Opções"))) {
-        return .options;
-    }
+    const pad = @import("../input.zig").gamepadActive();
+    const manual = if (pad) locale.tr("Y   Handbook", "Y   Manual") else locale.tr("F1   Handbook", "F1   Manual");
+    if (widgets.buttonEx(rl.Rectangle.init(buttonX, buttonStartY + buttonSpacing, buttonWidth, buttonHeight), manual, .{ .fontSize = 18, .face = theme.CatppuccinMocha.Color.green })) return .book;
+    const view = if (compact) locale.tr("Expand HUD", "Expandir interface") else locale.tr("Compact HUD", "Compactar interface");
+    if (widgets.buttonEx(rl.Rectangle.init(buttonX, buttonStartY + buttonSpacing * 2, buttonWidth, buttonHeight), rl.textFormat("%s   %s", .{ if (pad) @as([*:0]const u8, "X") else "U", view.ptr }), .{ .fontSize = 16, .face = theme.CatppuccinMocha.Color.sky })) return .toggle_hud;
+    if (widgets.button(rl.Rectangle.init(buttonX, buttonStartY + buttonSpacing * 3, buttonWidth, buttonHeight), locale.tr("Options", "Opções"))) return .options;
 
-    if (widgets.button(rl.Rectangle.init(buttonX, buttonStartY + buttonSpacing * 2, buttonWidth, buttonHeight), locale.tr("Return to Title", "Voltar ao título"))) {
+    if (widgets.button(rl.Rectangle.init(buttonX, buttonStartY + buttonSpacing * 4, buttonWidth, buttonHeight), locale.tr("Return to Title", "Voltar ao título"))) {
         return .title_screen;
     }
 
-    if (widgets.button(rl.Rectangle.init(buttonX, buttonStartY + buttonSpacing * 3, buttonWidth, buttonHeight), locale.tr("Exit Game", "Sair do jogo"))) {
+    if (widgets.button(rl.Rectangle.init(buttonX, buttonStartY + buttonSpacing * 5, buttonWidth, buttonHeight), locale.tr("Exit Game", "Sair do jogo"))) {
         return .exit_game;
     }
 
-    if (build.beta and widgets.buttonEx(rl.Rectangle.init(buttonX, buttonStartY + buttonSpacing * 4, buttonWidth, buttonHeight), locale.tr("Feedback on GitHub", "Feedback no GitHub"), .{ .fontSize = 16, .face = theme.CatppuccinMocha.Color.sky })) {
+    if (build.beta and widgets.buttonEx(rl.Rectangle.init(buttonX, buttonStartY + buttonSpacing * 6, buttonWidth, buttonHeight), locale.tr("Feedback on GitHub", "Feedback no GitHub"), .{ .fontSize = 16, .face = theme.CatppuccinMocha.Color.sky })) {
         // Open a draft only. No save data, logs or account details are sent.
         const id = comptime blk: {
             for (build.version) |c| {
