@@ -21,6 +21,7 @@ pub const FloatingText = struct {
     gridY: f32,
     amount: f32,
     elapsed: f32,
+    leaves: bool = false,
 };
 
 /// UI-layer popup ("-10" over a shop button, etc.) — lives in screen
@@ -51,13 +52,22 @@ pub const Manager = struct {
     }
 
     pub fn spawn(self: *@This(), gridX: f32, gridY: f32, amount: f32) !void {
+        try self.spawnAt(gridX, gridY, amount, false, MERGE_WINDOW);
+    }
+
+    pub fn clearFlower(self: *@This(), gridX: f32, gridY: f32, amount: f32) !void {
+        try self.spawnAt(gridX, gridY, amount, true, MERGE_WINDOW);
+    }
+
+    fn spawnAt(self: *@This(), gridX: f32, gridY: f32, amount: f32, leaves: bool, window: f32) !void {
         for (self.items.items) |*last| {
-            if (last.gridX == gridX and last.gridY == gridY and last.elapsed < MERGE_WINDOW) {
+            if (last.gridX == gridX and last.gridY == gridY and last.elapsed < window and last.leaves == leaves) {
                 last.amount += amount;
                 return;
             }
         }
         try self.items.append(self.allocator, .{
+            .leaves = leaves,
             .gridX = gridX,
             .gridY = gridY,
             .amount = amount,
@@ -112,6 +122,15 @@ pub const Manager = struct {
             const progress = ft.elapsed / LIFETIME;
             const pos = utils.isoToXY(ft.gridX, ft.gridY, 32, 32, gridOffset.x, gridOffset.y, gridScale);
             const tileW = 32 * gridScale;
+            if (ft.leaves and ft.elapsed < 0.52) {
+                const t = ft.elapsed / 0.52;
+                for ([_]f32{ -1, -0.45, 0.35, 1 }, 0..) |dir, i| {
+                    const px = pos.x + tileW / 2 + dir * gridScale * 12 * t;
+                    const py = pos.y + gridScale * (8 * t - (48 - 18 * @abs(dir)) * t * (1 - t));
+                    const col = if (i % 2 == 0) theme.CatppuccinMocha.Color.peach else rl.getColor(0xc17747ff);
+                    rl.drawRectanglePro(rl.Rectangle.init(px, py, 3 * gridScale, 1.6 * gridScale), rl.Vector2.init(gridScale, gridScale), dir * (30 + t * 250), rl.fade(col, 1 - t * t));
+                }
+            }
             const yOffset = RISE_PX_PER_SEC * ft.elapsed;
             const alpha: u8 = @intFromFloat(@max(0.0, 255.0 * (1.0 - progress)));
 

@@ -164,6 +164,8 @@ pub const Game = struct {
     hasSavedGame: bool,
     introLeft: f32 = 0,
     firstDelivery: bool = false,
+    hoverTile: ?grid_mod.Tile = null,
+    hoverSince: f64 = 0,
     collectBox: ?rl.Rectangle = null,
     autosaveTimer: f32,
     saveQueue: @import("save_queue.zig").Queue = .{},
@@ -1040,13 +1042,15 @@ pub const Game = struct {
                 if (self.world.getFlowerGrowth(flowerEntity)) |growth| {
                     if (growth.isRotten) {
                         // A SUPER block is one entity, so one reward per block.
-                        lifespan_system.removeFlower(&self.world, flowerEntity) catch {};
+                        const root = self.world.getGridPosition(flowerEntity).?.*;
+                        const shift: f32 = if (growth.isSuper) 0.5 else 0;
+                        lifespan_system.removeFlower(&self.world, flowerEntity) catch return;
                         self.cachedFlowerCount = self.world.entityToFlowerGrowth.count();
                         const reward = rotClearReward(self.resources.honeyPerSec);
                         self.resources.addHoney(reward);
                         self.prestige.trackHoney(reward);
                         self.stats.lifetimeHoney += reward;
-                        self.floatingTexts.spawn(@floatFromInt(tile.x), @floatFromInt(tile.y), reward) catch {};
+                        self.floatingTexts.clearFlower(root.x + shift, root.y + shift, reward) catch {};
                         self.audio.playCollect();
                         return;
                     }
@@ -1178,6 +1182,8 @@ pub const Game = struct {
     }
 
     fn drawGardenTools(self: *@This()) void {
+        const previous = self.hoverTile;
+        self.hoverTile = null;
         if (self.inMenuContext()) return;
         if (self.plantMenu.receipt) |receipt| {
             if (clock.time() < receipt.until) {
@@ -1203,7 +1209,11 @@ pub const Game = struct {
                         .cost = cost,
                         .afford = self.resources.honey >= cost,
                     }, self.width, @floatCast(rl.getTime()));
-                } else if (settings.flowerCards == .all) meadow_overlay.drawFlower(&self.world, tile.x, tile.y);
+                } else if (settings.flowerCards == .all) {
+                    self.hoverTile = tile;
+                    if (previous == null or !std.meta.eql(previous.?, tile)) self.hoverSince = clock.time();
+                    if (clock.time() - self.hoverSince >= 0.32) meadow_overlay.drawFlower(&self.world, tile.x, tile.y);
+                }
             }
         }
     }

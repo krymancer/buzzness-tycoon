@@ -5,6 +5,7 @@ const utils = @import("../../utils.zig");
 const theme = @import("../../theme.zig");
 const clock = @import("../../clock.zig");
 const ui_scale = @import("../../ui_scale.zig");
+const wilt = @import("../../wilt.zig");
 const Growth = @import("../components.zig").FlowerGrowth;
 const Hive = @import("../../meadow_art.zig").Hive;
 const grid_mod = @import("../../grid.zig");
@@ -24,6 +25,7 @@ const FlowerRenderData = struct {
     /// slot stays valid for as long as the entity lives — and any spawn or
     /// removal bumps the world's flower generation, which rebuilds the list.
     growthIdx: usize,
+    lifeIdx: ?usize,
     spriteIdx: usize,
 };
 
@@ -110,6 +112,7 @@ fn rebuildFlowerList(world: *World, gridOffset: rl.Vector2, gridScale: f32) void
             .sortKey = gridPos.x + gridPos.y + superOffset * 2,
             .isSuper = isSuper,
             .growthIdx = growthIdx,
+            .lifeIdx = world.entityToLifespan.get(entity),
             .spriteIdx = spriteIdx,
         };
         flowerCount += 1;
@@ -212,8 +215,9 @@ fn pickVisible(world: *World, offset: rl.Vector2, scale: f32, point: rl.Vector2,
         const g = world.flowerGrowths.items[f.growthIdx];
         const sprite = world.sprites.items[f.spriteIdx];
         const pixel = sprite.scale * (if (g.isRotten) @as(f32, 0.92) else 1) * (scale / 3);
-        const mask = &Textures.masks[@intFromEnum(g.flowerType)];
-        if (flowerHit(mask, @intFromFloat(g.state), dx, dy, pixel, flowerSway(g, f.gridX, f.gridY, time))) {
+        const mask = if (g.isRotten) &Textures.wiltMask else &Textures.masks[@intFromEnum(g.flowerType)];
+        const frame = if (g.isRotten) wilt.frame(g.flowerType) else @as(usize, @intFromFloat(g.state));
+        if (flowerHit(mask, frame, dx, dy, pixel, flowerSway(g, f.gridX, f.gridY, time))) {
             return .{ .x = @intFromFloat(f.gridX), .y = @intFromFloat(f.gridY) };
         }
     }
@@ -300,22 +304,15 @@ pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl
         const sway = flowerSway(growth, flowerData.gridX, flowerData.gridY, time);
 
         if (growth.isRotten) {
-            // Withered: the pre-baked grayscale sheet, a touch darker and
-            // slumped, no sway. Hovering brightens it and shows a clear-me
-            // ring so the player learns it's clickable.
             const anchorX = flowerData.gridX - (if (flowerData.isSuper) @as(f32, 0.5) else 0.0);
             const anchorY = flowerData.gridY - (if (flowerData.isSuper) @as(f32, 0.5) else 0.0);
             const span: f32 = if (flowerData.isSuper) 2 else 1;
             const hovered = hoverX >= anchorX and hoverX < anchorX + span and hoverY >= anchorY and hoverY < anchorY + span;
-            const dim: f32 = if (hovered) 1.0 else 0.7;
-            const tint = rl.Color.init(
-                @intFromFloat(@as(f32, @floatFromInt(worldTint.r)) * dim),
-                @intFromFloat(@as(f32, @floatFromInt(worldTint.g)) * dim),
-                @intFromFloat(@as(f32, @floatFromInt(worldTint.b)) * dim),
-                worldTint.a,
-            );
             if (hovered) drawClearHint(flowerData.gridX, flowerData.gridY, gridOffset, gridScale, time);
-            drawSpriteAtGridPosition(textures.grayFor(growth.flowerType), flowerData.gridX, flowerData.gridY, source, sprite.scale * 0.92, tint, gridOffset, gridScale, 0);
+            const dry = rl.Rectangle.init(@floatFromInt(wilt.frame(growth.flowerType) * 32), if (hovered) 32 else 0, 32, 32);
+            drawSpriteAtGridPosition(textures.wilted, flowerData.gridX, flowerData.gridY, dry, sprite.scale * 0.92, if (hovered) rl.Color.white else worldTint, gridOffset, gridScale, 0);
+            if (gridScale >= 1.2 and @mod(time + phase * 7, 29) < 1.8)
+                drawVisitor(flowerData, gridOffset, gridScale, sprite.scale, time + phase);
             continue;
         }
 
@@ -327,6 +324,18 @@ pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl
         }
 
         drawSpriteAtGridPosition(sprite.texture, flowerData.gridX, flowerData.gridY, source, sprite.scale, worldTint, gridOffset, gridScale, sway);
+        if (growth.state == 4) {
+            if (flowerData.lifeIdx) |idx| {
+                const life = world.lifespans.items[idx];
+                const t = @mod(time + phase, 5.0);
+                if (life.totalTimeAlive >= 0.85 * life.timeSpan and t < 1.6) {
+                    const pos = utils.isoToXY(flowerData.gridX, flowerData.gridY, 32, 32, gridOffset.x, gridOffset.y, gridScale);
+                    const p = sprite.scale * gridScale / 3;
+                    const petal = rl.Rectangle.init(pos.x + 16 * gridScale + (5 + 3 * @sin(t * 4)) * p, pos.y + 8 * gridScale - (22 - t * 13) * p, p * 3, p * 2);
+                    rl.drawRectanglePro(petal, rl.Vector2.init(p, p), t * 160, rl.fade(rl.getColor(0xffd696ff), @min(1, 2 * (1.6 - t))));
+                }
+            }
+        }
     }
 
     // The golden flower: a glowing gold rose that pulses while its timer
@@ -587,6 +596,16 @@ fn drawBeehiveAtGridPosition(bh: BeehiveCache, scale: f32, hive: Hive, gridOffse
     }
 }
 
+fn drawVisitor(f: FlowerRenderData, offset: rl.Vector2, scale: f32, size: f32, t: f32) void {
+    const pos = utils.isoToXY(f.gridX, f.gridY, 32, 32, offset.x, offset.y, scale);
+    const p = size * scale / 3;
+    const x = pos.x + scale * 16 + p * (6 + 6 * @sin(t * 3.5));
+    const y = pos.y + scale * 8 - p * (22 + 2 * @sin(t * 5));
+    const wings: f32 = if (@sin(t * 30) > 0) 4 else 2;
+    rl.drawRectangleRec(rl.Rectangle.init(x - p * wings / 2, y - p, p * wings, p), rl.getColor(0xfff9d9d0));
+    rl.drawRectangleRec(rl.Rectangle.init(x - p, y, p * 2, p * 2), rl.getColor(0x302030ff));
+}
+
 /// Pulsing ring on the ground under a hovered rotten flower: "click to clear".
 fn drawClearHint(gridX: f32, gridY: f32, gridOffset: rl.Vector2, gridScale: f32, time: f32) void {
     const tilePos = utils.isoToXY(gridX, gridY, 32, 32, gridOffset.x, gridOffset.y, gridScale);
@@ -599,17 +618,11 @@ fn drawClearHint(gridX: f32, gridY: f32, gridOffset: rl.Vector2, gridScale: f32,
 
 test "withered rose head hits its own tile across zooms, transparent corners miss" {
     const components = @import("../components.zig");
-    const assets = @import("../../assets.zig");
-    // Raylib logs to stdout, reserved for the Zig test protocol.
-    rl.setTraceLogLevel(.none);
-    defer rl.setTraceLogLevel(.info);
-    const image = try assets.loadImageFromMemory(assets.rose_png);
-    defer rl.unloadImage(image);
-    const colors = try rl.loadImageColors(image);
-    defer rl.unloadImageColors(colors);
-    const mask = &Textures.masks[@intFromEnum(components.FlowerType.rose)];
-    mask.* = Textures.flowerMask(colors);
-    defer mask.* = Textures.Mask.initEmpty();
+    var atlas = wilt.Atlas{};
+    atlas.paint();
+    const colors = atlas.pixels[0 .. 160 * 32];
+    Textures.wiltMask = Textures.flowerMask(colors);
+    defer Textures.wiltMask = Textures.Mask.initEmpty();
     var world = World.init(std.testing.allocator);
     defer world.deinit();
     defer resetCaches();
@@ -633,7 +646,7 @@ test "withered rose head hits its own tile across zooms, transparent corners mis
             for (0..32) |y| for (0..32) |x| {
                 const point = rl.Vector2.init(offset.x + (@as(f32, @floatFromInt(x)) - 15.5) * pixel, baseY + (@as(f32, @floatFromInt(y)) - 31.5) * pixel);
                 const hit = pickVisible(&world, offset, scale, point, 0);
-                if (colors[y * 160 + 128 + x].a == 0) {
+                if (colors[y * 160 + wilt.frame(growth.flowerType) * 32 + x].a == 0) {
                     try std.testing.expect(hit == null);
                 } else {
                     try std.testing.expectEqual(grid_mod.Tile{ .x = 2, .y = 2 }, hit.?);
