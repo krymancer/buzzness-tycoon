@@ -13,6 +13,17 @@ pub fn build(b: *std.Build) void {
     const raygui = raylib_dep.module("raygui"); // raygui module
     const raylib_artifact = raylib_dep.artifact("raylib"); // raylib C library
 
+    // Cross builds inherit raylib's framework names, but the static library's
+    // search paths stop at its C compiler. Reuse its pinned SDK at final link.
+    if (target.result.os.tag == .macos and !target.query.isNativeOs()) {
+        const c_module = raylib_artifact.root_module;
+        for (c_module.include_dirs.items) |dir| switch (dir) {
+            .framework_path_system => |path| raylib.addSystemFrameworkPath(path),
+            else => {},
+        };
+        for (c_module.lib_paths.items) |path| raylib.addLibraryPath(path);
+    }
+
     // Add a module for the sprites
     const sprites_module = b.addModule("sprites", .{
         .root_source_file = b.path("sprites/sprite_index.zig"),
