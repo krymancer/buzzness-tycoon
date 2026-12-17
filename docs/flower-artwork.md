@@ -10,11 +10,17 @@ Install Pillow in a development environment, then run:
 python tools/remap_flowers.py '/path/to/8flowers by Brysiaa.png'
 ```
 
-The script reads the current Mocha constants from `src/theme.zig`, maps foliage and petal color families separately, preserves every alpha value, reverses the five living stages into seed-to-mature order, and enlarges by exactly 2x using nearest-neighbor sampling. It writes 160x32 strips for Rose, Tulip, Dandelion, Pink Tulip, Poppy, Hyacinth, Red Tulip, and Iris. This deliberately replaces the first three hand redraws with source-shape remaps at the user’s request; names, enum IDs, growth timing and balance are unchanged. Display names describe their in-game roles/appearance, not botanical identifications supplied by the artist. Withered sprites are baked from these strips by the same grayscale loader as existing flowers.
+The script reads the current Mocha constants from `src/theme.zig`, maps foliage and petal color families separately, preserves every alpha value, reverses the five living stages into seed-to-mature order, and enlarges by exactly 2x using nearest-neighbor sampling. It writes 160x32 strips for Rose, Tulip, Dandelion, Pink Tulip, Poppy, Hyacinth, Red Tulip, and Iris. This deliberately replaces the first three hand redraws with source-shape remaps at the user’s request; names, enum IDs, growth timing and balance are unchanged. Display names describe their in-game roles/appearance, not botanical identifications supplied by the artist.
 
 Dandelion has a species-specific override: its source pink petal shades become Mocha white (`text`) with neutral shadows, and its center uses yellow with peach shading. This preserves its established in-game color identity without altering pixels or growth frames.
 
 Color maps and enlarged comparisons go to `output/flower-comparison/`. The script verifies exact transparency preservation and that all visible remapped colors belong to Mocha. This is a palette adaptation; it does not add new outlines or redraw silhouettes.
+
+## Spent blooms
+
+A flower that has stopped producing pollen switches to the original pixel art in [src/wilt.zig](../src/wilt.zig). The five silhouettes share a bent stem and a dry brown palette. Roses and poppies share one head, the three tulips share another, and dandelions, hyacinths and irises each have their own. The game builds the atlas and its selection outline at startup. Regenerating the living flower strips leaves this art intact.
+
+When changing a silhouette, check the dark rim, the bright hover outline and the clickable stem at different zoom levels. The hit mask follows the same pixels as the visible bloom, including larger SUPER flowers. Check [the meadow](daily-buzz/retired-flowers.png) and [the handbook illustration](daily-buzz/handbook-garden.png) together.
 
 ## Alternatives compared
 

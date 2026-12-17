@@ -2,6 +2,12 @@
 
 ## 0.5.0 — The Daily Buzz (unreleased)
 
+- The meadow starts with a compact toolbar. Open the shop when needed, see Bee TV when news breaks, or switch back with U or Pause → Change HUD. The game remembers your layout.
+- Read the illustrated Beekeeper's Handbook with F1 or Start then Y. New field notes and short optional hints follow discoveries in your garden. The notes survive both New Game and ascension.
+- Research opens on a honeycomb of all 28 upgrades. Trace prerequisites, see missing levels and capacity, and switch to Next up for a stable shopping list. Y opens it on a controller, the D-pad selects and X takes the displayed action.
+- Ascension previews the reset and starts confirmation on Cancel. The Royal Shop uses tabs when the two panels would be too narrow.
+- Wilted flowers now have bent brown sprites, a hover outline and a little flurry of leaves when cleared. Clearing by hand saves the next planting plan.
+- Choose a brush from Garden without spending honey or planting behind the toolbar. Options lists keyboard and controller controls side by side.
 - The picker confirms planting on the original tile. Flower cards and the picker show planned species, free regrowth and options to replace or clear the plan.
 - Next up keeps upgrade rows stable while shopping. Bee TV shows when voting opens. The bee shop shows lifespans and warns when three or fewer bees remain.
 - Honey Exchange labels quotes and tracks average purchase price and potential gains on held shares. Older holdings show their value until the position is sold.
@@ -10,7 +16,7 @@
 - New Game explains what it replaces and what carries over. Discovery cards wrap long descriptions and label cross-run totals.
 - Click a withered bloom or stem to clear the flower, even when it overlaps an empty tile. Transparent gaps still let you plant.
 - Village buildings have their own edge tiles, and honey gains float above the hive.
-- Upgrades opens on Next up. Trackpad scrolling moves one row at a time and stops at either end. See what you can afford, follow missing requirements and jump back to your goal.
+- In Next up, trackpad scrolling moves one row at a time and stops at either end. See what you can afford, follow missing requirements and jump back to your goal.
 - Fixed disappearing meadow tiles in summer, autumn and winter.
 - A four-season meadow with migrating butterflies, snow flurries, rainbow flowers, natural hybrids and seasonal visitors.
 - Four seasonal tunes follow the weather and time of day. Butterflies join on bells, and busy hives play softer, less frequent delivery chimes.
