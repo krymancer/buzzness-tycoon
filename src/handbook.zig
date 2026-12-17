@@ -90,7 +90,7 @@ pub const Page = enum {
 
     pub fn tip(self: Page, pad: bool) [:0]const u8 {
         return switch (self) {
-            .wilt => if (pad) tr("Brown flower? Press A to clear it for honey.", "Flor marrom? Aperte A para limpar e ganhar mel.") else tr("Click a brown flower to clear it for honey.", "Clique na flor marrom para limpar e ganhar mel."),
+            .wilt => if (pad) tr("Clearing with A keeps your planting plan.", "Limpar com A mantém o plano de plantio.") else tr("Clearing by hand keeps your planting plan.", "A limpeza à mão mantém o plano de plantio."),
             .planting => tr("A plan keeps your next flower in line for free.", "O plano reserva a próxima flor de graça."),
             .storage => tr("Full hive? Find Storage in Research.", "Colmeia cheia? Veja Armazém na Pesquisa."),
             .seasons => tr("Butterflies refill pollen 50% faster.", "Com borboletas, o pólen volta 50% mais rápido."),
@@ -110,6 +110,7 @@ pub const State = struct {
     seen: u16 = 0,
     page: Page = .loop,
     open: bool = false,
+    focusNext: bool = false,
     fromPause: bool = false,
     inDiscoveries: bool = false,
     hint: ?Page = null,
@@ -132,27 +133,34 @@ pub const State = struct {
         self.remaining = 7;
     }
 
-    // Only count time while visible. Menus, brushes and live events win.
-    pub fn tick(self: *State, dt: f32) void {
-        self.cooldown = @max(0, self.cooldown - dt);
+    /// A note waiting behind a menu can stop being relevant before it appears.
+    pub fn expireIrrelevant(self: *State, full: bool, migration: bool) void {
         const page = self.hint orelse return;
-        self.remaining -= dt;
-        if (self.remaining <= 0) {
-            self.seen |= page.hintBit();
-            self.hint = null;
-            self.cooldown = 24;
+        if ((page == .storage and !full) or (page == .seasons and !migration)) {
+            if (self.remaining < 7) self.readHint(page) else self.hint = null;
         }
     }
 
-    pub fn read(self: *State, page: Page) void {
-        self.page = page;
-        self.turn = 1;
-        if (!self.available(page)) return;
+    fn readHint(self: *State, page: Page) void {
         self.seen |= page.hintBit();
         if (self.hint == page) {
             self.hint = null;
             self.cooldown = 24;
         }
+    }
+
+    // Only count time while visible. Menus, brushes and live events win.
+    pub fn tick(self: *State, dt: f32) void {
+        self.cooldown = @max(0, self.cooldown - dt);
+        const page = self.hint orelse return;
+        self.remaining -= dt;
+        if (self.remaining <= 0) self.readHint(page);
+    }
+
+    pub fn read(self: *State, page: Page) void {
+        self.page = page;
+        self.turn = 1;
+        if (self.available(page)) self.readHint(page);
     }
 
     pub fn move(self: *State, byChapter: bool, dir: i32) void {
@@ -212,4 +220,26 @@ test "tips do not interrupt each other, retrigger or expose locked recipes" {
     s.offer(.wilt);
     try std.testing.expect(s.hint == null);
     try std.testing.expect(s.available(.supers) and !s.available(.jelly));
+}
+
+test "timed advice never announces a full hive or a migration after it ends" {
+    var book = State{};
+    book.offer(.storage);
+    book.expireIrrelevant(false, true);
+    try std.testing.expect(book.hint == null);
+    // An unseen tip may come back the next time the hive fills up.
+    book.offer(.storage);
+    book.tick(0.5);
+    book.expireIrrelevant(true, false);
+    try std.testing.expect(book.hint == .storage);
+    book.expireIrrelevant(false, false);
+    book.tick(25);
+    book.offer(.storage);
+    try std.testing.expect(book.hint == null);
+    book.offer(.seasons);
+    book.expireIrrelevant(false, false);
+    try std.testing.expect(book.hint == null);
+    book.offer(.wilt);
+    book.expireIrrelevant(false, false);
+    try std.testing.expect(book.hint == .wilt);
 }

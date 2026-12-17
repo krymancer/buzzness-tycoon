@@ -31,6 +31,10 @@ pub const Action = union(enum) {
 
 pub const State = struct {
     open: bool = false,
+    // The toolbar opens a palette without a target tile. Choosing a brush
+    // here must not plant or clear a cell behind the HUD.
+    palette: bool = false,
+    focusFirst: bool = false,
     pickerPointer: ?rl.Vector2 = null,
     receipt: ?struct { x: i32, y: i32, flower: Flowers, paid: bool, until: f64 } = null,
 
@@ -52,8 +56,15 @@ pub const State = struct {
         return false;
     }
 
+    pub fn openPalette(self: *@This()) void {
+        self.openAt(0, 0);
+        self.palette = true;
+    }
+
     pub fn openAt(self: *@This(), x: i32, y: i32) void {
         self.receipt = null;
+        self.palette = false;
+        self.focusFirst = true;
         self.open = true;
         self.lastPaintX = -1;
         self.lastPaintY = -1;
@@ -134,31 +145,35 @@ fn flowerHint(f: Flowers) [:0]const u8 {
 }
 
 /// Draw the menu anchored under its tile and return what the player did.
-pub fn draw(state: *const State, ctx: Context) Action {
+pub fn draw(state: *State, ctx: Context) Action {
     const C = theme.CatppuccinMocha.Color;
     const ERASE_H: f32 = 30;
     const HINT_H: f32 = 16;
-    const plan = @import("../meadow_plan.zig").get(state.tileX, state.tileY);
+    const plan = if (state.palette) null else @import("../meadow_plan.zig").get(state.tileX, state.tileY);
     const header: f32 = if (plan != null or ctx.occupied) 48 else 24;
     const panelH: f32 = PAD * 2 + header + ROW_H * ENTRIES.len + (if (planningEnabled) ERASE_H * 2 + HINT_H else 0);
 
     // Anchor just below the tile's diamond, clamped to the screen.
     const tilePos = utils.isoToXY(@floatFromInt(state.tileX), @floatFromInt(state.tileY), 32, 32, ctx.gridOffset.x, ctx.gridOffset.y, ctx.gridScale);
-    var px = tilePos.x + 16 * ctx.gridScale - PANEL_W / 2;
-    var py = tilePos.y + 16 * ctx.gridScale + 6;
+    var px = if (state.palette) (ctx.screenWidth - PANEL_W) / 2 else tilePos.x + 16 * ctx.gridScale - PANEL_W / 2;
+    var py = if (state.palette) (ctx.screenHeight - panelH) / 2 else tilePos.y + 16 * ctx.gridScale + 6;
     px = @max(8, @min(px, ctx.screenWidth - PANEL_W - 8));
     py = @max(8, @min(py, ctx.screenHeight - panelH - 8));
     const panel = rl.Rectangle.init(px, py, PANEL_W, panelH);
 
     rl.drawRectangleRounded(panel, 0.12, 6, C.mantle);
     rl.drawRectangleRoundedLinesEx(panel, 0.12, 6, 2, C.green);
-    const title = if (plan) |species| rl.textFormat(locale.tr("Plan · %s", "Plano · %s"), .{flowerName(species).ptr}) else if (ctx.occupied) locale.tr("Queue replacement", "Agendar troca") else locale.tr("Plant", "Plantar");
+    const title = if (state.palette) locale.tr("Choose a brush", "Escolha um pincel") else if (plan) |species| rl.textFormat(locale.tr("Plan · %s", "Plano · %s"), .{flowerName(species).ptr}) else if (ctx.occupied) locale.tr("Queue replacement", "Agendar troca") else locale.tr("Plant", "Plantar");
     text.draw(title, @intFromFloat(px + PAD + 2), @intFromFloat(py + PAD), 17, C.green);
     if (header > 24) {
         const detail = if (ctx.occupied) locale.tr("Free regrowth once cleared", "Rebrota grátis após a limpeza") else locale.tr("Pay now or wait for free growth", "Pague agora ou espere de graça");
         text.draw(detail, @intFromFloat(px + PAD + 2), @intFromFloat(py + PAD + 23), 12, C.text);
     }
 
+    if (state.focusFirst) {
+        input.warpCursor(rl.Vector2.init(px + PANEL_W / 2, py + PAD + header + ROW_H / 2));
+        state.focusFirst = false;
+    }
     const mouse = input.pointerPos();
     const clicked = input.confirmPressed();
     var action: Action = .none;
@@ -181,7 +196,7 @@ pub fn draw(state: *const State, ctx: Context) Action {
         rl.drawTexturePro(tex, src, dst, rl.Vector2.init(0, 0), 0, if (afford) rl.Color.white else C.overlay0);
 
         text.draw(flowerName(entry.flower), @intFromFloat(row.x + 44), @intFromFloat(row.y + 5), 16, if (afford) C.text else C.overlay0);
-        text.draw(if (ctx.occupied) (if (plan == entry.flower) locale.tr("Current plan", "Plano atual") else if (plan != null) locale.tr("Replace plan", "Trocar plano") else locale.tr("Queue for free", "Agendar grátis")) else if (!afford) locale.tr("Plan only · Need honey", "Só plano · Falta mel") else if (hovered) locale.tr("Plant now", "Plantar agora") else flowerHint(entry.flower), @intFromFloat(row.x + 44), @intFromFloat(row.y + 24), 11, if (afford) C.subtext0 else C.overlay0);
+        text.draw(if (ctx.occupied) (if (plan == entry.flower) locale.tr("Current plan", "Plano atual") else if (plan != null) locale.tr("Replace plan", "Trocar plano") else locale.tr("Queue for free", "Agendar grátis")) else if (!afford) locale.tr("Plan only · Need honey", "Só plano · Falta mel") else if (hovered and state.palette) locale.tr("Select brush", "Escolher pincel") else if (hovered) locale.tr("Plant now", "Plantar agora") else flowerHint(entry.flower), @intFromFloat(row.x + 44), @intFromFloat(row.y + 24), 11, if (afford) C.subtext0 else C.overlay0);
 
         var cbuf: [32]u8 = undefined;
         const cstr = format.formatShort(entry.cost, &cbuf);
@@ -212,7 +227,7 @@ pub fn draw(state: *const State, ctx: Context) Action {
         const removeHover = ctx.removalUnlocked and rl.checkCollisionPointRec(mouse, removeRow);
         rl.drawRectangleRounded(removeRow, 0.25, 4, if (removeHover) C.surface1 else C.surface0);
         rl.drawRectangleRoundedLinesEx(removeRow, 0.25, 4, 1, if (removeHover) C.red else C.surface2);
-        const removalLabel = if (ctx.removalUnlocked) locale.tr("Remove flowers + plans", "Remover flores + planos") else locale.tr("Removal Brush · in Upgrades", "Pincel de Remoção · em Melhorias");
+        const removalLabel = if (ctx.removalUnlocked) locale.tr("Remove flowers + plans", "Remover flores + planos") else locale.tr("Removal Brush · Research", "Pincel de Remoção · Pesquisa");
         text.draw(removalLabel, @intFromFloat(removeRow.x + 10), @intFromFloat(removeRow.y + 5), 14, if (removeHover) C.red else if (ctx.removalUnlocked) C.peach else C.overlay0);
         if (clicked and removeHover) action = .remove_flowers;
 
@@ -231,4 +246,12 @@ test "picker hover waits for intentional movement and stays active on return" {
     try @import("std").testing.expect(tool.suppressPreview(.{ .x = 24, .y = 80 }));
     try @import("std").testing.expect(!tool.suppressPreview(.{ .x = 27, .y = 80 }));
     try @import("std").testing.expect(!tool.suppressPreview(.{ .x = 24, .y = 80 }));
+}
+
+test "shop palette has no target and a later tile selection restores planting" {
+    var state = State{};
+    state.openPalette();
+    try @import("std").testing.expect(state.palette and state.open and !state.brushActive());
+    state.openAt(5, 6);
+    try @import("std").testing.expect(!state.palette and state.tileX == 5 and state.tileY == 6);
 }

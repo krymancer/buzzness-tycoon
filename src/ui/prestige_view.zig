@@ -45,6 +45,21 @@ const ROW_H: f32 = 84;
 /// Widest the content block gets; past that it centres on the screen.
 const MAX_CONTENT_W: f32 = 1160;
 const FLASH_TIME: f32 = 0.45;
+const splitAt = 1024;
+const Page = enum { ascend, shop, confirm };
+var page: Page = .ascend;
+var focusSafe = true;
+
+pub fn open() void {
+    page = .ascend;
+    focusSafe = true;
+}
+
+pub fn cancelConfirmation() bool {
+    if (page != .confirm) return false;
+    open();
+    return true;
+}
 
 /// Per-row purchase glow, plus a hover "wiggle" seed so rows animate
 /// independently.
@@ -85,35 +100,81 @@ pub fn draw(ctx: Context) Action {
     const breathe = 0.5 + 0.5 * @sin(now * 1.6);
     rl.drawRectangle(0, 0, @intFromFloat(panelW), 3, lerpColor(C.mauve, C.pink, breathe));
 
+    defer input.drawMenuFocus();
     drawHeader(ctx, panelX, panelY, panelW, now);
+    if (page == .confirm) return drawConfirmation(ctx);
 
+    // At larger UI scales the descriptions need a full row. Both panels
+    // retain their original controls and the bumpers switch between them.
+    const narrow = panelW < splitAt;
+    if (narrow) {
+        if (input.shoulderCycle() != 0) page = if (page == .shop) .ascend else .shop;
+        if (widgets.segment(rl.Rectangle.init(panelW / 2 - 180, 63, 176, 40), locale.tr("Ascend", "Ascender"), page == .ascend)) page = .ascend;
+        if (widgets.segment(rl.Rectangle.init(panelW / 2 + 4, 63, 176, 40), locale.tr("Royal Shop", "Loja Real"), page == .shop)) page = .shop;
+        text.draw(if (input.gamepadActive()) "LB / RB" else "Tab", @intFromFloat(panelW / 2 + 198), 75, 16, C.subtext1);
+    }
     var action: Action = .none;
-    // Cards fill the height and centre horizontally up to MAX_CONTENT_W.
-    const contentY = panelY + 64;
-    const contentH = panelH - 64 - 66;
+    const contentY: f32 = if (narrow) 114 else 64;
+    const contentH = panelH - contentY - 66;
     const contentW: f32 = @min(panelW - 40, MAX_CONTENT_W);
     const contentX = panelX + (panelW - contentW) / 2;
     const gap: f32 = 18;
-    const leftW: f32 = @max(300, (contentW - gap) * 0.34);
-    const rightW = contentW - gap - leftW;
-    const leftX = contentX;
-    const rightX = leftX + leftW + gap;
-
-    drawAscendCard(ctx, leftX, contentY, leftW, contentH, now, &action);
-    drawShopCard(ctx, rightX, contentY, rightW, contentH, &action);
+    if (narrow) {
+        if (page == .shop) {
+            drawShopCard(ctx, contentX, contentY, contentW, contentH, &action);
+        } else {
+            const w = @min(510, contentW);
+            drawAscendCard(ctx, (panelW - w) / 2, contentY, w, contentH, now);
+        }
+    } else {
+        const leftW = (contentW - gap) * 0.34;
+        drawAscendCard(ctx, contentX, contentY, leftW, contentH, now);
+        drawShopCard(ctx, contentX + leftW + gap, contentY, contentW - gap - leftW, contentH, &action);
+    }
 
     // Close button, bottom-right.
     const closeW: f32 = 140;
     const closeH: f32 = 44;
+    if (focusSafe and page != .confirm) {
+        focusSafe = false;
+        input.warpCursor(.{ .x = panelW - closeW, .y = panelH - 36 });
+    }
     if (widgets.button(rl.Rectangle.init(panelX + panelW - closeW - 14, panelY + panelH - closeH - 14, closeW, closeH), locale.tr("Close", "Fechar"))) {
         action = .close;
     }
 
     // Footer note: the one rule players worry about.
     const note = locale.tr("Spending Royal Jelly never lowers your multiplier.", "Gastar Geleia Real nunca reduz seu multiplicador.");
-    text.draw(note, @intFromFloat(panelX + 20), @intFromFloat(panelY + panelH - 42), 15, C.overlay1);
+    drawFitted(note, @intFromFloat(panelX + 20), @intFromFloat(panelY + panelH - 42), 15, @intFromFloat(panelW - closeW - 50), C.subtext0);
 
     return action;
+}
+
+/// Keep the final press away from the original Ascend button. In particular
+/// a double click or two taps of A must never reset the meadow.
+fn drawConfirmation(ctx: Context) Action {
+    const C = theme.CatppuccinMocha.Color;
+    const x = ctx.screenWidth / 2 - 285;
+    const y = ctx.screenHeight / 2 - 136;
+    const tr = locale.tr;
+    const gain = ctx.prestige.gainFromReset();
+    var buf: [32]u8 = undefined;
+    cardFrame(x, y, 570, 292, tr("Ascend this hive?", "Ascender esta colmeia?"), C.peach);
+    const prize = rl.textFormat(tr("+%s Royal Jelly", "+%s de Geleia Real"), .{fmtInt(gain, &buf).ptr});
+    drawFitted(prize, @intFromFloat(x + 18), @intFromFloat(y + 59), 25, 530, C.pink);
+    _ = text.wrapped(tr("A fresh meadow replaces your bees, honey, planting plans and research.", "Uma nova colmeia substitui suas abelhas, mel, planos de plantio e pesquisas."), x + 18, y + 100, 532, 17, C.text, 3);
+    _ = text.wrapped(tr("You keep your Royal Shop perks, discoveries, lifetime records and handbook notes.", "Você mantém as vantagens da Loja Real, descobertas, recordes e notas do manual."), x + 18, y + 160, 532, 17, C.green, 3);
+    if (focusSafe) {
+        focusSafe = false;
+        input.warpCursor(.{ .x = x + 36, .y = y + 248 });
+    }
+    if (widgets.button(rl.Rectangle.init(x + 16, y + 224, 258, 50), tr("Cancel", "Cancelar"))) {
+        _ = cancelConfirmation();
+    } else if (widgets.buttonEx(rl.Rectangle.init(x + 296, y + 224, 258, 50), tr("Ascend", "Ascender"), .{ .enabled = ctx.ascendUnlocked and gain > 0, .face = C.pink })) {
+        open();
+        return .{ .confirm = gain };
+    }
+    return .none;
 }
 
 fn lerpColor(a: rl.Color, b: rl.Color, t: f32) rl.Color {
@@ -137,8 +198,10 @@ fn drawHeader(ctx: Context, panelX: f32, panelY: f32, panelW: f32, now: f32) voi
     var mbuf: [32]u8 = undefined;
     const balance = rl.textFormat(locale.tr("%s Royal Jelly", "%s de Geleia Real"), .{fmtInt(ctx.prestige.availableJelly(), &jbuf).ptr});
     const mul = rl.textFormat("x%s", .{fmtMul(ctx.prestige.globalMul(), &mbuf).ptr});
-    const bw = text.measure(balance, 20);
-    const mw = text.measure(mul, 20);
+    var fs: i32 = 20;
+    while (fs > 12 and text.measure(balance, fs) + text.measure(mul, fs) + 72 > @as(i32, @intFromFloat(panelW - 296))) fs -= 1;
+    const bw = text.measure(balance, fs);
+    const mw = text.measure(mul, fs);
     const pillW: f32 = @floatFromInt(bw + mw + 72);
     const pillH: f32 = 40;
     const pillX = panelX + panelW - pillW - 18;
@@ -147,9 +210,9 @@ fn drawHeader(ctx: Context, panelX: f32, panelY: f32, panelW: f32, now: f32) voi
     rl.drawRectangleRounded(pill, 0.5, 8, C.surface0);
     rl.drawRectangleRoundedLinesEx(pill, 0.5, 8, 1, C.surface2);
     icons.drawHoneyDrop(pillX + 20, pillY + 24, 6, C.pink);
-    text.draw(balance, @intFromFloat(pillX + 34), @intFromFloat(pillY + 9), 20, C.pink);
+    text.draw(balance, @intFromFloat(pillX + 34), @intFromFloat(pillY + (pillH - @as(f32, @floatFromInt(fs))) / 2 - 1), fs, C.pink);
     rl.drawRectangleRec(rl.Rectangle.init(pillX + 34 + @as(f32, @floatFromInt(bw)) + 12, pillY + 10, 1, pillH - 20), C.surface2);
-    text.draw(mul, @intFromFloat(pillX + 34 + @as(f32, @floatFromInt(bw)) + 24), @intFromFloat(pillY + 9), 20, C.yellow);
+    text.draw(mul, @intFromFloat(pillX + 34 + @as(f32, @floatFromInt(bw)) + 24), @intFromFloat(pillY + (pillH - @as(f32, @floatFromInt(fs))) / 2 - 1), fs, C.yellow);
 }
 
 fn cardFrame(x: f32, y: f32, w: f32, h: f32, title: [:0]const u8, accent: rl.Color) void {
@@ -161,7 +224,7 @@ fn cardFrame(x: f32, y: f32, w: f32, h: f32, title: [:0]const u8, accent: rl.Col
     rl.drawRectangleRec(rl.Rectangle.init(x + 16, y + 40, w - 32, 1), C.surface1);
 }
 
-fn drawAscendCard(ctx: Context, x: f32, y: f32, w: f32, h: f32, now: f32, out: *Action) void {
+fn drawAscendCard(ctx: Context, x: f32, y: f32, w: f32, h: f32, now: f32) void {
     const C = theme.CatppuccinMocha.Color;
     cardFrame(x, y, w, h, locale.tr("Ascend", "Ascender"), C.pink);
 
@@ -183,7 +246,7 @@ fn drawAscendCard(ctx: Context, x: f32, y: f32, w: f32, h: f32, now: f32, out: *
     text.draw(locale.tr("This run", "Nesta partida"), lx, @intFromFloat(ly), labelSize, C.subtext0);
     ly += 20;
     const runLabel = rl.textFormat(locale.tr("%s honey", "%s de mel"), .{format.formatShort(p.thisRunHoney, &runBuf).ptr});
-    text.draw(runLabel, lx, @intFromFloat(ly), valueSize, C.yellow);
+    drawFitted(runLabel, lx, @intFromFloat(ly), valueSize, @intFromFloat(w - 36), C.yellow);
     ly += 44;
 
     text.draw(locale.tr("Royal Jelly gained", "Geleia Real recebida"), lx, @intFromFloat(ly), labelSize, C.subtext0);
@@ -207,26 +270,28 @@ fn drawAscendCard(ctx: Context, x: f32, y: f32, w: f32, h: f32, now: f32, out: *
     var m2: [32]u8 = undefined;
     const curLabel = rl.textFormat("x%s", .{fmtMul(p.globalMul(), &m1).ptr});
     const nextLabel = rl.textFormat("x%s", .{fmtMul(next.globalMul(), &m2).ptr});
-    text.draw(curLabel, lx, @intFromFloat(ly), 22, C.subtext1);
-    const cw = text.measure(curLabel, 22);
+    var ms: i32 = 22;
+    while (ms > 12 and text.measure(curLabel, ms) + text.measure(nextLabel, ms + 3) > @as(i32, @intFromFloat(w - 72))) ms -= 1;
+    text.draw(curLabel, lx, @intFromFloat(ly), ms, C.subtext1);
+    const cw = text.measure(curLabel, ms);
     const arrowX = x + 18 + @as(f32, @floatFromInt(cw)) + 18;
-    icons.drawArrow(arrowX, ly + 13, 7, .right, C.overlay1);
-    text.draw(nextLabel, @intFromFloat(arrowX + 18), @intFromFloat(ly), valueSize, if (canAscend) C.green else C.overlay0);
+    icons.drawArrow(arrowX, ly + @as(f32, @floatFromInt(ms)) / 2, 7, .right, C.overlay1);
+    text.draw(nextLabel, @intFromFloat(arrowX + 18), @intFromFloat(ly), ms + 3, if (canAscend) C.green else C.overlay0);
     ly += 44;
 
-    const noteW: i32 = @intFromFloat(w - 36);
-    if (!ctx.ascendUnlocked) {
-        drawFitted(locale.tr("Buy Prestige in Upgrades to ascend this run.", "Compre Prestígio em Melhorias para ascender nesta partida."), lx, @intFromFloat(ly), 15, noteW, C.peach);
-    } else if (canAscend) {
-        drawFitted(locale.tr("Resets honey, tree, labs, grid, bees.", "Reinicia mel, árvore, labs, grade e abelhas."), lx, @intFromFloat(ly), 15, noteW, C.red);
-    } else {
-        drawFitted(locale.tr("Make more honey this run to earn jelly.", "Faça mais mel nesta partida para ganhar geleia."), lx, @intFromFloat(ly), 15, noteW, C.overlay1);
-    }
+    const note = if (!ctx.ascendUnlocked)
+        locale.tr("Buy Prestige in Research to ascend this run.", "Compre Prestígio na Pesquisa para ascender nesta partida.")
+    else if (canAscend)
+        locale.tr("Review the reset before trading this meadow for Royal Jelly.", "Confira o que será reiniciado antes de trocar seu campo por Geleia Real.")
+    else
+        locale.tr("Make more honey this run to earn jelly.", "Faça mais mel nesta partida para ganhar geleia.");
+    _ = text.wrapped(note, x + 18, ly, w - 36, 16, if (!ctx.ascendUnlocked) C.peach else C.subtext1, 3);
 
     const btnH: f32 = 48;
     const btnRect = rl.Rectangle.init(x + 16, y + h - btnH - 16, w - 32, btnH);
     if (widgets.buttonEx(btnRect, locale.tr("Ascend", "Ascender"), .{ .enabled = canAscend, .fontSize = 22 })) {
-        out.* = .{ .confirm = gain };
+        page = .confirm;
+        focusSafe = true;
     }
 }
 
@@ -257,7 +322,7 @@ fn drawShopCard(ctx: Context, x: f32, y: f32, w: f32, h: f32, out: *Action) void
     const hint = if (ctx.ascendUnlocked)
         locale.tr("Permanent · survives every prestige", "Permanente · sobrevive a todo prestígio")
     else
-        locale.tr("Buy Prestige in Upgrades to shop this run.", "Compre Prestígio em Melhorias para comprar nesta partida.");
+        locale.tr("Requires Prestige this run.", "Requer Prestígio nesta partida.");
     const hintCol = if (ctx.ascendUnlocked) C.overlay1 else C.peach;
     const hw = text.measure(hint, 14);
     text.draw(hint, @as(i32, @intFromFloat(x + w - 16)) - hw, @intFromFloat(y + 16), 14, hintCol);
@@ -294,7 +359,7 @@ fn itemCopy(item: prestige_mod.ShopItem) ItemCopy {
         },
         .royal_meadow => .{
             .name = locale.tr("Royal Meadow", "Campo Real"),
-            .desc = locale.tr("Every run starts one meadow ring bigger. Grows now too.", "Toda partida começa com um anel a mais. Cresce agora também."),
+            .desc = locale.tr("One extra ring now and on each new run.", "Um anel extra agora e a cada nova partida."),
             .accent = C.lavender,
         },
         .busy_bees => .{
@@ -304,17 +369,17 @@ fn itemCopy(item: prestige_mod.ShopItem) ItemCopy {
         },
         .royal_retinue => .{
             .name = locale.tr("Royal Retinue", "Séquito Real"),
-            .desc = locale.tr("Swift, Efficient and Gardener bees unlocked from the start.", "Abelhas Veloz, Eficiente e Jardineira liberadas desde o início."),
+            .desc = locale.tr("Start with all four bee roles unlocked.", "Comece com os quatro tipos de abelha liberados."),
             .accent = C.teal,
         },
         .queens_count => .{
             .name = locale.tr("Queen's Count", "Contagem da Rainha"),
-            .desc = locale.tr("Each bee type doubles its pollen at 10, 25, 50 and 100 owned, then at every doubling.", "Cada tipo de abelha dobra o pólen com 10, 25, 50 e 100 abelhas, e depois a cada dobro."),
+            .desc = locale.tr("Pollen x2 at 10, 25, 50, 100, 200... per role.", "Dobra o pólen com 10, 25, 50, 100, 200... por tipo."),
             .accent = C.pink,
         },
         .wholesale_contract => .{
             .name = locale.tr("Wholesale Contract", "Contrato de Atacado"),
-            .desc = locale.tr("One more bulk-buy step per level, beyond Bulk Order: up to x100K bees per click.", "Um passo a mais de compra em massa por nível, além do Pedido em Massa: até x100K abelhas por clique."),
+            .desc = locale.tr("One more bulk-buy tier per level, up to x100K.", "Mais um lote de compra por nível, até x100K."),
             .accent = C.sapphire,
         },
     };
@@ -341,9 +406,10 @@ fn itemStatus(p: *const prestige_mod.PrestigeState, item: prestige_mod.ShopItem,
             return std.fmt.bufPrintZ(buf, "{s}: +{d}%  ·  {s}: +{d}%", .{ now, cur, nxt, cur + step }) catch null;
         },
         .royal_meadow => {
-            const rings = locale.tr("rings", "anéis");
+            const rings = if (lvl == 1) locale.tr("ring", "anel") else locale.tr("rings", "anéis");
+            const nextRings = if (lvl == 0) locale.tr("ring", "anel") else locale.tr("rings", "anéis");
             if (maxed) return std.fmt.bufPrintZ(buf, "{s}: +{d} {s}", .{ now, lvl, rings }) catch null;
-            return std.fmt.bufPrintZ(buf, "{s}: +{d} {s}  ·  {s}: +{d} {s}", .{ now, lvl, rings, nxt, lvl + 1, rings }) catch null;
+            return std.fmt.bufPrintZ(buf, "{s}: +{d} {s}  ·  {s}: +{d} {s}", .{ now, lvl, rings, nxt, lvl + 1, nextRings }) catch null;
         },
         .busy_bees => {
             const bees = locale.tr("bees", "abelhas");
@@ -407,12 +473,13 @@ fn drawShopRow(ctx: Context, item: prestige_mod.ShopItem, x: f32, y: f32, w: f32
     // Seven items no longer fit the tall layout at the default window
     // height (rows shrink to ~52px), so short rows use a compact stack.
     const compact = h < 66;
-    const nameY: f32 = if (compact) 4 else 8;
-    const nameSize: i32 = if (compact) 17 else 19;
-    const descY: f32 = if (compact) 22 else 31;
+    const short = h < 52;
+    const nameY: f32 = if (short) 2 else if (compact) 4 else 8;
+    const nameSize: i32 = if (short) 15 else if (compact) 17 else 19;
+    const descY: f32 = if (short) 18 else if (compact) 22 else 31;
     const smallSize: i32 = if (compact) 12 else 14;
-    const statusY: f32 = if (compact) 36 else 49;
-    text.draw(nameZ, tx, @intFromFloat(y + nameY), nameSize, if (maxed) C.green else C.text);
+    const statusY: f32 = if (short) 32 else if (compact) 36 else 49;
+    drawFitted(nameZ, tx, @intFromFloat(y + nameY), nameSize, textAvail, if (maxed) C.green else C.text);
     drawFitted(copy.desc, tx, @intFromFloat(y + descY), smallSize, textAvail, C.subtext0);
     var statusBuf: [96]u8 = undefined;
     if (itemStatus(p, item, &statusBuf)) |st| {
@@ -428,8 +495,10 @@ fn drawShopRow(ctx: Context, item: prestige_mod.ShopItem, x: f32, y: f32, w: f32
         return;
     }
     var cbuf: [32]u8 = undefined;
-    const costLabel = rl.textFormat("%s RJ", .{format.formatShort(p.shopCost(item), &cbuf).ptr});
-    if (widgets.buttonEx(btn, costLabel, .{ .enabled = afford, .fontSize = 18, .textColor = C.base })) {
+    const costLabel = rl.textFormat(locale.tr("%s RJ", "%s GR"), .{format.formatShort(p.shopCost(item), &cbuf).ptr});
+    var size: i32 = 18;
+    while (size > 11 and text.measure(costLabel, size) > @as(i32, @intFromFloat(btnW - 10))) size -= 1;
+    if (widgets.buttonEx(btn, costLabel, .{ .enabled = afford, .fontSize = size, .textColor = if (afford) C.base else C.subtext0 })) {
         out.* = .{ .buy = item };
     }
 }

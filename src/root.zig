@@ -1,4 +1,6 @@
 test {
+    _ = @import("input.zig");
+    _ = @import("ui/compact_hud.zig");
     _ = @import("handbook.zig");
     _ = @import("ui/plant_menu.zig");
     _ = @import("grid.zig");

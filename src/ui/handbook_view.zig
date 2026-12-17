@@ -45,7 +45,7 @@ fn spread(r: rl.Rectangle, fold: f32) void {
     }
 }
 
-pub fn draw(state: *book.State, textures: *const Textures, w: f32, h: f32, found: usize, total: usize) Action {
+pub fn draw(state: *book.State, textures: *const Textures, w: f32, h: f32, found: usize, total: usize, unread: bool) Action {
     const pad = input.gamepadActive();
     const turn = input.shoulderCycle();
     if (turn != 0) state.move(true, turn) else if (input.dpadPressed(.up) or rl.isKeyPressed(.up)) state.move(true, -1) else if (input.dpadPressed(.down) or rl.isKeyPressed(.down)) state.move(true, 1) else if (input.dpadPressed(.left) or rl.isKeyPressed(.left)) state.move(false, -1) else if (input.dpadPressed(.right) or rl.isKeyPressed(.right)) state.move(false, 1);
@@ -70,6 +70,13 @@ pub fn draw(state: *book.State, textures: *const Textures, w: f32, h: f32, found
     label(tr("Handbook", "Apicultor"), ax + 4, top + 51, aw - 4, head, ink);
     rl.drawRectangleRec(R(ax, top + 89, aw, 2), rl.getColor(0xd5a367ff));
     const stride = @floor((bh - 155) / book.chapters.len);
+    if (state.focusNext) {
+        // A can turn the first page immediately. Park on the paper margin
+        // of the button so the pointer never covers the text of the entry.
+        const inset: f32 = if (narrow) 22 else 34;
+        input.warpCursor(.{ .x = root.x + bw - inset - 14, .y = bottom - 40 });
+        state.focusNext = false;
+    }
     const pointer = input.pointerPos();
     for (book.chapters, 0..) |chapter, i| {
         const row = R(ax, top + 102 + @as(f32, @floatFromInt(i)) * stride, aw, stride - 5);
@@ -84,6 +91,7 @@ pub fn draw(state: *book.State, textures: *const Textures, w: f32, h: f32, found
         const cy = row.y + row.height / 2;
         art.tab(textures, chapter, ax + 20, cy, if (narrow) 0.85 else 1);
         label(chapter.title(), ax + 41, cy - 8, aw - 46, if (narrow) 15 else 18, if (current) C.yellow else ink);
+        if (unread and chapter == .discoveries) rl.drawCircleV(.{ .x = ax + 30, .y = cy - 10 }, 4, C.red);
         if (current) {
             var dx: f32 = 0;
             for (book.pages) |other| {

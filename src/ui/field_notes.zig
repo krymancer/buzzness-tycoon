@@ -38,7 +38,7 @@ pub fn entry(page: book.Page, pad: bool, available: bool) Entry {
         },
         .planting => .{
             .title = tr("Plant or plan?", "Plantar ou planejar?"),
-            .first = tr("Choose a tile or pick a brush in Garden. With enough honey, an empty tile gets a sprout right away.", "Escolha uma célula ou um pincel no Jardim. Com mel suficiente, o espaço vazio recebe um broto na hora."),
+            .first = if (pad) tr("Press X on a tile or pick a brush in Garden. With enough honey, an empty tile gets a sprout right away.", "Aperte X na célula ou escolha um pincel no Jardim. Com mel suficiente, o espaço vazio recebe um broto na hora.") else tr("Click a tile or press G to pick a brush. With enough honey, an empty tile gets a sprout right away.", "Clique numa célula ou use G para escolher um pincel. Com mel suficiente, o espaço vazio recebe um broto na hora."),
             .second = if (pad) tr("On occupied ground, the next flower is planned for free. Hold A to paint, B to stop. An eraser removes only the plan.", "Em solo ocupado, o plano da próxima flor é grátis. Segure A para pintar e B para sair. A borracha só apaga o plano.") else tr("On occupied ground, the next flower is planned for free. Drag to paint, Esc to stop. An eraser removes only the plan.", "Em solo ocupado, o plano da próxima flor é grátis. Arraste para pintar e use Esc para sair. A borracha só apaga o plano."),
             .aside = tr("The tulips have a waiting list. Very exclusive.", "As tulipas têm fila de espera. Chiquérrimas."),
         },

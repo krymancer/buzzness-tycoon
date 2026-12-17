@@ -35,8 +35,8 @@ pub const Context = struct {
     flowerCards: settings.FlowerCards,
 };
 
-const PANEL_W: f32 = 520;
-const PANEL_H: f32 = 540;
+const PANEL_W: f32 = 604;
+const PANEL_H: f32 = 560;
 const ROW_H: f32 = 40;
 
 /// Selected tab (session-sticky): 0 = General, 1 = Controls.
@@ -147,41 +147,48 @@ fn drawGeneralTab(ctx: Context, px: f32, startY: f32, mouse: rl.Vector2, action:
 fn drawControlsTab(ctx: Context, px: f32, startY: f32, mouse: rl.Vector2, action: *Action) void {
     const C = theme.CatppuccinMocha.Color;
     const labelX = px + 28;
-    const ctrlX = px + 240;
-    const ctrlW = PANEL_W - 240 - 28;
+    const ctrlX = px + 276;
+    const ctrlW = PANEL_W - 276 - 28;
     var y = startY;
 
     // Tile snap for the gamepad cursor
-    drawLabel(locale.tr("Tile snap (gamepad)", "Imã de célula (controle)"), labelX, y);
+    drawLabel(locale.tr("Tile snap (gamepad)", "Ímã de célula (controle)"), labelX, y);
     {
         const names = [_][:0]const u8{ locale.tr("On", "Ligado"), locale.tr("Off", "Desligado") };
         const sel: usize = if (ctx.cursorSnap) 0 else 1;
         if (drawSegments(ctrlX, y, ctrlW, &names, sel, mouse)) |i| action.* = .{ .cursor_snap = i == 0 };
     }
-    y += ROW_H + 20;
+    y += ROW_H + 10;
 
-    // Bindings reference (display-only)
-    const Binding = struct { name: [:0]const u8, keys: [:0]const u8 };
-    const bindings = [_]Binding{
-        .{ .name = locale.tr("Move cursor", "Mover cursor"), .keys = locale.tr("Mouse · Left stick", "Mouse · Analógico esq.") },
-        .{ .name = locale.tr("Pan camera", "Mover câmera"), .keys = locale.tr("WASD/Arrows · Drag · Right stick", "WASD/Setas · Arrastar · Analógico dir.") },
-        .{ .name = "Zoom", .keys = locale.tr("+/- · Wheel · Triggers", "+/- · Roda · Gatilhos") },
-        .{ .name = locale.tr("Interact", "Interagir"), .keys = locale.tr("Click · A", "Clique · A") },
-        .{ .name = locale.tr("Plant on tile", "Plantar na célula"), .keys = locale.tr("Click · A / X", "Clique · A / X") },
-        .{ .name = locale.tr("Upgrades", "Melhorias"), .keys = "T · Y" },
-        .{ .name = locale.tr("Quick-buy bees", "Compra rápida de abelhas"), .keys = locale.tr("1-4 · D-pad", "1-4 · Direcional") },
-        .{ .name = locale.tr("Buy quantity", "Quantidade de compra"), .keys = "Tab · LB / RB" },
-        .{ .name = locale.tr("Inspect bees", "Ver abelhas"), .keys = locale.tr("I / L3 · Arrows or LB/RB", "I / L3 · Setas ou LB/RB") },
-        .{ .name = locale.tr("Cinematic", "Cinema"), .keys = locale.tr("F6 / R3 · Hold shot: Space / Y", "F6 / R3 · Fixar câmera: Espaço / Y") },
-        .{ .name = locale.tr("Pause", "Pausa"), .keys = "Esc · Start" },
-        .{ .name = locale.tr("Back / close", "Voltar / fechar"), .keys = "Esc · B" },
-        .{ .name = locale.tr("Mute", "Mudo"), .keys = "N" },
+    // Each device gets its own column. The pad controls stay visible even
+    // when Steam Input is using the trackpad as a mouse.
+    const tr = locale.tr;
+    const row = [3][:0]const u8;
+    const bindings = [_]row{
+        .{ tr("Action", "Ação"), tr("Keys / mouse", "Teclas / mouse"), tr("Pad / Deck", "Controle / Deck") },
+        .{ tr("Cursor", "Cursor"), "Mouse", tr("Left stick", "Analógico esq.") },
+        .{ tr("Move camera", "Mover câmera"), tr("WASD / Drag", "WASD / Arrastar"), tr("Right stick", "Analógico dir.") },
+        .{ "Zoom", tr("Wheel / +/-", "Roda / +/-"), "LT / RT" },
+        .{ tr("Interact", "Interagir"), tr("Click", "Clique"), "A" },
+        .{ tr("Plant / brush", "Plantar / pincel"), "P / G", "X" },
+        .{ tr("Hire bees", "Comprar abelhas"), tr("1-4 / Q shop", "1-4 / Q loja"), tr("D-pad", "Direcional") },
+        .{ tr("Buy quantity", "Quantidade"), "Tab", "LB / RB" },
+        .{ tr("Research", "Pesquisa"), "T", "Y" },
+        .{ tr("Handbook", "Manual"), "F1", tr("Start then Y", "Start e Y") },
+        .{ tr("Discoveries", "Descobertas"), "B", tr("Book then X", "Manual e X") },
+        .{ tr("Daily Buzz", "Jornal"), "J", "View" },
+        .{ tr("Inspect bees", "Ver abelhas"), "I", "L3" },
+        .{ tr("Tour / hold", "Cinema / fixar"), tr("F6 / Space", "F6 / Espaço"), "R3 / Y" },
+        .{ tr("Change HUD", "Trocar interface"), "U", tr("Start then X", "Start e X") },
+        .{ tr("Back / pause", "Voltar / pausa"), "Esc", "B / Start" },
     };
-    for (bindings) |b| {
-        text.draw(b.name, @intFromFloat(labelX), @intFromFloat(y), 16, C.subtext1);
-        const kw = text.measure(b.keys, 16);
-        text.draw(b.keys, @as(i32, @intFromFloat(px + PANEL_W - 28)) - kw, @intFromFloat(y), 16, C.text);
-        y += 21;
+    for (bindings, 0..) |cells, i| {
+        for (cells, 0..) |value, col| {
+            const x = labelX + @as(f32, @floatFromInt(col)) * 184;
+            const tint = if (i == 0) C.yellow else if (col == 0) C.subtext1 else C.text;
+            text.draw(value, @intFromFloat(x), @intFromFloat(y), 16, tint);
+        }
+        y += if (i == 0) @as(f32, 23) else 18;
     }
 }
 

@@ -47,11 +47,19 @@ pub const Context = struct {
     // draws underneath, but must not react to clicks aimed at the modal —
     // the tree's Close button sits on the same corner as the tree button.
     inputEnabled: bool = true,
+    compact: bool = false,
+    busyFooter: bool = false,
+    previewNews: bool = false,
 };
 
 pub const Action = union(enum) {
     none,
     open_tree,
+    toggle_shop,
+    open_garden,
+    open_book,
+    open_paper,
+    pause,
     buy_storage,
     open_prestige,
     open_discoveries,
@@ -170,14 +178,19 @@ const SlotSpec = struct {
 };
 
 pub fn draw(ctx: Context) Action {
-    var action: Action = .none;
+    var action = drawShop(ctx, MARGIN, 0);
     const mouse = input.pointerPos();
+    drawTreeButton(ctx, mouse, &action);
+    drawPassives(ctx, mouse, &action);
+    return action;
+}
+
+pub fn drawShop(ctx: Context, left: f32, slide: f32) Action {
+    var action: Action = .none;
     const dt = rl.getFrameTime();
     for (&slotFlash) |*f| f.* = @max(0, f.* - dt);
     for (&milestoneFlash) |*f| f.* = @max(0, f.* - dt);
-    drawBeeColumn(ctx, mouse, &action);
-    drawTreeButton(ctx, mouse, &action);
-    drawPassives(ctx, mouse, &action);
+    drawBeeColumn(ctx, input.pointerPos(), &action, left, slide);
     return action;
 }
 
@@ -195,9 +208,11 @@ test "shop grows with available roles and clears the live vote" {
     }
 }
 
-fn drawBeeColumn(ctx: Context, mouse: rl.Vector2, out: *Action) void {
+var hoverSlot: ?usize = null;
+var hoverFor: f32 = 0;
+
+fn drawBeeColumn(ctx: Context, mouse: rl.Vector2, out: *Action, ox: f32, slide: f32) void {
     const C = theme.CatppuccinMocha.Color;
-    const ox = MARGIN;
     const specs = [_]SlotSpec{
         .{ .beeIndex = 0, .buyAction = .buy_worker_bee, .cost = spawners.BEE_TYPE_COSTS.get(.worker), .accent = C.text, .dpad = .dpad_up, .unlocked = true },
         .{ .beeIndex = 1, .buyAction = .buy_swift_bee, .cost = spawners.BEE_TYPE_COSTS.get(.swift), .accent = C.blue, .dpad = .dpad_left, .unlocked = ctx.treeState.hasEffect(.bee_unlock_swift) },
@@ -209,7 +224,7 @@ fn drawBeeColumn(ctx: Context, mouse: rl.Vector2, out: *Action) void {
     for (specs) |spec| rows += @intFromBool(spec.unlocked);
     const panelH = shopHeight(rows, ctx.screenHeight);
     const pitch = (panelH - 96) / @as(f32, @floatFromInt(rows));
-    const oy = ctx.screenHeight - MARGIN - 62 - panelH;
+    const oy = ctx.screenHeight - MARGIN - 62 - panelH + slide;
     const panel = rl.Rectangle.init(ox, oy, 228, panelH);
     input.registerBlock(panel);
     rl.drawRectangleRounded(panel, 0.08, 6, withAlpha(C.mantle, 235));
@@ -224,7 +239,7 @@ fn drawBeeColumn(ctx: Context, mouse: rl.Vector2, out: *Action) void {
         if (!spec.unlocked) continue;
         const rect = rl.Rectangle.init(ox + 8, oy + 44 + row * pitch, 212, pitch - 4);
         row += 1;
-        input.registerHotspot(rect);
+        if (ctx.inputEnabled) input.registerHotspot(rect);
         const hovered = ctx.inputEnabled and rl.checkCollisionPointRec(mouse, rect);
         const cost = spec.cost * @as(f32, @floatFromInt(qty));
         const afford = ctx.resources.honey >= cost;
@@ -249,7 +264,7 @@ fn drawBeeColumn(ctx: Context, mouse: rl.Vector2, out: *Action) void {
         }
     }
     const qtyRect = rl.Rectangle.init(ox + 8, oy + panelH - 48, 212, 38);
-    input.registerHotspot(qtyRect);
+    if (ctx.inputEnabled) input.registerHotspot(qtyRect);
     const hovered = ctx.inputEnabled and rl.checkCollisionPointRec(mouse, qtyRect);
     rl.drawRectangleRounded(qtyRect, 0.16, 6, if (hovered) C.surface1 else C.base);
     var qbuf: [16]u8 = undefined;
@@ -262,19 +277,23 @@ fn drawBeeColumn(ctx: Context, mouse: rl.Vector2, out: *Action) void {
         input.consumeConfirm();
         cycleBuyQty(1);
     }
-    if (hoveredSpec) |spec| drawBeeDetails(ctx, spec, ox + 236, @min(oy + 44, ctx.screenHeight - 178), out);
+    if (hoveredSpec) |spec| {
+        hoverFor = if (hoverSlot == spec.beeIndex) hoverFor + rl.getFrameTime() else 0;
+        hoverSlot = spec.beeIndex;
+        if (hoverFor >= 0.28) drawBeeDetails(ctx, spec, ox + 236, @min(oy + 44, ctx.screenHeight - (if (ctx.compact) @as(f32, 244) else 178)), out);
+    } else hoverSlot = null;
 }
 
 fn drawTreeButton(ctx: Context, mouse: rl.Vector2, out: *Action) void {
     const C = theme.CatppuccinMocha.Color;
     const rect = rl.Rectangle.init(MARGIN, ctx.screenHeight - MARGIN - 52, 228, 52);
     input.registerBlock(rect);
-    input.registerHotspot(rect);
+    if (ctx.inputEnabled) input.registerHotspot(rect);
     const hovered = ctx.inputEnabled and rl.checkCollisionPointRec(mouse, rect);
     rl.drawRectangleRounded(rect, 0.12, 6, if (hovered) C.surface1 else C.mantle);
     rl.drawRectangleRoundedLinesEx(rect, 0.12, 6, 1, if (hovered) C.mauve else C.surface1);
     prompt_icons.draw(if (input.gamepadActive()) .pad_y else .key_t, rect.x + 8, rect.y + 12, 28);
-    text.draw(locale.tr("Upgrades", "Melhorias"), @intFromFloat(rect.x + 42), @intFromFloat(rect.y + 17), 20, C.mauve);
+    text.draw(locale.tr("Research", "Pesquisa"), @intFromFloat(rect.x + 42), @intFromFloat(rect.y + 17), 20, C.mauve);
     const affordable = ctx.affordable;
     if (affordable > 0) {
         const badge = rl.Rectangle.init(rect.x + rect.width - 38, rect.y + 14, 30, 24);
@@ -310,7 +329,7 @@ fn drawPassives(ctx: Context, mouse: rl.Vector2, out: *Action) void {
     if (ctx.prestige.hasUnlockedPrestige) {
         const rect = rl.Rectangle.init(x, y, w, h);
         input.registerBlock(rect);
-        input.registerHotspot(rect);
+        if (ctx.inputEnabled) input.registerHotspot(rect);
         const hovered = rl.checkCollisionPointRec(mouse, rect);
         rl.drawRectangleRounded(rect, 0.4, 6, withAlpha(if (hovered) C.surface1 else C.surface0, 225));
         rl.drawRectangleRoundedLinesEx(rect, 0.4, 6, if (hovered) 2 else 1, if (hovered) C.pink else C.mauve);
@@ -340,7 +359,7 @@ fn drawPassives(ctx: Context, mouse: rl.Vector2, out: *Action) void {
     {
         const rect = rl.Rectangle.init(x, y, w, h);
         input.registerBlock(rect);
-        input.registerHotspot(rect);
+        if (ctx.inputEnabled) input.registerHotspot(rect);
         const hovered = rl.checkCollisionPointRec(mouse, rect);
         rl.drawRectangleRounded(rect, 0.4, 6, withAlpha(if (hovered) C.surface1 else C.surface0, 225));
         rl.drawRectangleRoundedLinesEx(rect, 0.4, 6, if (hovered) 2 else 1, if (hovered) C.yellow else C.surface1);
@@ -437,7 +456,7 @@ pub fn drawNews(ctx: Context, phase: f32, tv: *Broadcast) bool {
     const scale = @import("../ui_scale.zig");
     const C = theme.CatppuccinMocha.Color;
     const tr = locale.tr;
-    const width = ctx.screenWidth - statusWidth - 32;
+    const width = if (ctx.compact) @min(920, ctx.screenWidth - 24) else ctx.screenWidth - statusWidth - 32;
     if (width < 280 or ctx.screenHeight < 490) return false;
     const wet = weather.raining(phase);
     const snow = ctx.calendar.season() == .winter;
@@ -456,8 +475,14 @@ pub fn drawNews(ctx: Context, phase: f32, tv: *Broadcast) bool {
         tr("Polly Pollen · Forecast calls for a light dusting of yellow", "Poli Pólen · Previsão indica uma leve camada de amarelo"),
     };
 
-    const live = tv.onAir(golden, wet or countdown != null, ctx.calendar.notice > 0, full);
-    if (!live and !hovering) {
+    const notice = ctx.calendar.notice > 0 and (!ctx.compact or ctx.calendar.archive[0] != .award);
+    const live = tv.onAir(golden, wet or countdown != null, notice, !ctx.compact and full);
+    const alpha = if (ctx.compact) tv.fade(live or ctx.previewNews, @import("../clock.zig").frameTime()) else 1;
+    if (alpha <= 0) {
+        tv.reporter = ctx.calendar.local() / 15 % headlines.len;
+        return false;
+    }
+    if (!ctx.compact and !live and !hovering) {
         // Rotate the off-air host without formatting or scrolling any hidden headlines.
         tv.reporter = ctx.calendar.local() / 15 % headlines.len;
         tv.offset = 0;
@@ -475,23 +500,23 @@ pub fn drawNews(ctx: Context, phase: f32, tv: *Broadcast) bool {
     input.registerBlock(chip);
     const focus = drawEvent(ctx, tv, width);
     if (tv.mode != .regular) drawVote(tv, width);
-    rl.drawRectangleRounded(bar, 0.24, 4, C.mantle);
+    rl.drawRectangleRounded(bar, 0.24, 4, rl.fade(C.mantle, alpha));
     const logo = if (width < 580) "BEE TV" else tr("BEE-REAKING NEWS", "PLANTÃO DO MEL");
     const logoW = text.measure(logo, 16) + 65;
     const station = rl.Rectangle.init(12, 66, @floatFromInt(logoW), 30);
-    rl.drawRectangleRounded(station, 0.24, 4, C.yellow);
-    rl.drawCircle(63, 81, 5, C.mantle);
-    rl.drawCircle(63, 81, 3, C.red);
-    text.draw(logo, 73, 73, 16, C.mantle);
+    rl.drawRectangleRounded(station, 0.24, 4, rl.fade(C.yellow, alpha));
+    rl.drawCircle(63, 81, 5, rl.fade(C.mantle, alpha));
+    rl.drawCircle(63, 81, 3, rl.fade(C.red, alpha));
+    text.draw(logo, 73, 73, 16, rl.fade(C.mantle, alpha));
 
     const forecast = if (countdown) |secs|
         std.fmt.bufPrintZ(&buf, "{s} {d}s", .{ if (snow) (if (wet) tr("Snow", "Neve") else tr("Snow in", "Neve em")) else if (wet) tr("Rain", "Chuva") else tr("Rain in", "Chuva em"), secs }) catch return focus
     else if (wet) (if (snow) tr("Snow", "Neve") else tr("Rain", "Chuva")) else tr("Clear", "Sem chuva");
     const right = @as(i32, @intFromFloat(12 + width)) - text.measure(forecast, 16) - 12;
-    text.draw(forecast, right, 73, 16, C.sky);
-    rl.drawRectangle(right - 11, 72, 2, 18, C.surface2);
+    text.draw(forecast, right, 73, 16, rl.fade(C.sky, alpha));
+    rl.drawRectangle(right - 11, 72, 2, 18, rl.fade(C.surface2, alpha));
 
-    const story = if (full) tr("Storage full! Spend honey to make room", "Armazém cheio! Gaste mel para liberar espaço") else if (ctx.treeState.hasEffect(.growth_boost_unlock) and ctx.resources.canUseGrowthBoost()) tr("Instant Grow is ready", "Crescimento instantâneo disponível") else if (ctx.affordable > 0) tr("Upgrades available! Check the prices", "Melhorias disponíveis! Confira os preços") else tr("Plant three matching flowers together for a cluster bonus", "Junte três flores iguais para ganhar um bônus");
+    const story = if (full) tr("Storage full! Spend honey to make room", "Armazém cheio! Gaste mel para liberar espaço") else if (ctx.treeState.hasEffect(.growth_boost_unlock) and ctx.resources.canUseGrowthBoost()) tr("Instant Grow is ready", "Crescimento instantâneo disponível") else if (ctx.affordable > 0) tr("Research ready! Check the prices", "Pesquisa disponível! Confira os preços") else tr("Plant three matching flowers together for a cluster bonus", "Junte três flores iguais para ganhar um bônus");
     const voteNews = tr("Viewer vote · Double flower growth and pollen refill or earn 50% more honey for 20s", "Vote · Dobre o crescimento e a reposição de pólen ou ganhe 50% mais mel por 20s");
     const a = ctx.calendar;
     const news = @import("../almanac.zig").headline;
@@ -525,15 +550,15 @@ pub fn drawNews(ctx: Context, phase: f32, tv: *Broadcast) bool {
     const first = text.measure(lead, 16) + 42;
     const period = first + text.measure(bulletin, 16) + 42;
     const host: reporters.Host = if (golden) .bud else if (tv.challenge.left > 0) .polly else if (tv.mode != .regular) .bea else if (weatherDesk) .misty else if (special != null) .bea else @enumFromInt(tv.reporter % 3);
-    rl.drawRectangleRounded(rl.Rectangle.init(12, 62, 42, 38), 0.22, 4, C.surface1);
-    reporters.onAir(host, a.celebration > 0 or tv.challenge.won(), full);
-    if (rl.checkCollisionPointRec(input.pointerPos(), rl.Rectangle.init(12, 62, 42, 38))) reporters.cast(host, width, ctx.screenHeight, golden or tv.challenge.left > 0 or tv.mode != .regular);
+    rl.drawRectangleRounded(rl.Rectangle.init(12, 62, 42, 38), 0.22, 4, rl.fade(C.surface1, alpha));
+    if (alpha > 0.4) reporters.onAir(host, a.celebration > 0 or tv.challenge.won(), full);
+    if (alpha >= 0.8 and rl.checkCollisionPointRec(input.pointerPos(), rl.Rectangle.init(12, 62, 42, 38))) reporters.cast(host, width, ctx.screenHeight, golden or tv.challenge.left > 0 or tv.mode != .regular);
     // A short story stays still when it fits. Never repeat it across a wide screen.
     if (period <= limit - left + 42) {
         tv.offset = 0;
-        text.draw(lead, left, 73, 16, C.text);
-        rl.drawCircle(left + first - 21, 81, 3, C.yellow);
-        text.draw(bulletin, left + first, 73, 16, if (full) C.peach else C.green);
+        text.draw(lead, left, 73, 16, rl.fade(C.text, alpha));
+        rl.drawCircle(left + first - 21, 81, 3, rl.fade(C.yellow, alpha));
+        text.draw(bulletin, left + first, 73, 16, rl.fade(if (full) C.peach else C.green, alpha));
         return focus;
     }
     if (!live or !rl.checkCollisionPointRec(input.pointerPos(), bar)) tv.offset += @import("../clock.zig").frameTime() * 46;
@@ -547,12 +572,12 @@ pub fn drawNews(ctx: Context, phase: f32, tv: *Broadcast) bool {
     var index = tv.reporter;
     while (x < limit) {
         const headline = special orelse headlines[index];
-        text.draw(headline, x, 73, 16, C.text);
+        text.draw(headline, x, 73, 16, rl.fade(C.text, alpha));
         x += text.measure(headline, 16) + 42;
-        rl.drawCircle(x - 21, 81, 3, C.yellow);
-        text.draw(bulletin, x, 73, 16, if (full) C.peach else C.green);
+        rl.drawCircle(x - 21, 81, 3, rl.fade(C.yellow, alpha));
+        text.draw(bulletin, x, 73, 16, rl.fade(if (full) C.peach else C.green, alpha));
         x += text.measure(bulletin, 16) + 42;
-        rl.drawCircle(x - 21, 81, 3, C.yellow);
+        rl.drawCircle(x - 21, 81, 3, rl.fade(C.yellow, alpha));
         index = (index + 1) % headlines.len;
     }
     return focus;

@@ -220,3 +220,18 @@ test "map links stay on the map and back returns to the chosen goal" {
     b.tab(.next);
     try std.testing.expectEqual(0, b.depth);
 }
+
+test "Next up clears after the last level, and returns when Prestige raises caps" {
+    var state = tree.State.init(std.testing.allocator);
+    defer state.deinit();
+    const res = Resources.init();
+    var catalog = Catalog{ .state = &state, .resources = &res, .multiplier = 1, .ascensions = 0 };
+    var browser: Browser = .{};
+    var buf: [tree.NODE_COUNT]Offer = undefined;
+    for (&tree.NODES) |*node| try state.setLevel(node.id, if (node.repeat) |rep| rep.capAt(0) else 1);
+    try std.testing.expectEqual(0, browser.offers(catalog, &buf).len);
+    catalog.ascensions = 1;
+    const reopened = browser.offers(catalog, &buf);
+    try std.testing.expect(reopened.len > 0);
+    for (reopened) |offer| try std.testing.expect(!offer.done() and offer.node.isRepeatable());
+}

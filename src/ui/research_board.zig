@@ -93,7 +93,11 @@ pub const Board = struct {
         const step = self.view.spacing(canvas);
         const radius = self.view.radius(canvas);
         const captions = step.x >= 88 and step.y >= 73;
-        if (refocus) input.warpCursor(self.view.point(canvas, map.slot(chosen)));
+        if (refocus) {
+            const pos = self.view.point(canvas, map.slot(chosen));
+            // Rest the tip on the rim so the stick cursor leaves the icon visible.
+            input.warpCursor(V(pos.x + radius * 0.68, pos.y + radius * 0.24));
+        }
         var hot: ?model.Id = null;
         if (inside and !refocus) {
             for (map.slots) |cell| {

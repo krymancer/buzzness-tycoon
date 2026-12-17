@@ -219,7 +219,7 @@ pub fn draw(ctx: Context) Action {
         var b4: [32]u8 = undefined;
         var b5: [32]u8 = undefined;
         const line = rl.textFormat(
-            locale.tr("All runs   ·   Honey %s   ·   Prestiges %s   ·   SUPER merges %s   ·   Rot cleared %s   ·   Peak bees %s", "Todas as partidas   ·   Mel %s   ·   Prestígios %s   ·   Fusões %s   ·   Podres limpas %s   ·   Máx. de abelhas %s"),
+            locale.tr("All runs   ·   Honey %s   ·   Prestiges %s   ·   SUPER merges %s   ·   Gardener clears %s   ·   Peak bees %s", "Todas as partidas   ·   Mel %s   ·   Prestígios %s   ·   Fusões %s   ·   Limpezas das jardineiras %s   ·   Máx. de abelhas %s"),
             .{
                 format.formatShort(ctx.stats.lifetimeHoney, &b1).ptr,
                 format.formatShort(@floatFromInt(ctx.stats.prestigeCount), &b2).ptr,

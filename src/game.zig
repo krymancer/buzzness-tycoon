@@ -40,6 +40,7 @@ const ui_scale = @import("ui_scale.zig");
 const settings = @import("settings.zig");
 const input = @import("input.zig");
 const handbook = @import("handbook.zig");
+const compact = @import("ui/compact_hud.zig");
 const handbook_view = @import("ui/handbook_view.zig");
 const widgets = @import("ui/widgets.zig");
 const achievements = @import("achievements.zig");
@@ -121,6 +122,7 @@ pub const Game = struct {
     showDiscoveries: bool = false,
     book: handbook.State = .{},
     compactHud: bool = true,
+    dock: compact.State = .{},
     unreadDiscovery: bool = false,
     plantMenu: ui.plant_menu.State,
     labs: labs.LabState,
@@ -361,6 +363,8 @@ pub const Game = struct {
         if (!game.hasSavedGame) game.introLeft = 8;
         if (env.get("BT_LANG") != null) locale.detectFromEnvironment(env);
         if (env.get("BT_CALENDAR")) |v| game.calendar.seconds = finiteInRange(std.fmt.parseFloat(f32, v) catch 0, 0, 1199, 0);
+        if (env.get("BT_EXPANDED") != null) game.compactHud = false;
+        if (env.get("BT_SHOP") != null) game.dock.shop = true;
         if (env.get("BT_BOOK")) |v| {
             if (std.meta.stringToEnum(handbook.Page, v)) |page| game.openBook(page);
         }
@@ -463,10 +467,18 @@ pub const Game = struct {
             self.showTree or self.showPrestigeDialog or self.showDiscoveries or self.book.open or self.plantMenu.open;
     }
 
+    fn canShowToast(self: *const @This()) bool {
+        return !self.inMenuContext() and !self.cinematic and !self.dock.shop and !self.plantMenu.brushActive();
+    }
+
+    fn footer(self: *const @This()) f32 {
+        return self.height - (if (self.compactHud) compact.dockSpace else 0);
+    }
+
     /// Handle input common to all game states (fullscreen, window resize)
     fn handleCommonInput(self: *@This()) void {
         input.beginFrame(self.inMenuContext() and !self.inspecting and !self.showTree and !self.book.open);
-        if (!self.inMenuContext() and !self.cinematic and self.achievementToasts.clicked(self.width, self.height)) {
+        if (self.canShowToast() and self.achievementToasts.clicked(self.width, self.footer())) {
             self.showTree = false;
             self.showPrestigeDialog = false;
             self.showPauseMenu = false;
@@ -574,7 +586,10 @@ pub const Game = struct {
         });
         switch (action) {
             .none => {},
-            .back => self.showOptions = false,
+            .back => {
+                self.showOptions = false;
+                if (self.showPauseMenu) ui.pause_menu.focusContinue(self.width, self.height);
+            },
             .window_mode => |m| settings.apply(m),
             .language => |l| locale.set(l),
             .music_volume => |v| self.audio.setMusicVolume(v),
@@ -589,11 +604,20 @@ pub const Game = struct {
         }
     }
 
+    fn pause(self: *@This()) void {
+        self.isDragging = false;
+        self.showPauseMenu = true;
+        self.isPaused = true;
+        ui.pause_menu.focusContinue(self.width, self.height);
+        self.saveProgress() catch |err| std.debug.print("Could not save progress: {}\n", .{err});
+    }
+
     fn openBook(self: *@This(), page: handbook.Page) void {
         self.isDragging = false;
         self.book.fromPause = self.showPauseMenu;
         self.showPauseMenu = false;
         self.book.open = true;
+        self.book.focusNext = true;
         self.book.read(page);
         input.setStepMode(false);
         input.consumeConfirm();
@@ -602,6 +626,7 @@ pub const Game = struct {
     fn closeBook(self: *@This()) void {
         self.book.open = false;
         self.showPauseMenu = self.book.fromPause;
+        if (self.showPauseMenu) ui.pause_menu.focusContinue(self.width, self.height);
         self.book.fromPause = false;
         self.waitForWorldRelease = input.confirmDown();
     }
@@ -609,11 +634,13 @@ pub const Game = struct {
     fn closeDiscoveries(self: *@This()) void {
         self.showDiscoveries = false;
         self.book.open = self.book.inDiscoveries;
+        self.book.focusNext = self.book.open;
         self.book.inDiscoveries = false;
         self.waitForWorldRelease = input.confirmDown();
     }
 
     fn toggleHud(self: *@This()) void {
+        self.dock.dismiss();
         self.compactHud = !self.compactHud;
         self.waitForWorldRelease = input.confirmDown();
         self.isDragging = false;
@@ -672,6 +699,11 @@ pub const Game = struct {
             }
         }
         if (!self.inMenuContext()) {
+            if (self.compactHud and rl.isKeyPressed(.q)) {
+                self.dock.toggleShop();
+                self.isDragging = false;
+                return;
+            }
             if (input.inspectPressed()) {
                 self.inspecting = true;
                 self.isDragging = false;
@@ -697,12 +729,13 @@ pub const Game = struct {
         if (rl.isKeyPressed(rl.KeyboardKey.escape) or input.cancelPressed()) {
             if (self.showOptions) {
                 self.showOptions = false;
+                if (self.showPauseMenu) ui.pause_menu.focusContinue(self.width, self.height);
                 return;
             } else if (self.showDiscoveries) {
                 self.closeDiscoveries();
                 return;
             } else if (self.showPrestigeDialog) {
-                self.closePrestige();
+                if (!ui.prestige_view.cancelConfirmation()) self.closePrestige();
                 return;
             } else if (self.showTree) {
                 if (!ui.tree_view.back()) self.showTree = false;
@@ -710,17 +743,18 @@ pub const Game = struct {
             } else if (self.plantMenu.open) {
                 self.plantMenu.open = false;
                 return;
-            } else if (self.plantMenu.brushActive()) {
-                self.plantMenu.dropBrush();
+            } else if (self.dock.shop) {
+                self.dock.dismiss();
                 return;
             } else if (self.showPauseMenu) {
                 self.showPauseMenu = false;
                 self.isPaused = false;
                 return;
+            } else if (self.plantMenu.brushActive()) {
+                self.plantMenu.dropBrush();
+                return;
             } else {
-                self.showPauseMenu = true;
-                self.isPaused = true;
-                self.saveProgress() catch |err| std.debug.print("Could not save progress: {}\n", .{err});
+                self.pause();
                 return;
             }
         }
@@ -728,14 +762,17 @@ pub const Game = struct {
         // Gamepad Start: pause toggle (only over the plain world, so it never
         // silently closes another menu).
         if (input.startPressed()) {
+            if (self.showOptions) {
+                self.showOptions = false;
+                if (self.showPauseMenu) ui.pause_menu.focusContinue(self.width, self.height);
+                return;
+            }
             if (self.showPauseMenu) {
                 self.showPauseMenu = false;
                 self.isPaused = false;
                 return;
             } else if (!self.inMenuContext()) {
-                self.showPauseMenu = true;
-                self.isPaused = true;
-                self.saveProgress() catch |err| std.debug.print("Could not save progress: {}\n", .{err});
+                self.pause();
                 return;
             }
         }
@@ -766,12 +803,22 @@ pub const Game = struct {
         // The plant chooser owns the mouse while open (draw() handles it).
         if (self.plantMenu.open) return;
 
-        if (ui.plant_menu.planningEnabled and rl.isKeyPressed(.p)) {
-            self.tryOpenPlanterAtHover();
+        if (ui.plant_menu.planningEnabled and (rl.isKeyPressed(.g) or rl.isKeyPressed(.p) or input.plantPressed())) {
+            self.isDragging = false;
+            // A HUD button, empty sky or the hive has no planting target.
+            // In that case select a brush without touching the meadow.
+            if (!rl.isKeyPressed(.g) and !input.pointerInUi()) self.tryOpenPlanterAtHover();
+            if (!self.plantMenu.open) self.plantMenu.openPalette();
             return;
         }
         const mousePos = input.pointerPos();
         const mouseInPanel = input.pointerInUi();
+        if (self.dock.shop and !mouseInPanel and input.confirmPressed()) {
+            self.dock.dismiss();
+            self.waitForWorldRelease = true;
+            input.consumeConfirm();
+            return;
+        }
         if (self.waitForWorldRelease) {
             self.waitForWorldRelease = input.confirmDown();
             return;
@@ -886,10 +933,6 @@ pub const Game = struct {
         const zoom = input.zoomAxis();
         if (zoom != 0) {
             self.grid.zoom(zoom * 2.0 * rl.getFrameTime());
-        }
-
-        if (input.plantPressed()) {
-            self.tryOpenPlanterAtHover();
         }
 
         const cycle = input.shoulderCycle();
@@ -1100,10 +1143,11 @@ pub const Game = struct {
                         lifespan_system.removeFlower(&self.world, flowerEntity) catch return;
                         self.cachedFlowerCount = self.world.entityToFlowerGrowth.count();
                         const reward = rotClearReward(self.resources.honeyPerSec);
+                        const before = self.resources.honey;
                         self.resources.addHoney(reward);
                         self.prestige.trackHoney(reward);
                         self.stats.lifetimeHoney += reward;
-                        self.floatingTexts.clearFlower(root.x + shift, root.y + shift, reward) catch {};
+                        self.floatingTexts.clearFlower(root.x + shift, root.y + shift, self.resources.honey - before) catch {};
                         self.audio.playCollect();
                         return;
                     }
@@ -1115,8 +1159,8 @@ pub const Game = struct {
         }
     }
 
-    /// Open the plant chooser on the hovered tile if it's an empty meadow
-    /// cell (not the hive, not already flowered, inside the grid).
+    /// Open a cell-specific chooser. Occupied cells support plans,
+    /// while the hive and the sky are never valid targets.
     fn tryOpenPlanterAtHover(self: *@This()) void {
         const tile = self.gardenTarget() orelse return;
         if (!ui.plant_menu.planningEnabled and self.world.hasFlowerAtGrid(tile.x, tile.y)) return;
@@ -1136,7 +1180,7 @@ pub const Game = struct {
             .gridScale = self.grid.scale,
             .resources = &self.resources,
             .textures = &self.textures,
-            .occupied = self.world.hasFlowerAtGrid(self.plantMenu.tileX, self.plantMenu.tileY),
+            .occupied = !self.plantMenu.palette and self.world.hasFlowerAtGrid(self.plantMenu.tileX, self.plantMenu.tileY),
             .removalUnlocked = self.upgradeTree.hasEffect(.flower_removal_unlock),
         });
         switch (action) {
@@ -1170,6 +1214,12 @@ pub const Game = struct {
                     self.plantMenu.brush = flower;
                     self.plantMenu.eraser = false;
                     self.plantMenu.remover = false;
+                    if (self.plantMenu.palette) {
+                        self.plantMenu.pickerPointer = input.pointerPos();
+                        self.plantMenu.open = false;
+                        input.consumeConfirm();
+                        return;
+                    }
                     const before = self.resources.honey;
                     try self.paintGardenCell(self.plantMenu.tileX, self.plantMenu.tileY);
                     self.plantMenu.pickerPointer = input.pointerPos();
@@ -1306,10 +1356,7 @@ pub const Game = struct {
         // Cache honey factor once per frame (draw re-uses this — no double lookup).
         self.calendar.tick(deltaTime, self.resources.honeyPerSec);
         if (self.calendar.merchant() or self.calendar.queen() or self.calendar.order >= 20) self.book.reveal(.visitors);
-        if (self.calendar.notice > 0 and self.calendar.archive[0] == .hybrid) {
-            self.book.reveal(.hybrids);
-            self.book.offer(.hybrids);
-        }
+        self.book.expireIrrelevant(self.resources.isAtCapacity(), self.calendar.migration());
         const visible = !self.inMenuContext() and !self.cinematic;
         const challenge = &self.broadcast.challenge;
         const wet = weather.raining(self.sky.timeOfDay());
@@ -1350,6 +1397,10 @@ pub const Game = struct {
         self.calendar.deliveries(deliveries);
         if (visible) challenge.record(deliveries);
         try flower_spawning_system.update(&self.world, deltaTime, self.grid.offset, self.grid.scale, self.gridWidth, self.gridHeight, self.textures, &self.calendar);
+        if (self.calendar.notice > 0 and self.calendar.archive[0] == .hybrid) {
+            self.book.reveal(.hybrids);
+            self.book.offer(.hybrids);
+        }
 
         self.cachedBeeCount = @intCast(self.world.bees.total());
         self.cachedFlowerCount = self.world.entityToFlowerGrowth.count();
@@ -1381,7 +1432,7 @@ pub const Game = struct {
         if (frameHoneyGain > 0) {
             const centerX: f32 = @floatFromInt((self.gridWidth - 1) / 2);
             const centerY: f32 = @floatFromInt((self.gridHeight - 1) / 2);
-            try self.floatingTexts.spawn(centerX, centerY, frameHoneyGain);
+            try self.floatingTexts.delivery(centerX, centerY, frameHoneyGain, self.compactHud);
             self.audio.playCollect();
         }
         self.floatingTexts.update(deltaTime);
@@ -1404,8 +1455,13 @@ pub const Game = struct {
         // The tree and prestige views cover the whole window, so the meadow
         // and HUD underneath would be drawn for nothing (the meadow keeps
         // simulating in update() regardless).
+        if (self.inMenuContext() or self.cinematic) {
+            self.dock.dismiss();
+            // A cost belongs to the meadow, never to a menu opened just after it.
+            self.floatingTexts.screenItems.clearRetainingCapacity();
+        }
         if (self.book.open) {
-            switch (handbook_view.draw(&self.book, &self.textures, self.width, self.height, self.achievementTracker.unlockedCount(), achievements.COUNT)) {
+            switch (handbook_view.draw(&self.book, &self.textures, self.width, self.height, self.achievementTracker.unlockedCount(), achievements.COUNT, self.unreadDiscovery)) {
                 .stay => {},
                 .close => self.closeBook(),
                 .discoveries => {
@@ -1495,43 +1551,62 @@ pub const Game = struct {
                 .textures = &self.textures,
                 .prestigeCostMul = self.prestige.costMul(),
                 .inputEnabled = !self.inMenuContext(),
+                .compact = self.compactHud,
+                .previewNews = self.dock.newsTime >= 0.38,
+                .busyFooter = self.achievementToasts.active() or self.introLeft > 0 or self.book.hint != null or self.grid.isPanned(),
             };
             if (sideCtx.inputEnabled) {
-                if (newspaper.launcher(self, ui.action_hud.statusWidth)) {
+                if (!self.compactHud and newspaper.launcher(self, ui.action_hud.statusWidth)) {
                     self.focusPaper = true;
                     self.paper = .today;
                 }
                 if (ui.action_hud.drawNews(sideCtx, phase, &self.broadcast)) self.focusFlower();
             }
 
-            if (ui.plant_menu.planningEnabled) self.drawGardenTools();
+            if (ui.plant_menu.planningEnabled and !self.dock.shop) self.drawGardenTools();
             self.collectBox = null;
             if (sideCtx.inputEnabled) {
-                if (self.introLeft <= 0 and !self.plantMenu.brushActive() and !self.achievementToasts.active() and !self.grid.isPanned() and !golden.active and self.broadcast.mode == .regular and self.broadcast.challenge.left <= 0) {
-                    if (self.resources.isAtCapacity()) self.book.offer(.storage);
+                if (!self.dock.shop and self.introLeft <= 0 and !self.plantMenu.brushActive() and !self.achievementToasts.active() and !self.grid.isPanned() and !golden.active and self.broadcast.mode == .regular and self.broadcast.challenge.left <= 0) {
+                    if (self.resources.isAtCapacity() and self.upgradeTree.canBuy(upgrade_tree.findNode(upgrade_tree.STORAGE_ID).?, self.stats.prestigeCount)) self.book.offer(.storage);
                     if (self.calendar.migration()) self.book.offer(.seasons);
-                    if (handbook_view.tip(&self.book, self.width, self.height - 14, 254, clock.frameTime())) |page| self.openBook(page);
+                    if (handbook_view.tip(&self.book, self.width, self.footer() - 14, if (self.compactHud) 14 else 254, clock.frameTime())) |page| self.openBook(page);
                 }
-                if (meadow_overlay.guidance(self.width, self.height, &self.plantMenu, self.introLeft > 0, self.firstDelivery, self.grid.isPanned())) self.recenterHive();
+                if (!self.dock.shop and (self.plantMenu.brushActive() or !self.achievementToasts.active()) and meadow_overlay.guidance(self.width, self.footer(), &self.plantMenu, self.introLeft > 0, self.firstDelivery, self.grid.isPanned(), self.compactHud)) self.recenterHive();
                 if (golden.active) self.collectBox = meadow_overlay.collectHint(self.tileCenter(golden.x, golden.y), self.grid.scale, self.width, self.height, self.resources.isAtCapacity());
             }
 
             // Draw HUD (reuses this frame's cached factor)
             const honeyFactor = self.cachedHoneyFactor;
             const night = self.sky.nightFactor();
-            if (self.hud.draw(&self.resources, honeyFactor, night, bee_ai_system.nightHoneyMul(night), self.width, !self.inMenuContext(), &self.upgradeTree, self.prestige.costMul(), self.stats.prestigeCount)) {
+            if (self.hud.draw(&self.resources, honeyFactor, night, bee_ai_system.nightHoneyMul(night), self.width, !self.inMenuContext(), &self.upgradeTree, self.prestige.costMul(), self.stats.prestigeCount, self.compactHud)) {
                 try self.purchaseUpgrade(upgrade_tree.STORAGE_ID);
             }
 
             // Draw the floating action HUD (bee column, tree button, passives)
-            const sideAction = ui.action_hud.draw(sideCtx);
+            const sideAction = if (self.compactHud) self.dock.draw(sideCtx, &self.broadcast, self.plantMenu.brushActive(), self.unreadDiscovery) else ui.action_hud.draw(sideCtx);
             switch (sideAction) {
                 .none => {},
+                .toggle_shop => self.dock.toggleShop(),
+                .open_garden => {
+                    self.dock.dismiss();
+                    self.isDragging = false;
+                    self.plantMenu.openPalette();
+                },
+                .open_book => self.openBook(self.book.hint orelse self.book.page),
+                .open_paper => {
+                    self.focusPaper = true;
+                    self.paper = .today;
+                    self.isDragging = false;
+                },
+                .pause => self.pause(),
                 .open_tree => {
                     self.showTree = true;
                     ui.tree_view.open();
                 },
-                .open_prestige => self.showPrestigeDialog = true,
+                .open_prestige => {
+                    ui.prestige_view.open();
+                    self.showPrestigeDialog = true;
+                },
                 .open_discoveries => self.showDiscoveries = true,
                 .buy_storage => try self.purchaseUpgrade(upgrade_tree.STORAGE_ID),
                 .buy => |b| {
@@ -1556,6 +1631,7 @@ pub const Game = struct {
                     }
                 },
             }
+            if (!self.inMenuContext()) self.floatingTexts.drawScreen();
         }
 
         if (self.showDiscoveries) {
@@ -1582,6 +1658,7 @@ pub const Game = struct {
                 .none => {},
                 .close => self.showTree = false,
                 .prestige => {
+                    ui.prestige_view.open();
                     self.showTree = false;
                     self.showPrestigeDialog = true;
                     self.returnToTree = true;
@@ -1608,9 +1685,6 @@ pub const Game = struct {
 
         if (self.plantMenu.open) try self.drawAndHandlePlantMenu();
 
-        // Screen-space popups (purchase "-cost" feedback) above all UI.
-        self.floatingTexts.drawScreen();
-
         // Ascend flash: a pink wash that snaps in on prestige and fades out
         // over the fresh meadow (quadratic so it lingers briefly, then clears).
         if (self.prestigeFlash > 0) {
@@ -1620,10 +1694,10 @@ pub const Game = struct {
             rl.drawRectangle(0, 0, @intFromFloat(self.width), @intFromFloat(self.height), rl.Color.init(pink.r, pink.g, pink.b, @intFromFloat(235 * t * t)));
         }
 
-        // Hold the queue while a menu or inspector owns the screen.
-        if (!self.inMenuContext()) {
+        // Never cover the active brush or the opened shop with a toast.
+        if (self.canShowToast()) {
             self.achievementToasts.update(clock.frameTime());
-            self.achievementToasts.draw(self.width, self.height);
+            self.achievementToasts.draw(self.width, self.footer());
         }
 
         // Draw pause menu
@@ -1632,6 +1706,7 @@ pub const Game = struct {
                 self.drawAndHandleOptions();
             } else {
                 const action = ui.pause_menu.draw(self.width, self.height, self.compactHud);
+                input.drawMenuFocus();
                 switch (action) {
                     .book => self.openBook(self.book.hint orelse self.book.page),
                     .toggle_hud => self.toggleHud(),
@@ -1696,7 +1771,8 @@ pub const Game = struct {
         const spent = honeyBefore - self.resources.honey;
         if (spent <= 0) return;
         const mouse = input.pointerPos();
-        try self.floatingTexts.spawnScreen(mouse.x, mouse.y - 14, -spent);
+        const bottom = if (self.compactHud) self.footer() - 30 else self.height;
+        try self.floatingTexts.spawnScreen(std.math.clamp(mouse.x, 44, self.width - 44), std.math.clamp(mouse.y - 14, 80, bottom), -spent);
     }
 
     fn createActionHandler(self: *@This()) actions.ActionHandler {
@@ -1845,6 +1921,7 @@ pub const Game = struct {
     fn resetRun(self: *@This()) !void {
         ui.tree_view.resetView();
         self.book.resetRun();
+        self.dock.dismiss();
         self.calendar = .{ .reputation = self.calendar.reputation };
         self.introLeft = 0;
         self.hoverTile = null;

@@ -211,14 +211,15 @@ fn centered(line: [:0]const u8, box: rl.Rectangle, y: f32, color: rl.Color) void
     text.draw(line, @as(i32, @intFromFloat(box.x + box.width / 2)) - @divFloor(text.measure(line, size), 2), @intFromFloat(y), size, color);
 }
 
-pub fn guidance(w: f32, h: f32, tool: *const plant_menu.State, intro: bool, delivered: bool, shifted: bool) bool {
+pub fn guidance(w: f32, h: f32, tool: *const plant_menu.State, intro: bool, delivered: bool, shifted: bool, compact: bool) bool {
     const pad = input.gamepadActive();
     const active = tool.brushActive();
     const stacked = (active or intro) and shifted and w < 880;
+    const left: f32 = if (compact) 14 else 256;
     if (active or intro) {
         const right = w - (if (shifted and !stacked) @as(f32, 214) else 14);
-        const width = @min(right - 256, if (active) @as(f32, 365) else 510);
-        const box = rl.Rectangle.init(@max(256, (right + 14 - width) / 2), h - 72, width, 56);
+        const width = @min(right - left, if (active) @as(f32, 365) else 510);
+        const box = rl.Rectangle.init(@max(left, (right + 14 - width) / 2), h - 72, width, 56);
         input.registerBlock(box);
         rl.drawRectangleRounded(box, 0.2, 4, Palette.mantle);
         if (active) {
@@ -227,7 +228,7 @@ pub fn guidance(w: f32, h: f32, tool: *const plant_menu.State, intro: bool, deli
             centered(if (pad) tr("Hold A to paint · B to stop", "Segure A para pintar · B para sair") else tr("Drag to paint · Esc to stop", "Arraste para pintar · Esc para sair"), box, box.y + 31, Palette.text);
         } else {
             centered(if (delivered) tr("First delivery! The hive is in business.", "Primeira entrega! A colmeia abriu as portas.") else tr("Once flowers bloom, bees collect pollen.", "As flores crescem. As abelhas coletam pólen."), box, box.y + 8, Palette.yellow);
-            centered(if (delivered) tr("Spend honey on bees or Upgrades.", "Gaste mel em abelhas ou Melhorias.") else tr("Each delivery makes honey for bees and Upgrades.", "Entregas dão mel para abelhas e Melhorias."), box, box.y + 31, Palette.text);
+            centered(if (delivered) tr("Spend honey on bees or Research.", "Gaste mel em abelhas ou Pesquisa.") else tr("Each delivery makes honey for bees and Research.", "Entregas dão mel para abelhas e Pesquisa."), box, box.y + 31, Palette.text);
         }
     }
     if (!shifted) return false;

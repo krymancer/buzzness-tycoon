@@ -55,6 +55,10 @@ pub const Manager = struct {
         try self.spawnAt(gridX, gridY, amount, false, MERGE_WINDOW);
     }
 
+    pub fn delivery(self: *@This(), x: f32, y: f32, amount: f32, compact: bool) !void {
+        try self.spawnAt(x, y, amount, false, if (compact) 1.0 else MERGE_WINDOW);
+    }
+
     pub fn clearFlower(self: *@This(), gridX: f32, gridY: f32, amount: f32) !void {
         try self.spawnAt(gridX, gridY, amount, true, MERGE_WINDOW);
     }
@@ -131,6 +135,9 @@ pub const Manager = struct {
                     rl.drawRectanglePro(rl.Rectangle.init(px, py, 3 * gridScale, 1.6 * gridScale), rl.Vector2.init(gridScale, gridScale), dir * (30 + t * 250), rl.fade(col, 1 - t * t));
                 }
             }
+            // A full hive can still be tidied. Keep the leaf burst and
+            // only print the amount that actually fitted in storage.
+            if (ft.leaves and ft.amount <= 0) continue;
             const yOffset = RISE_PX_PER_SEC * ft.elapsed;
             const alpha: u8 = @intFromFloat(@max(0.0, 255.0 * (1.0 - progress)));
 
@@ -195,4 +202,16 @@ test "hive gains share a line until it clears, separate from flower rewards" {
     try manager.spawn(3, 3, 1);
     try std.testing.expectEqual(3, manager.items.items.len);
     try std.testing.expect(manager.items.items[0].elapsed * RISE_PX_PER_SEC > WORLD_FONT_SIZE);
+}
+
+test "compact deliveries group longer without merging the manual cleanup reward" {
+    var m = Manager.init(std.testing.allocator);
+    defer m.deinit();
+    try m.delivery(1, 1, 10, true);
+    m.update(0.8);
+    try m.delivery(1, 1, 3, true);
+    try m.clearFlower(1, 1, 20);
+    try std.testing.expectEqual(2, m.items.items.len);
+    try std.testing.expectEqual(13, m.items.items[0].amount);
+    try std.testing.expect(m.items.items[1].leaves);
 }

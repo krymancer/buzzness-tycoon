@@ -90,6 +90,7 @@ pub fn resetView() void {
 }
 
 pub fn open() void {
+    input.setStepMode(false);
     board.drag = null;
     browser.depth = 0;
     browser.orderLen = 0;
@@ -188,7 +189,11 @@ pub fn draw(ctx: TreeContext) TreeAction {
     var buf: [64]u8 = undefined;
     const amount = format.formatShort(ctx.resources.honey, &buf);
     const ready = ctx.state.affordableCount(ctx.resources.honey, ctx.prestigeCostMul, ctx.ascensions);
-    const summary = if (w < 800) rl.textFormat(tr("%s honey · %d ready", "%s mel · %d disponíveis"), .{ amount.ptr, @as(c_int, @intCast(ready)) }) else rl.textFormat(tr("%s honey    ·    %d ready    ·    %d/%d owned", "%s mel    ·    %d disponíveis    ·    %d/%d obtidas"), .{ amount.ptr, @as(c_int, @intCast(ready)), @as(c_int, @intCast(ctx.state.ownedCount())), @as(c_int, upgrade_tree.NODE_COUNT) });
+    const readyLabel = tr("ready", if (ready == 1) "disponível" else "disponíveis");
+    const summary = if (w < 800)
+        rl.textFormat(tr("%s honey · %d %s", "%s mel · %d %s"), .{ amount.ptr, @as(c_int, @intCast(ready)), readyLabel.ptr })
+    else
+        rl.textFormat(tr("%s honey    ·    %d %s    ·    %d/%d owned", "%s mel    ·    %d %s    ·    %d/%d obtidas"), .{ amount.ptr, @as(c_int, @intCast(ready)), readyLabel.ptr, @as(c_int, @intCast(ctx.state.ownedCount())), @as(c_int, upgrade_tree.NODE_COUNT) });
     label(summary, 183, 22, w - 455, 17, C.yellow);
     const prestige = widgets.buttonEx(R(w - 259, 12, 128, 38), tr("Prestige", "Prestígio"), .{ .fontSize = 16, .face = if (ctx.hasPrestige) C.mauve else C.surface0, .textColor = if (ctx.hasPrestige) C.crust else C.mauve }) or input.newspaperPressed();
     if (prestige) {
@@ -223,7 +228,7 @@ pub fn draw(ctx: TreeContext) TreeAction {
         drawList(ctx, catalog, leftArea);
     }
     const detail = R(30 + listW, 114, w - listW - 48, bodyH);
-    const action = drawDetails(ctx, catalog, catalog.offer(browser.here.id.?), detail);
+    const action = if (browser.here.id) |id| drawDetails(ctx, catalog, catalog.offer(id), detail) else completed(ctx);
     if (browser.depth > 0) {
         const target = upgrade_tree.findNode(browser.path[browser.depth - 1].id.?).?;
         const value = rl.textFormat(tr("< Back to %s", "< Voltar a %s"), .{name(target, &buf).ptr});
@@ -241,16 +246,34 @@ pub fn draw(ctx: TreeContext) TreeAction {
     return action;
 }
 
+// An empty Next up is a completed run. Stay on the selected tab and let
+// the player choose whether to preview Prestige.
+fn completed(ctx: TreeContext) TreeAction {
+    const cx = ctx.screenWidth / 2;
+    const cy = ctx.screenHeight / 2 + 25;
+    icons.drawCrown(cx, cy - 103, 60, Palette.yellow, Palette.mauve);
+    const title = tr("All research complete!", "Pesquisa concluída!");
+    const quip = tr("The lab is on a well-earned honey break.", "O laboratório saiu para um merecido café com mel.");
+    text.draw(title, @intFromFloat(cx - @as(f32, @floatFromInt(text.measure(title, 26))) / 2), @intFromFloat(cy - 49), 26, Palette.green);
+    text.draw(quip, @intFromFloat(cx - @as(f32, @floatFromInt(text.measure(quip, 17))) / 2), @intFromFloat(cy - 3), 17, Palette.text);
+    const button = R(cx - 151, cy + 48, 302, 48);
+    if (focusRow) input.warpCursor(.{ .x = button.x + 14, .y = button.y + 24 });
+    focusRow = false;
+    if (widgets.buttonEx(button, tr("Preview Prestige", "Ver Prestígio"), .{ .enabled = ctx.hasPrestige, .face = Palette.mauve }) or
+        (ctx.hasPrestige and (input.plantPressed() or (rl.isKeyPressed(.enter) and !rl.isKeyDown(.left_alt))))) return .prestige;
+    return .none;
+}
+
 fn drawList(ctx: TreeContext, catalog: model.Catalog, area: rl.Rectangle) void {
     const C = Palette;
     const listW = area.width;
     const bodyH = area.height;
     const h = ctx.screenHeight;
     var entries: [upgrade_tree.NODE_COUNT]model.Offer = undefined;
-    var rows = browser.offers(catalog, &entries);
+    const rows = browser.offers(catalog, &entries);
     if (rows.len == 0) {
-        browser.tab(.labs);
-        rows = catalog.list(.labs, null, &entries);
+        browser.here.id = null;
+        return;
     }
     var index: usize = 0;
     for (rows, 0..) |entry, i| if (browser.here.id == entry.node.id) {

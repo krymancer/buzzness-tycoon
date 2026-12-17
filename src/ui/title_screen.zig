@@ -30,7 +30,7 @@ fn confirmReset(cx: f32, cy: f32) TitleScreenAction {
     rl.drawRectangleRoundedLinesEx(rl.Rectangle.init(x, y, 600, 256), 0.08, 6, 2, C.peach);
     text.draw(tr("Replace your save?", "Substituir o jogo salvo?"), @intFromFloat(x + 22), @intFromFloat(y + 20), 23, C.peach);
     _ = text.wrapped(tr("New Game erases this meadow, bees, honey, upgrades and Prestige progress, including Royal Jelly.", "Novo Jogo apaga o campo, as abelhas, o mel, as melhorias e o Prestígio, incluindo a Geleia Real."), x + 22, y + 60, 556, 16, C.text, 3);
-    _ = text.wrapped(tr("You keep Discoveries and lifetime stats across runs, including honey earned, rot cleared and peak bee count.", "Descobertas e estatísticas de todas as partidas ficam, incluindo mel ganho, flores podres limpas e recorde de abelhas."), x + 22, y + 126, 556, 15, C.green, 3);
+    _ = text.wrapped(tr("You keep Discoveries, handbook notes and lifetime records for honey earned, wilted flowers cleared and peak bee count.", "Ficam as Descobertas, as notas do manual e os recordes de mel ganho, flores murchas limpas e pico de abelhas."), x + 22, y + 126, 556, 15, C.green, 3);
     if (widgets.button(rl.Rectangle.init(x + 22, y + 194, 262, 42), tr("Cancel", "Cancelar")) or rl.isKeyPressed(.escape) or input.cancelPressed()) {
         confirming = false;
     } else if (widgets.buttonEx(rl.Rectangle.init(x + 316, y + 194, 262, 42), tr("Replace save", "Substituir jogo"), .{ .face = C.red })) {

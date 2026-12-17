@@ -4,6 +4,14 @@ const text = @import("../text.zig");
 const theme = @import("../theme.zig");
 const locale = @import("../localization.zig");
 const widgets = @import("widgets.zig");
+const input = @import("../input.zig");
+const popupHeight: f32 = if (build.beta) 514 else 458;
+const firstButtonY: f32 = 102;
+const buttonHeight: f32 = 48;
+
+pub fn focusContinue(w: f32, h: f32) void {
+    input.warpCursor(.{ .x = w / 2, .y = (h - popupHeight + buttonHeight) / 2 + firstButtonY });
+}
 
 pub const PauseMenuAction = enum {
     none,
@@ -22,7 +30,6 @@ pub fn draw(screenWidth: f32, screenHeight: f32, compact: bool) PauseMenuAction 
 
     // Popup dimensions
     const popupWidth: f32 = 360;
-    const popupHeight: f32 = if (build.beta) 514 else 458;
     const popupX: f32 = (screenWidth - popupWidth) / 2;
     const popupY: f32 = (screenHeight - popupHeight) / 2;
 
@@ -50,16 +57,15 @@ pub fn draw(screenWidth: f32, screenHeight: f32, compact: bool) PauseMenuAction 
     text.draw(saveHint, saveHintX, @as(i32, @intFromFloat(popupY + 68)), 17, theme.CatppuccinMocha.Color.green);
 
     const buttonWidth: f32 = 260;
-    const buttonHeight: f32 = 48;
     const buttonX = popupX + (popupWidth - buttonWidth) / 2;
-    const buttonStartY = popupY + 102;
+    const buttonStartY = popupY + firstButtonY;
     const buttonSpacing: f32 = 56;
 
     if (widgets.button(rl.Rectangle.init(buttonX, buttonStartY, buttonWidth, buttonHeight), locale.tr("Continue", "Continuar"))) {
         return .continue_game;
     }
 
-    const pad = @import("../input.zig").gamepadActive();
+    const pad = input.gamepadActive();
     const manual = if (pad) locale.tr("Y   Handbook", "Y   Manual") else locale.tr("F1   Handbook", "F1   Manual");
     if (widgets.buttonEx(rl.Rectangle.init(buttonX, buttonStartY + buttonSpacing, buttonWidth, buttonHeight), manual, .{ .fontSize = 18, .face = theme.CatppuccinMocha.Color.green })) return .book;
     const view = if (compact) locale.tr("Expand HUD", "Expandir interface") else locale.tr("Compact HUD", "Compactar interface");
