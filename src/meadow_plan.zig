@@ -18,6 +18,22 @@ var planned: usize = 0;
 pub var width: usize = 0;
 pub var height: usize = 0;
 
+/// A choice always sets the next species. Only a sprout placed immediately
+/// costs honey. The picker, brush and actual stroke use the same decision.
+pub const Timing = enum { now, after_clear, free_growth };
+
+pub fn timing(occupied: bool, honey: f32, cost: f32) Timing {
+    if (occupied) return .after_clear;
+    return if (honey >= cost) .now else .free_growth;
+}
+
+test "plant now requires empty ground and the full price, plant next never charges" {
+    try std.testing.expectEqual(Timing.now, timing(false, 25, 25));
+    try std.testing.expectEqual(Timing.free_growth, timing(false, 24, 25));
+    try std.testing.expectEqual(Timing.after_clear, timing(true, 0, 25));
+    try std.testing.expectEqual(Timing.after_clear, timing(true, 100, 25));
+}
+
 pub fn reset() void {
     @memset(&cells, NONE);
     planned = 0;

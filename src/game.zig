@@ -1220,10 +1220,10 @@ pub const Game = struct {
                         input.consumeConfirm();
                         return;
                     }
-                    const before = self.resources.honey;
+                    const spends = self.resources.spendCount;
                     try self.paintGardenCell(self.plantMenu.tileX, self.plantMenu.tileY);
                     self.plantMenu.pickerPointer = input.pointerPos();
-                    self.plantMenu.receipt = .{ .x = self.plantMenu.tileX, .y = self.plantMenu.tileY, .flower = flower, .paid = self.resources.honey < before, .until = clock.time() + 1.6 };
+                    self.plantMenu.receipt = .{ .x = self.plantMenu.tileX, .y = self.plantMenu.tileY, .flower = flower, .paid = self.resources.spendCount != spends, .until = clock.time() + 1.6 };
                     self.plantMenu.open = false;
                     input.consumeConfirm();
                     return;
@@ -1269,7 +1269,8 @@ pub const Game = struct {
         self.book.offer(.planting);
         meadow_plan.set(x, y, flower);
         const before = self.resources.honey;
-        if (!self.world.hasFlowerAtGrid(x, y) and self.resources.spendHoney(flower.stats().plantCost)) {
+        const cost = flower.stats().plantCost;
+        if (meadow_plan.timing(self.world.hasFlowerAtGrid(x, y), before, cost) == .now and self.resources.spendHoney(cost)) {
             _ = try spawners.spawnFlower(&self.world, &self.textures, flower, x, y);
             _ = try spawners.tryMergeSuperFlower(&self.world, x, y);
             if (!self.plantMenu.open) try self.spawnSpendFeedback(before);
@@ -1290,12 +1291,15 @@ pub const Game = struct {
         const previous = self.hoverTile;
         self.hoverTile = null;
         if (self.inMenuContext()) return;
-        if (self.plantMenu.receipt) |receipt| {
-            if (clock.time() < receipt.until) {
-                meadow_overlay.drawReceipt(&self.grid, receipt.x, receipt.y, receipt.flower, receipt.paid, self.width);
-            } else self.plantMenu.receipt = null;
+        // Once the player aims again, the new preview owns this space.
+        if (self.plantMenu.suppressPreview(input.pointerPos())) {
+            if (self.plantMenu.receipt) |receipt| {
+                if (clock.time() < receipt.until) {
+                    meadow_overlay.drawReceipt(&self.grid, receipt.x, receipt.y, receipt.flower, receipt.paid, self.width);
+                }
+            }
+            return;
         }
-        if (self.plantMenu.suppressPreview(input.pointerPos())) return;
         if (!input.pointerInUi()) {
             if (self.gardenTarget()) |tile| {
                 meadow_overlay.drawClusterHighlight(&self.grid, adjacency.clusterIdAt(tile.x, tile.y));
@@ -1309,16 +1313,14 @@ pub const Game = struct {
                         .x = tile.x,
                         .y = tile.y,
                         .valid = !(tile.x == (self.gridWidth - 1) / 2 and tile.y == (self.gridHeight - 1) / 2),
-                        .occupied = self.world.hasFlowerAtGrid(tile.x, tile.y),
-                        .planned = meadow_plan.get(tile.x, tile.y) != null,
+                        .timing = meadow_plan.timing(self.world.hasFlowerAtGrid(tile.x, tile.y), self.resources.honey, cost),
                         .cost = cost,
-                        .afford = self.resources.honey >= cost,
                     }, self.width, @floatCast(rl.getTime()));
                 } else if (settings.flowerCards == .all) {
                     self.hoverTile = tile;
                     if (previous == null or !std.meta.eql(previous.?, tile)) self.hoverSince = clock.time();
                     if (clock.time() - self.hoverSince >= 0.32) {
-                        if (meadow_overlay.drawFlower(&self.world, tile.x, tile.y)) self.book.offer(.wilt);
+                        if (meadow_overlay.drawFlower(&self.world, &self.textures, tile.x, tile.y)) self.book.offer(.wilt);
                     }
                 }
             }

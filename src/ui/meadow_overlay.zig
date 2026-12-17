@@ -11,6 +11,7 @@ const utils = @import("../utils.zig");
 const format = @import("../format.zig");
 const adjacency = @import("../adjacency.zig");
 const plant_menu = @import("plant_menu.zig");
+const meadow_plan = @import("../meadow_plan.zig");
 const Grid = @import("../grid.zig").Grid;
 const Textures = @import("../textures.zig").Textures;
 const Flowers = @import("../textures.zig").Flowers;
@@ -68,13 +69,20 @@ const Row = struct {
     }
 };
 
-fn card(name: [:0]const u8, base: f32, b: adjacency.Bonus, life: ?f32, status: [:0]const u8, plan: ?Flowers) void {
+const PlantDetail = union(enum) { none, next: Flowers, price: [:0]const u8 };
+
+fn card(textures: *const Textures, name: [:0]const u8, base: f32, b: adjacency.Bonus, life: ?f32, status: [:0]const u8, detail: PlantDetail) void {
     const p = @import("../input.zig").pointerPos();
     const scale = @import("../ui_scale.zig");
     const w = 270;
     const count: i32 = @as(i32, @intFromBool(b.cluster)) + @as(i32, @intFromBool(b.pair)) + @as(i32, @intFromBool(b.meadow)) + @as(i32, @intFromBool(b.rings > 0));
-    const h: f32 = @floatFromInt(117 + 40 * @as(i32, @intFromBool(plan != null)) + 21 * count + @as(i32, if (life != null) 30 else 0));
-    const x = if (p.x + w + 34 < scale.width()) p.x + 24 else @max(250, p.x - w - 24);
+    const extra: i32 = switch (detail) {
+        .next => 40,
+        .price => 21,
+        .none => 0,
+    };
+    const h: f32 = @floatFromInt(117 + extra + 21 * count + @as(i32, if (life != null) 30 else 0));
+    const x = if (p.x + w + 34 < scale.width()) p.x + 24 else @max(8, p.x - w - 24);
     const y = std.math.clamp(p.y - h / 2, 100, @max(100, scale.height() - h - 132));
     const box = rl.Rectangle.init(x, y, w, h);
     rl.drawRectangleRounded(box, 0.1, 4, Palette.mantle);
@@ -85,10 +93,15 @@ fn card(name: [:0]const u8, base: f32, b: adjacency.Bonus, life: ?f32, status: [
     r.y += 24;
     text.draw(status, r.x + 13, r.y, 14, Palette.subtext1);
     r.y += 23;
-    if (plan) |species| {
-        text.draw(rl.textFormat(tr("Next · %s", "Próxima · %s"), .{plant_menu.flowerName(species).ptr}), r.x + 13, r.y, 14, Palette.green);
-        text.draw(tr("Free regrowth once cleared", "Rebrota grátis após a limpeza"), r.x + 13, r.y + 19, 12, Palette.subtext1);
-        r.y += 40;
+    switch (detail) {
+        .none => {},
+        .price => |price| r.add(plant_menu.timingLabel(.now), rl.textFormat(tr("%s honey", "%s de mel"), .{price.ptr}), Palette.yellow),
+        .next => |species| {
+            plant_menu.drawBloom(textures, species, x + 10, @floatFromInt(r.y - 2), 36, 0.76);
+            text.draw(rl.textFormat(tr("Next · %s", "Próxima · %s"), .{plant_menu.flowerName(species).ptr}), r.x + 49, r.y, 14, Palette.sky);
+            text.draw(tr("Free once cleared", "Grátis após a limpeza"), r.x + 49, r.y + 19, 12, Palette.subtext1);
+            r.y += 40;
+        },
     }
     r.add(locale.tr("Base pollen", "Pólen base"), rl.textFormat("%.2f", .{@as(f64, base)}), Palette.text);
     if (b.cluster) r.add(locale.tr("Cluster", "Grupo"), percent(adjacency.CLUSTER_MUL - 1), Palette.green);
@@ -110,27 +123,41 @@ fn percent(value: f32) [:0]const u8 {
     return rl.textFormat("+%.0f%%", .{@as(f64, value * 100)});
 }
 
+/// Keep the ghost in the tooltip, away from the bloom the player can click.
+fn flowerTip(textures: *const Textures, species: ?Flowers, line: [:0]const u8, detail: ?[:0]const u8, color: rl.Color) void {
+    const scale = @import("../ui_scale.zig");
+    const pointer = input.pointerPos();
+    const icon: f32 = if (species != null) 40 else 0;
+    const width: f32 = @floatFromInt(@max(text.measure(line, 15), if (detail) |d| text.measure(d, 15) else 0));
+    const w = width + 22 + icon;
+    const h: f32 = if (detail != null) 54 else if (species != null) 44 else 34;
+    const box = rl.Rectangle.init(std.math.clamp(pointer.x - w / 2, 8, scale.width() - w - 8), if (pointer.y > 175) pointer.y - h - 24 else pointer.y + 26, w, h);
+    rl.drawRectangleRounded(box, 0.2, 4, Palette.mantle);
+    if (species) |flower| plant_menu.drawBloom(textures, flower, box.x + 8, box.y + (h - 36) / 2, 36, 0.76);
+    const lines = rl.Rectangle.init(box.x + icon, box.y, w - icon, h);
+    centered(line, lines, box.y + if (detail != null) @as(f32, 9) else (h - 15) / 2, color);
+    if (detail) |d| centered(d, lines, box.y + 30, Palette.sky);
+}
+
 /// Returns whether the idle pointer is resting on a spent bloom.
-pub fn drawFlower(world: *@import("../ecs/world.zig").World, x: i32, y: i32) bool {
-    const e = world.getFlowerAtGrid(x, y) orelse return false;
+pub fn drawFlower(world: *@import("../ecs/world.zig").World, textures: *const Textures, x: i32, y: i32) bool {
+    const planned = meadow_plan.get(x, y);
+    const next = if (planned) |species| rl.textFormat(tr("Next · %s", "Próxima · %s"), .{plant_menu.flowerName(species).ptr}) else null;
+    const e = world.getFlowerAtGrid(x, y) orelse {
+        if (next) |line| flowerTip(textures, planned, line, tr("Free when it sprouts", "Vai brotar aqui · Grátis"), Palette.text);
+        return false;
+    };
     const g = world.getFlowerGrowth(e) orelse return false;
-    const planned = @import("../meadow_plan.zig").get(x, y);
     if (g.isRotten) {
-        const scale = @import("../ui_scale.zig");
-        const pointer = input.pointerPos();
         const line = if (input.gamepadActive()) tr("Withered · A to clear", "Murcha · A para limpar") else tr("Withered · Click to clear", "Murcha · Clique para limpar");
-        const w: f32 = @max(226, @as(f32, @floatFromInt(text.measure(line, 15))) + 22);
-        const box = rl.Rectangle.init(std.math.clamp(pointer.x - w / 2, 8, scale.width() - w - 8), if (pointer.y > 175) pointer.y - 78 else pointer.y + 26, w, if (planned == null) 34 else 54);
-        rl.drawRectangleRounded(box, 0.2, 4, Palette.mantle);
-        centered(line, box, box.y + 9, Palette.peach);
-        if (planned) |species| centered(rl.textFormat(tr("Next · %s", "Próxima · %s"), .{plant_menu.flowerName(species).ptr}), box, box.y + 30, Palette.green);
+        flowerTip(textures, planned, line, next, Palette.peach);
         return true;
     }
     const pos = world.getGridPosition(e) orelse return false;
     const life = if (world.getLifespan(e)) |l| std.math.clamp(1 - l.totalTimeAlive / @max(0.001, l.timeSpan), 0, 1) else null;
     const name = plant_menu.flowerName(g.flowerType);
     const status = if (g.hasPollen) locale.tr("Ready", "Pronta") else if (g.state < 4) locale.tr("Growing", "Crescendo") else locale.tr("Refilling pollen", "Repondo pólen");
-    card(if (g.isSuper) rl.textFormat("SUPER %s", .{name.ptr}) else name, g.pollenMultiplier, adjacency.bonusAt(@intFromFloat(pos.x), @intFromFloat(pos.y)), life, status, planned);
+    card(textures, if (g.isSuper) rl.textFormat("SUPER %s", .{name.ptr}) else name, g.pollenMultiplier, adjacency.bonusAt(@intFromFloat(pos.x), @intFromFloat(pos.y)), life, status, if (planned) |f| .{ .next = f } else .none);
     return false;
 }
 
@@ -143,17 +170,14 @@ pub const BrushCursor = struct {
     y: i32,
     /// Tile is a valid paint target (in bounds, not the hive).
     valid: bool,
-    /// Something already grows there (the plan still applies).
-    occupied: bool,
-    planned: bool,
+    timing: meadow_plan.Timing,
     cost: f32,
-    afford: bool,
 };
 
 /// Confirm the tile chosen before the picker opened, independent of pointer position.
 pub fn drawReceipt(grid: *const Grid, x: i32, y: i32, flower: Flowers, paid: bool, w: f32) void {
     const name = plant_menu.flowerName(flower);
-    const line = if (paid) rl.textFormat(tr("Planted %s · -%.0f honey", "Plantou %s · -%.0f mel"), .{ name.ptr, @as(f64, flower.stats().plantCost) }) else rl.textFormat(tr("Planned %s · Free", "Plano de %s · Grátis"), .{name.ptr});
+    const line = if (paid) rl.textFormat(tr("Planted %s · -%.0f honey", "Plantou %s · -%.0f mel"), .{ name.ptr, @as(f64, flower.stats().plantCost) }) else rl.textFormat(tr("Next · %s · Free", "Próxima · %s · Grátis"), .{name.ptr});
     const pos = utils.isoToXY(@floatFromInt(x), @floatFromInt(y), grid.tileWidth, grid.tileHeight, grid.offset.x, grid.offset.y, grid.scale);
     tintTile(grid, pos, rl.Color.init(166, 227, 161, 125));
     const width: f32 = @floatFromInt(text.measure(line, 15) + 22);
@@ -169,13 +193,13 @@ pub fn drawBrushCursor(grid: *const Grid, textures: *const Textures, cur: BrushC
     const pos = utils.isoToXY(@floatFromInt(cur.x), @floatFromInt(cur.y), grid.tileWidth, grid.tileHeight, grid.offset.x, grid.offset.y, grid.scale);
     if (cur.eraser or cur.remover) {
         tintTile(grid, pos, rl.Color.init(243, 139, 168, if (cur.valid) 100 else 40));
-        labelAbove(grid, cur.x, cur.y, if (cur.remover) locale.tr("Remove flower + plan", "Remover flor + plano") else locale.tr("Clear plan", "Limpar plano"), 20, C.red, 8, screenW);
+        labelAbove(grid, cur.x, cur.y, if (cur.remover) tr("Clear entire tile", "Limpar toda a célula") else tr("Cancel next flower", "Cancelar próxima flor"), 20, C.red, 8, screenW);
         return;
     }
     const brush = cur.brush orelse return;
-    const tint: rl.Color = if (!cur.valid) rl.Color.init(243, 139, 168, 120) else if (cur.afford) rl.Color.init(255, 255, 255, 170) else rl.Color.init(255, 255, 255, 110);
+    const tint: rl.Color = if (!cur.valid) rl.Color.init(243, 139, 168, 120) else if (cur.timing == .now) rl.Color.init(255, 255, 255, 170) else rl.Color.init(255, 255, 255, 110);
     tintTile(grid, pos, rl.Color.init(249, 226, 175, if (cur.valid) 80 else 30));
-    if (!cur.occupied) {
+    if (cur.timing != .after_clear) {
         const tex = textures.getFlowerTexture(brush);
         const bob = 1.5 * @sin(time * 3.0) * grid.scale / 3.0;
         const s = 2.0 * grid.scale / 3.0;
@@ -184,22 +208,28 @@ pub fn drawBrushCursor(grid: *const Grid, textures: *const Textures, cur: BrushC
         rl.drawTexturePro(tex, rl.Rectangle.init(128, 0, 32, 32), dst, rl.Vector2.init(0, 0), 0, tint);
     }
 
-    var lbuf: [96]u8 = undefined;
+    if (!cur.valid) {
+        labelAbove(grid, cur.x, cur.y, tr("Can't plant here", "Não dá para plantar aqui"), 20, C.red, 20, screenW);
+        return;
+    }
     var cbuf: [32]u8 = undefined;
+    const price = format.formatShort(cur.cost, &cbuf);
     const name = plant_menu.flowerName(brush);
-    const what = if (!cur.valid)
-        std.fmt.bufPrintZ(&lbuf, "{s}", .{locale.tr("can't plant here", "não dá para plantar aqui")}) catch name
-    else if (cur.occupied)
-        std.fmt.bufPrintZ(&lbuf, "{s} · {s}", .{ name, locale.tr("Queue · Free when clear", "Grátis ao liberar a célula") }) catch name
-    else if (cur.afford)
-        std.fmt.bufPrintZ(&lbuf, "{s} · {s} · {s}", .{ name, locale.tr("Plant now", "Plantar agora"), format.formatShort(cur.cost, &cbuf) }) catch name
-    else
-        std.fmt.bufPrintZ(&lbuf, "{s} · {s} ({s})", .{ name, locale.tr("plan only", "só o plano"), format.formatShort(cur.cost, &cbuf) }) catch name;
-    const color = if (!cur.valid) C.red else if (cur.afford or cur.occupied) C.yellow else C.peach;
-    if (cur.showCard and cur.valid and !cur.occupied) {
-        const price = rl.textFormat(locale.tr("Plant now · %s honey", "Plantar agora · %s de mel"), .{format.formatShort(cur.cost, &cbuf).ptr});
-        card(name, brush.stats().pollenMul, adjacency.preview(cur.x, cur.y, brush), null, if (cur.afford) price else rl.textFormat(locale.tr("Plan only · Need %s honey", "Só plano · Custa %s de mel"), .{format.formatShort(cur.cost, &cbuf).ptr}), null);
-    } else labelAbove(grid, cur.x, cur.y, what, 20, color, 20, screenW);
+    const label = plant_menu.timingLabel(cur.timing);
+    if (cur.timing == .after_clear) {
+        const action = rl.textFormat("%s · %s", .{ label.ptr, name.ptr });
+        flowerTip(textures, brush, action, if (cur.showCard) tr("Free once cleared", "Grátis após a limpeza") else tr("Free", "Grátis"), C.text);
+    } else if (cur.showCard) {
+        const status = if (cur.timing == .now)
+            rl.textFormat(tr("Plant now · %s honey", "Plantar agora · %s de mel"), .{price.ptr})
+        else
+            tr("Plant next · Free", "Plantar depois · Grátis");
+        card(textures, name, brush.stats().pollenMul, adjacency.preview(cur.x, cur.y, brush), null, status, if (cur.timing == .now) .none else .{ .price = price });
+    } else {
+        const amount = if (cur.timing == .now) price else tr("Free", "Grátis");
+        const line = rl.textFormat("%s · %s · %s", .{ name.ptr, label.ptr, amount.ptr });
+        labelAbove(grid, cur.x, cur.y, line, 18, if (cur.timing == .now) C.yellow else C.sky, 20, screenW);
+    }
 }
 
 const input = @import("../input.zig");
@@ -223,7 +253,7 @@ pub fn guidance(w: f32, h: f32, tool: *const plant_menu.State, intro: bool, deli
         input.registerBlock(box);
         rl.drawRectangleRounded(box, 0.2, 4, Palette.mantle);
         if (active) {
-            const name = if (tool.remover) tr("Remove flowers", "Remover flores") else if (tool.eraser) tr("Erase plans", "Apagar planos") else plant_menu.flowerName(tool.brush.?);
+            const name = if (tool.remover) tr("Remove flowers", "Remover flores") else if (tool.eraser) tr("Cancel next flower", "Cancelar próxima flor") else plant_menu.flowerName(tool.brush.?);
             centered(rl.textFormat(tr("Brush · %s", "Pincel · %s"), .{name.ptr}), box, box.y + 8, Palette.green);
             centered(if (pad) tr("Hold A to paint · B to stop", "Segure A para pintar · B para sair") else tr("Drag to paint · Esc to stop", "Arraste para pintar · Esc para sair"), box, box.y + 31, Palette.text);
         } else {

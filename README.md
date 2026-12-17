@@ -19,7 +19,9 @@ The meadow is meant to be relaxing to leave running:
 
 The sprouts need a little sunshine. Wait for flowers to open and watch the bees fly home with pollen. Each delivery makes honey. Hire another worker or try **Research → Instant Grow** to bloom a sprout automatically. A bent brown flower has retired. Click its stem or flower head with the brush put away to clear the tile and collect a little honey if you have room.
 
-- **Bees** opens the shop. **Garden** lets you pick a brush before choosing a tile. Picking a brush is free.
+- **Bees** opens the shop. **Garden** lets you pick a brush for free. Point at a tile to see what will happen.
+- **Plant now** spends the displayed honey to start a sprout on empty soil. **Plant next** reserves a flower for free. A living rose keeps producing pollen until it wilts. Clear it by hand and the tulip you picked can grow in its place. If you are short on honey, empty soil also waits for free growth.
+- Put away the brush and hover with the mouse or controller to see the next bloom in the flower card. **Cancel next flower** leaves the current flower intact. **Clear entire tile** removes both.
 - **Research** opens the honeycomb. Select a goal to see the paths leading to it and which levels are missing. The progress meter shows either the honey you need or the storage capacity the price requires.
 - **Book** opens the illustrated Beekeeper's Handbook. The seven chapters cover the first delivery, gardening, the crew, trading, seasons, research and Discoveries. Sealed pages explain how to open them. Temporary hints link to their own pages.
 - The compact toolbar is the default. **U** switches to the expanded shop and status panels. The game remembers the layout. The little dot on the book marks a new Discovery.
@@ -89,9 +91,9 @@ The new Steam rows append after the original 21. Register harvest_points and the
 
 - **F1** opens the handbook. **Tab** changes chapters. Left and right turn pages. **B** opens Discoveries and **Esc** returns to the same page.
 - **Q** toggles the compact bee shop. **G** opens the garden palette. **P** opens the picker on the tile under the cursor.
-- **Mouse** — drag the meadow to pan, scroll to zoom, click an empty tile to plant or a wilted flower to clear it. Clearing by hand preserves your plan. The Removal Brush clears both the plant and the plan.
+- **Mouse** — drag the meadow to pan, scroll to zoom, click an empty tile to plant or a wilted flower to clear it. Clearing by hand keeps the next flower. The Removal Brush cancels it too.
 - **H / Home** — recenter the hive at your current zoom. A button appears after panning or using Find.
-- **Esc / controller B** — put away the active planting brush. Planting immediately costs honey. An occupied tile keeps its flower and queues free regrowth once cleared. Reopen the picker to change or clear that plan.
+- **Esc / controller B** — put away the active planting brush. Reopen the tile picker to change or cancel the next flower.
 - **1–4 / D-pad** — hire Worker (up), Swift (left), Efficient (right) or Gardener (down) bees.
 - **Tab / LB / RB** — cycle the purchase quantity. Shift-click buys at least ten.
 - **T / Y** opens Research. On the Tree tab, click a cell or move with arrows, drag to pan, use the wheel or **+/−** to zoom and **Home** to recenter. Select a requirement to follow it. **Enter / X** performs the displayed action. **Esc / B** retraces your steps. **T / Y** closes the tree directly.

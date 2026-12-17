@@ -2,6 +2,7 @@
 
 ## 0.5.0 — The Daily Buzz (unreleased)
 
+- Plant now shows the honey cost. Plant next saves a flower for free. Put the brush away and hover with a mouse or controller to preview the next bloom.
 - The meadow starts with a compact toolbar. Open the shop when needed, see Bee TV when news breaks, or switch back with U or Pause → Change HUD. The game remembers your layout.
 - Read the illustrated Beekeeper's Handbook with F1 or Start then Y. New field notes and short optional hints follow discoveries in your garden. The notes survive both New Game and ascension.
 - Research opens on a honeycomb of all 28 upgrades. Trace prerequisites, see missing levels and capacity, and switch to Next up for a stable shopping list. Y opens it on a controller, the D-pad selects and X takes the displayed action.

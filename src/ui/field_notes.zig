@@ -14,7 +14,7 @@ pub fn entry(page: book.Page, pad: bool, available: bool) Entry {
     if (!available) return .{
         .title = tr("A sealed page", "Uma página lacrada"),
         .first = switch (page) {
-            .hybrids => tr("Plant or plan your first flower to open the hybrid recipes.", "Plante ou planeje sua primeira flor para abrir as receitas de híbridas."),
+            .hybrids => tr("Choose a flower for a tile to open the hybrid recipes.", "Escolha uma flor para uma célula para abrir as receitas de híbridas."),
             .supers => tr("Research Super Flowers. Follow the lines from Grow Speed and Grid Ring.", "Pesquise Superflores. Siga as linhas de Velocidade de Crescer e Anel da Grade."),
             .visitors => tr("Finish the first contract with 20 deliveries or meet a seasonal visitor.", "Complete o primeiro contrato com 20 entregas ou receba uma visita da estação."),
             .jelly => tr("Unlock Prestige in Research. You will need both Aura Reach and Super Flowers.", "Libere Prestígio na Pesquisa. Você vai precisar de Alcance da Aura e Superflores."),
@@ -37,15 +37,15 @@ pub fn entry(page: book.Page, pad: bool, available: bool) Entry {
             .aside = tr("Nobody is lost. Some of us are on a very long shortcut.", "Ninguém se perdeu. É só um atalho bem comprido."),
         },
         .planting => .{
-            .title = tr("Plant or plan?", "Plantar ou planejar?"),
-            .first = if (pad) tr("Press X on a tile or pick a brush in Garden. With enough honey, an empty tile gets a sprout right away.", "Aperte X na célula ou escolha um pincel no Jardim. Com mel suficiente, o espaço vazio recebe um broto na hora.") else tr("Click a tile or press G to pick a brush. With enough honey, an empty tile gets a sprout right away.", "Clique numa célula ou use G para escolher um pincel. Com mel suficiente, o espaço vazio recebe um broto na hora."),
-            .second = if (pad) tr("On occupied ground, the next flower is planned for free. Hold A to paint, B to stop. An eraser removes only the plan.", "Em solo ocupado, o plano da próxima flor é grátis. Segure A para pintar e B para sair. A borracha só apaga o plano.") else tr("On occupied ground, the next flower is planned for free. Drag to paint, Esc to stop. An eraser removes only the plan.", "Em solo ocupado, o plano da próxima flor é grátis. Arraste para pintar e use Esc para sair. A borracha só apaga o plano."),
+            .title = tr("Plant now or plant next?", "Plantar agora ou depois?"),
+            .first = if (pad) tr("Press X on a tile. Plant now spends honey to grow a sprout on empty soil. Hold A to paint, B to stop.", "Use X na célula. Plantar agora gasta mel e põe um broto no solo vazio. Segure A para pintar e B para sair.") else tr("Click a tile. Plant now spends honey to grow a sprout on empty soil. Drag to paint, Esc to stop.", "Clique na célula. Plantar agora gasta mel e põe um broto no solo vazio. Arraste para pintar e use Esc para sair."),
+            .second = tr("Plant next is free. Your rose stays until cleared, then the tulip takes its turn. Short on honey? Empty soil waits for free growth too.", "Plantar depois é grátis. A rosa fica até a limpeza. Aí é a vez da tulipa. Faltou mel? O solo vazio também espera um broto grátis."),
             .aside = tr("The tulips have a waiting list. Very exclusive.", "As tulipas têm fila de espera. Chiquérrimas."),
         },
         .wilt => .{
             .title = tr("Brown and bowing", "Curvada e marrom"),
             .first = if (pad) tr("A brown, bent flower is out of pollen. Put the brush away, point at it and press A to clear it for a little honey.", "Uma flor curva e marrom não dá mais pólen. Guarde o pincel, aponte para ela e aperte A para limpar e ganhar mel.") else tr("A brown, bent flower is out of pollen. Put the brush away and click the flower itself to clear it for a little honey.", "Uma flor curva e marrom não dá mais pólen. Guarde o pincel e clique na própria flor para limpar e ganhar mel."),
-            .second = tr("Hand clearing keeps your plan. The Removal Brush clears both flower and plan. Gardeners can learn Composting.", "A limpeza à mão mantém o plano. O Pincel de Remoção tira a flor e o plano. Jardineiras aprendem Compostagem."),
+            .second = tr("Hand clearing keeps the next flower. The Removal Brush cancels it too. Gardeners can learn Composting.", "A limpeza à mão mantém a próxima flor. O Pincel de Remoção cancela a próxima também. Jardineiras aprendem Compostagem."),
             .aside = tr("This flower has retired. Unfortunately, it forgot to leave.", "A flor se aposentou. Só esqueceu de ir embora."),
         },
         .clusters => .{

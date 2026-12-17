@@ -90,8 +90,8 @@ pub const Page = enum {
 
     pub fn tip(self: Page, pad: bool) [:0]const u8 {
         return switch (self) {
-            .wilt => if (pad) tr("Clearing with A keeps your planting plan.", "Limpar com A mantém o plano de plantio.") else tr("Clearing by hand keeps your planting plan.", "A limpeza à mão mantém o plano de plantio."),
-            .planting => tr("A plan keeps your next flower in line for free.", "O plano reserva a próxima flor de graça."),
+            .wilt => if (pad) tr("Clearing with A keeps the next flower.", "Limpar com A mantém a próxima flor.") else tr("Clearing by hand keeps the next flower.", "A limpeza à mão mantém a próxima flor."),
+            .planting => tr("Plant now costs honey. Plant next is free.", "Plantar agora custa mel. Depois é grátis."),
             .storage => tr("Full hive? Find Storage in Research.", "Colmeia cheia? Veja Armazém na Pesquisa."),
             .seasons => tr("Butterflies refill pollen 50% faster.", "Com borboletas, o pólen volta 50% mais rápido."),
             .supers => tr("Plant four of a kind in a square for a SUPER.", "Quatro flores iguais em quadrado viram uma SUPER."),
