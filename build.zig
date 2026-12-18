@@ -13,6 +13,17 @@ pub fn build(b: *std.Build) void {
     const raygui = raylib_dep.module("raygui"); // raygui module
     const raylib_artifact = raylib_dep.artifact("raylib"); // raylib C library
 
+    // Cross builds inherit raylib's framework names, but the static library's
+    // search paths stop at its C compiler. Reuse its pinned SDK at final link.
+    if (target.result.os.tag == .macos and !target.query.isNativeOs()) {
+        const c_module = raylib_artifact.root_module;
+        for (c_module.include_dirs.items) |dir| switch (dir) {
+            .framework_path_system => |path| raylib.addSystemFrameworkPath(path),
+            else => {},
+        };
+        for (c_module.lib_paths.items) |path| raylib.addLibraryPath(path);
+    }
+
     // Add a module for the sprites
     const sprites_module = b.addModule("sprites", .{
         .root_source_file = b.path("sprites/sprite_index.zig"),
@@ -33,6 +44,7 @@ pub fn build(b: *std.Build) void {
     const build_options = b.addOptions();
     build_options.addOption([]const u8, "version", version);
     build_options.addOption(bool, "show_debug", show_debug);
+    build_options.addOption(bool, "beta", b.option(bool, "beta", "Daily Buzz beta with isolated saves and local achievements") orelse false);
     const build_options_module = build_options.createModule();
 
     const exe = b.addExecutable(.{
@@ -100,6 +112,7 @@ pub fn build(b: *std.Build) void {
     // utils.zig (grid-math tests) uses raylib types.
     lib_unit_tests.root_module.linkLibrary(raylib_artifact);
     lib_unit_tests.root_module.addImport("raylib", raylib);
+    lib_unit_tests.root_module.addImport("sprites", sprites_module);
     lib_unit_tests.root_module.addImport("build_options", build_options_module);
 
     const run_lib_unit_tests = b.addRunArtifact(lib_unit_tests);

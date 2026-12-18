@@ -4,7 +4,7 @@ Buzzness Tycoon is a simple game that I'm working on to learn Zig and have an ex
 
 ## Concept
 
-A chill, cozy idle game. On an isometric floating meadow, bees drift between flowers gathering pollen and carrying it back to the hive to make honey. Spend honey in the shop and upgrade tree to unlock faster bees, bigger grids, labs, and prestige — then sit back and watch the little world hum along.
+A chill, cozy idle game. On an isometric floating meadow, bees drift between flowers gathering pollen and carrying it back to the hive to make honey. Spend honey on bees and Research to unlock faster bees, bigger grids, labs, and prestige — then sit back and watch the little world hum along.
 
 ## Ambience & feel
 
@@ -13,13 +13,58 @@ The meadow is meant to be relaxing to leave running:
 - **Day/night cycle** — a slow (~5 min) dawn → day → dusk → night loop with a gradient sky, drifting clouds, a rising/setting sun, a soft moon and a twinkling star field. The whole scene is lit by the current time of day.
 - **A living world** — bees bob and buzz with soft shadows, flowers sway in the breeze and cast shadows, the hive gently breathes, and pollen-laden bees glow.
 - **Fireflies** — daytime pollen dust warms into glowing fireflies at night.
-- **Procedural audio** — a gentle synthesized music-box loop plus soft pentatonic chimes when honey is delivered. No sample assets; it's all generated at startup.
+- **Procedural audio** — the meadow plays a different tune each season. Listen for glass bells when butterflies visit and gentler arrangements at night and in the rain. [Hear all four seasons](docs/daily-buzz/meadow-suite.m4a).
+
+## First jar of honey
+
+The sprouts need a little sunshine. Wait for flowers to open and watch the bees fly home with pollen. Each delivery makes honey. Hire another worker or try **Research → Instant Grow** to bloom a sprout automatically. A bent brown flower has retired. Click its stem or flower head with the brush put away to clear the tile and collect a little honey if you have room.
+
+- **Bees** opens the shop. **Garden** lets you pick a brush for free. Point at a tile to see what will happen.
+- **Plant now** spends the displayed honey to start a sprout on empty soil. **Plant next** reserves a flower for free. A living rose keeps producing pollen until it wilts. Clear it by hand and the tulip you picked can grow in its place. If you are short on honey, empty soil also waits for free growth.
+- Put away the brush and hover with the mouse or controller to see the next bloom in the flower card. **Cancel next flower** leaves the current flower intact. **Clear entire tile** removes both.
+- **Research** opens the honeycomb. Select a goal to see the paths leading to it and which levels are missing. The progress meter shows either the honey you need or the storage capacity the price requires.
+- **Book** opens the illustrated Beekeeper's Handbook. The seven chapters cover the first delivery, gardening, the crew, trading, seasons, research and Discoveries. Sealed pages explain how to open them. Temporary hints link to their own pages.
+- The compact toolbar is the default. **U** switches to the expanded shop and status panels. The game remembers the layout. The little dot on the book marks a new Discovery.
+
+## The Daily Buzz
+
+Open the newspaper with **J** or the **Bee TV** button at the top of the meadow. **Esc** or **J** closes it. The colony and the calendar continue while you read. **F6** starts a slow camera tour. Press **Space** to hold or resume the shot and **F6** again to return to your original view. Press **I** once to open a fixed bee card. Use **Previous** and **Next** or the left and right arrow keys to browse. **I** or **Esc** closes the card. Nicknames follow simulation slots and can change as bees come and go.
+
+Spring petals, summer sunshine, autumn leaves and winter snow rotate every five minutes of simulation. Each season has a little routine.
+
+| Seconds into the season | What's happening |
+| --- | --- |
+| 15–65 | Butterflies cross the meadow. Spent pollen refills 50% faster, stacking with showers and Super Bloom. |
+| 95–155 | The traveling beetle gives 20% off studio upgrades and sells a 15% honey bonus for 25 honey. |
+| 205–265 | Show the queen your completed neighborhood contract in Market for an extra reputation point and 10% more honey. |
+
+Twenty deliveries automatically complete the seasonal contract. The first three reputation points add cottages. Each of three studio levels adds 5% to deliveries. Studio and visitor bonuses add together, then multiply other boosts. Visitor bonuses expire at the end of the season. Ascending keeps reputation and resets the market, studio and calendar.
+
+- **Market** trades one optional stock in honey. Quotes follow a repeating cycle every 30 seconds. Hold up to ten shares, with no debt. Selling needs enough free storage and never counts as bee income.
+- **Flowers** illustrates eight varieties. Leave one unplanned cell between a tulip and a rose or poppy along either grid axis. Natural reseeding there yields a pink or red tulip respectively.
+- **Colony** shows lifetime production and the last 60 seconds of income. **Archive** saves the eight most recent bulletins.
+- **Today** welcomes returning players after a minute away. A hive with bees earns an estimate of 10% of the last saved honey rate for up to one hour, limited by storage. No offline bee deaths or missed deadlines. The calendar resumes where you left it.
+
+## Bee TV
+
+Bea Buzz, Bud Bloom, Polly Pollen and weather reporter Misty report on the hive. Between stories, the compact HUD shows the season. Rest the pointer over Bee TV to preview the ticker and the next vote or delivery challenge. Forecasts, events and bulletins bring back the news strip automatically. Hover over the ticker to pause the headlines. Hover over the animated portrait or station logo to see the cast. Bea hosts viewer votes, Bud covers golden flowers, and Polly calls the Hive Challenge. After 45 seconds in the meadow, a viewer vote interrupts the broadcast. Pick one bonus within 25 seconds using the mouse or controller cursor.
+
+- **Honey Rush** gives 50% more honey per delivery for 20 seconds.
+- **Super Bloom** doubles growth and pollen refill for 20 seconds, stacking with rain.
+
+Skipping a vote costs nothing. The next vote starts 150 meadow seconds after the offer or bonus ends. Golden flower alerts pause this countdown. Offers wait while menus are open. Active boosts follow simulation time. Broadcasts reset on ascension or restart.
+
+### Special broadcasts
+
+- **Golden Flower Alert** appears every 100–200 meadow seconds, waiting for other events to finish. Select Find to center the camera, then pick the glowing flower within 12 seconds. It pays one minute of current income with a minimum of 100 honey, limited to available storage. If storage is full, spend honey first.
+- **Rainbow flowers** queue after a shower and pay 25% more than a golden flower. Both wait for the event panel.
+- **Hive Challenge** starts 30 meadow seconds after a vote or its boost ends. Make two deliveries per bee in the starting swarm (capped at two per existing flower, minimum three total) within 45 seconds to win both boosts for 20 seconds. Only bee deliveries with the meadow open count. Missing the target costs nothing.
 
 ## Meadow bonuses
 
 In Options → General → Flower cards, choose All (default), Planting (previews only), or Off (keep the price without the stats). Hover a flower to see its life, pollen supply and yield after placement bonuses. The preview excludes bee and lab multipliers. A planting brush previews the layout before planting. Gold tiles mark a connected group of three or more flowers of one kind.
 
-A daily shower runs from phase 0.38 to 0.48. During rain, growth and pollen replenishment are 25% faster. Storage adds two honey sheds and a second storey at level 5. Honey Doubler powers a windmill, Lab Aura adds a glass tower, and your first ascension unlocks a permanent crown. Each addition reflects its own upgrade, so rebuilding after ascension leaves the crown in place. Returning bees have short golden trails at close zoom, limited to 32 carriers and disabled above 512 simulated bees. Large swarms show a representative sample of up to 256–4,096 bees depending on zoom and window size. This only affects rendering.
+Bee TV scrolls hive news and tips below the honey meter. Its weather panel shows a 15-second forecast before each daily shower, then counts down the remaining rain time. Showers last 30 seconds on a normal five-minute day. During rain, growth and pollen replenishment are 25% faster. Storage adds two honey sheds and a second storey at level 5. Honey Doubler powers a windmill, Lab Aura adds a glass tower, and your first ascension unlocks a permanent crown. Each addition reflects its own upgrade, so rebuilding after ascension leaves the crown in place. Returning bees have short golden trails at close zoom, limited to 32 carriers and disabled above 512 simulated bees. Large swarms show a representative sample of up to 256–4,096 bees depending on zoom and window size. This only affects rendering.
 
 ## Royal Harvest
 
@@ -31,16 +76,37 @@ The new Steam rows append after the original 21. Register harvest_points and the
 
 ## Controls
 
-- **Mouse** — drag the meadow to pan, scroll to zoom, click an empty tile to plant or a rotten flower to clear it.
-- **1–4 / D-pad** — quick-buy Worker, Swift, Efficient, or Gardener bees.
-- **Tab / LB / RB** — cycle the purchase quantity; Shift-click buys at least ten.
-- **T / Y** — open the upgrade tree. Select a node to inspect its effect, requirements, and level cap; buy from the details panel. Named branch buttons jump to a readable view. Drag/right stick pans; wheel/triggers zoom; Home or Fit shows the overview.
+### Steam Deck and controllers
+
+- **Start** pauses. Press **Y** in pause to read the handbook or **X** to switch HUD layouts. In the book, **LB/RB** changes chapters, **D-pad left/right** turns pages and **X** opens Discoveries. **B** retraces the way you came.
+- In the meadow, **Y** opens Research. Move between cells with the **D-pad**, zoom with **LT/RT**, pan with the **right stick** and recenter with **R3**. **A** selects under the cursor. **X** performs the action shown, which can buy a level or follow a missing requirement. **View** jumps to Prestige. **B** goes back.
+- **X** opens the flower picker on a tile. Over the toolbar or sky it opens the brush palette. Hold **A** to paint and press **B** to put the brush away. Press **A** on a wilted flower with the brush stowed to clear it.
+- **View / Select** opens or closes The Daily Buzz. **LB / RB** cycle tabs, **D-pad** moves focus, **A** selects and **B** closes the paper. While reading, the D-pad moves through controls without hiring bees.
+- **L3** toggles bee inspection. Use **LB/RB** or **D-pad left/right** to browse bees. **B** or **L3** exits. **R3** toggles cinematic mode. **Y** holds or resumes the camera. **B** or **A** also restores the HUD.
+- Prefer to avoid stick clicks? Open **Daily Buzz → Colony** and select **Inspect bees** or **Cinematic** with **A**.
+- **View → Today** pauses the active vote or flower timer and focuses the event. For a vote, choose with **left/right** and press **A**. For a rare flower, press **A** to center the camera and cursor, release, then press **A** again to collect. If storage is full, use **RB** to open Market, spend honey, then **LB** to return.
+- Use the **left stick** or Deck right trackpad to point at Bee TV votes, the station logo or **Find**. Select with **A** or click the trackpad. The Bee TV button opens the paper.
+
+### Other shortcuts
+
+- **F1** opens the handbook. **Tab** changes chapters. Left and right turn pages. **B** opens Discoveries and **Esc** returns to the same page.
+- **Q** toggles the compact bee shop. **G** opens the garden palette. **P** opens the picker on the tile under the cursor.
+- **Mouse** — drag the meadow to pan, scroll to zoom, click an empty tile to plant or a wilted flower to clear it. Clearing by hand keeps the next flower. The Removal Brush cancels it too.
+- **H / Home** — recenter the hive at your current zoom. A button appears after panning or using Find.
+- **Esc / controller B** — put away the active planting brush. Reopen the tile picker to change or cancel the next flower.
+- **1–4 / D-pad** — hire Worker (up), Swift (left), Efficient (right) or Gardener (down) bees.
+- **Tab / LB / RB** — cycle the purchase quantity. Shift-click buys at least ten.
+- **T / Y** opens Research. On the Tree tab, click a cell or move with arrows, drag to pan, use the wheel or **+/−** to zoom and **Home** to recenter. Select a requirement to follow it. **Enter / X** performs the displayed action. **Esc / B** retraces your steps. **T / Y** closes the tree directly.
+- **Tab / LB / RB** switches research tabs. **Next up** keeps rows in place as prices change and appends new unlocks. Reopen the tab to sort by price. Scroll or use up/down to browse the list.
+- **Prestige** in Research shows the route to unlocking it or opens the Royal Shop and an ascension preview. On narrow screens switch between the two panels with **Tab / LB / RB**. Ascending asks for confirmation.
 - **B** — open the Discoveries achievement book. Scroll/right stick browses it. Click a filter or use Tab / LB / RB to cycle through All, Remaining, and Found.
-- **WASD / arrows / right stick** — pan; **+/− / triggers** — zoom.
-- **Esc / controller B** — close the current menu or open pause; **Start** pauses from the meadow.
+- **WASD / arrows / right stick** — pan. **+/− / triggers** zoom.
+- **Esc / controller B** — close the current menu or open pause. **Start** pauses from the meadow.
 - **N** — mute / unmute audio.
 - **Alt+Enter** — toggle fullscreen.
 - **Cmd/Ctrl + / − / 0** — adjust/reset UI scale. Options also includes language, display mode, sound, and controller settings.
+
+New Game replaces the current save, including Prestige progress and Royal Jelly. Discoveries, lifetime counters, handbook notes and HUD preferences carry across runs.
 
 The game captures an autosave every 10 seconds and writes it in the background. Pausing, ascending, and closing finish any pending write before saving the latest progress. Save
 data is stored in the platform user-data directory so Steam installs and game
@@ -51,11 +117,11 @@ the system locale, and can be changed from the title screen or pause menu.
 
 Flowers: Rose, Tulip, Dandelion, Pink Tulip, Poppy, Hyacinth, Red Tulip, and Iris. The original three keep their save IDs and artwork; the additions use a pixel-preserving Catppuccin Mocha remap. See [flower artwork workflow](docs/flower-artwork.md).
 
-Dev/debug env vars: `BT_WINDOWED=1` launches in a window instead of fullscreen; `BT_AUTOPLAY=1` skips the title screen; `BT_LANG=pt-BR` overrides locale detection; `BT_SAVE_PATH=/path/to/save.txt` overrides the save location; `BT_PHASE=0..1` freezes the time of day; `BT_SHOOT=N` renders N frames, writes `bt_shot.png`, then exits; `BT_UI_SCALE=X` pins the UI scale factor (in framebuffer pixels), bypassing auto-fit and the saved preference.
+For development, use a throwaway `BT_SAVE_PATH`. Set `BT_WINDOWED=1` and `BT_AUTOPLAY=1` to go straight to the meadow. `BT_LANG=pt_BR` overrides the language, `BT_PHASE=0..1` freezes the time of day, and `BT_UI_SCALE=X` sets a scale in framebuffer pixels. `BT_SHOOT=N` writes `bt_shot.png` after N frames and exits. For UI captures, use one of `BT_BOOK=wilt`, `BT_OPEN_TREE=1`, `BT_SHOP=1` or `BT_EXPANDED=1`.
 
 ## Screenshot
 
-![Buzzness Tycoon Screenshot](.github/game.png)
+![The compact meadow during a butterfly migration](docs/daily-buzz/compact-meadow.png)
 
 ## Build
 
@@ -75,3 +141,11 @@ Or:
 zig build 
 ./zig-out/bin/buzzness-tycoon.exe # or only buzzness-tycoon if in unix
 ```
+
+## Daily Buzz beta
+
+Pull requests targeting main produce a `daily-buzz-beta-PR…` archive in the Build Binaries workflow. Extract the archive for your platform. These GitHub artifacts are accessible to signed-in GitHub users with repository read access. PR builds cross-compile the Apple Silicon beta on Linux with the frameworks pinned by raylib. Main and tagged releases still use native macOS builds. No release or Steam deployment runs on a PR.
+
+The title and pause menu show the beta build ID. Beta progress uses a separate file ending in `.daily-buzz`, including when overriding `BT_SAVE_PATH`. Steam achievements and stats stay local in beta builds. Pause and select **Feedback on GitHub** to open a public issue draft. Include the build ID, controls, what happened and what you expected. Review before submitting.
+
+To build locally with Zig 0.16.0, run `zig build -Dbeta=true -Dversion=PR92-local -Doptimize=ReleaseFast --prefix zig-out/beta`. Normal builds default to the original save and Steam integration.

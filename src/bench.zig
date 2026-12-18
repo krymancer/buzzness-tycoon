@@ -45,7 +45,7 @@ pub fn main(init: std.process.Init) !void {
     world.bees.meadow = .{ .offset = offset, .scale = scale, .width = gridSize, .height = gridSize };
 
     const dummy = rl.Texture{ .id = 0, .width = 32, .height = 32, .mipmaps = 1, .format = .uncompressed_r8g8b8a8 };
-    const textures = Textures{ .bee = dummy, .rose = dummy, .dandelion = dummy, .tulip = dummy, .beehive = dummy, .roseGray = dummy, .dandelionGray = dummy, .tulipGray = dummy };
+    const textures = Textures{ .bee = dummy, .rose = dummy, .dandelion = dummy, .tulip = dummy, .beehive = dummy, .wilted = dummy };
 
     const center: f32 = @floatFromInt((gridSize - 1) / 2);
     const hive = try world.createEntity();
@@ -95,7 +95,7 @@ pub fn main(init: std.process.Init) !void {
     for (0..frames) |_| {
         var frameHoney: f32 = 0;
         try lifespan_system.update(&world, DT);
-        try flower_growth_system.update(&world, DT, 1);
+        try flower_growth_system.update(&world, DT, 1, false);
         try bee_ai_system.update(.{
             .world = &world,
             .deltaTime = DT,
@@ -111,7 +111,7 @@ pub fn main(init: std.process.Init) !void {
             .nightFactor = 0.0,
             .frameHoneyGain = &frameHoney,
         });
-        try flower_spawning_system.update(&world, DT, offset, scale, gridSize, gridSize, textures);
+        try flower_spawning_system.update(&world, DT, offset, scale, gridSize, gridSize, textures, null);
         try world.processDestroyQueue();
         honey += frameHoney;
     }

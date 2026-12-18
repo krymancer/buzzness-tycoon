@@ -5,7 +5,8 @@ const utils = @import("../../utils.zig");
 const theme = @import("../../theme.zig");
 const clock = @import("../../clock.zig");
 const ui_scale = @import("../../ui_scale.zig");
-const input = @import("../../input.zig");
+const wilt = @import("../../wilt.zig");
+const Growth = @import("../components.zig").FlowerGrowth;
 const Hive = @import("../../meadow_art.zig").Hive;
 const grid_mod = @import("../../grid.zig");
 const Textures = @import("../../textures.zig").Textures;
@@ -24,6 +25,7 @@ const FlowerRenderData = struct {
     /// slot stays valid for as long as the entity lives — and any spawn or
     /// removal bumps the world's flower generation, which rebuilds the list.
     growthIdx: usize,
+    lifeIdx: ?usize,
     spriteIdx: usize,
 };
 
@@ -52,6 +54,7 @@ test "bee budget scales with projected area and stays bounded" {
     try std.testing.expectEqual(MAX_BEES, spriteBudget(3840, 2160, 1));
 }
 const BeeRenderData = struct {
+    bob: f32,
     x: f32,
     y: f32,
     carryingPollen: bool,
@@ -109,6 +112,7 @@ fn rebuildFlowerList(world: *World, gridOffset: rl.Vector2, gridScale: f32) void
             .sortKey = gridPos.x + gridPos.y + superOffset * 2,
             .isSuper = isSuper,
             .growthIdx = growthIdx,
+            .lifeIdx = world.entityToLifespan.get(entity),
             .spriteIdx = spriteIdx,
         };
         flowerCount += 1;
@@ -136,6 +140,13 @@ const BeehiveCache = struct {
     scale: f32,
 };
 var cachedBeehive: ?BeehiveCache = null;
+var drawnHive: ?struct { variant: Hive, rect: rl.Rectangle } = null;
+
+/// Use the exact frame and breathing scale under the pointer on release.
+pub fn hitHive(point: rl.Vector2) bool {
+    const drawn = drawnHive orelse return false;
+    return drawn.variant.contains(drawn.rect, point);
+}
 
 // Soft-disc textures for ground shadows and pollen glows (lazily created).
 // Shadows/glows used to be immediate-mode triangle fans (DrawEllipse is 108
@@ -162,12 +173,68 @@ fn discTexture(slot: *?rl.Texture, density: f32) ?rl.Texture {
 
 pub fn resetCaches() void {
     cachedBeehive = null;
+    drawnHive = null;
     beeRenderCount = 0;
     flowerCount = 0;
     flowerListGen = 0;
 }
 
-pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl.Color, auraLevel: u16, auraReach: f32, hive: Hive, textures: *const Textures) !void {
+fn flowerSway(growth: Growth, x: f32, y: f32, time: f32) f32 {
+    if (growth.isRotten) return 0;
+    const phase = x * 1.7 + y * 0.9;
+    const bend = if (growth.landing > 0) 12 * growth.landing * @sin((1 - growth.landing) * 7) else 0;
+    return @sin(time * 0.9 + phase) * 2.6 * (growth.state / 4.0) + bend;
+}
+
+// Undo drawSpriteAtGridPosition's bottom-centre rotation and zoom.
+fn flowerHit(mask: *const Textures.Mask, dx: f32, dy: f32, pixel: f32, degrees: f32) bool {
+    const angle = std.math.degreesToRadians(degrees);
+    const x = 16 + (dx * @cos(angle) + dy * @sin(angle)) / pixel;
+    const y = 32 + (dy * @cos(angle) - dx * @sin(angle)) / pixel;
+    if (x < 0 or x >= 32 or y < 0 or y >= 32) return false;
+    return mask.isSet(@as(usize, @intFromFloat(y)) * 32 + @as(usize, @intFromFloat(x)));
+}
+
+// Use the renderer's depth order, including SUPER offsets. Only examine
+// rows within one maximum sprite diagonal of the pointer (48 at scale 1).
+pub fn pickFlower(world: *World, offset: rl.Vector2, scale: f32, point: rl.Vector2, time: f32) ?grid_mod.Tile {
+    cachedScreenWidth = ui_scale.width();
+    cachedScreenHeight = ui_scale.height();
+    if (!flowerListValid(world, offset, scale)) rebuildFlowerList(world, offset, scale);
+    return pickVisible(world, offset, scale, point, time);
+}
+
+fn pickVisible(world: *World, offset: rl.Vector2, scale: f32, point: rl.Vector2, time: f32) ?grid_mod.Tile {
+    const limit = (point.y - offset.y) / (8 * scale) - 1 + 6;
+    var lo: usize = 0;
+    var hi = flowerCount;
+    while (lo < hi) {
+        const mid = lo + (hi - lo) / 2;
+        if (flowerList[mid].sortKey <= limit) lo = mid + 1 else hi = mid;
+    }
+    while (lo > 0) {
+        lo -= 1;
+        const f = flowerList[lo];
+        if (f.sortKey < limit - 12) break;
+        const pos = utils.isoToXY(f.gridX, f.gridY, 32, 32, offset.x, offset.y, scale);
+        const dx = point.x - (pos.x + 16 * scale);
+        if (@abs(dx) > 48 * scale) continue;
+        const dy = point.y - (pos.y + 8 * scale);
+        const g = world.flowerGrowths.items[f.growthIdx];
+        const sprite = world.sprites.items[f.spriteIdx];
+        const pixel = sprite.scale * (if (g.isRotten) @as(f32, 0.92) else 1) * (scale / 3);
+        const mask = if (g.isRotten)
+            &Textures.wiltMasks[wilt.frame(g.flowerType)]
+        else
+            &Textures.masks[@intFromEnum(g.flowerType)][@intFromFloat(g.state)];
+        if (flowerHit(mask, dx, dy, pixel, flowerSway(g, f.gridX, f.gridY, time))) {
+            return .{ .x = @intFromFloat(f.gridX), .y = @intFromFloat(f.gridY) };
+        }
+    }
+    return null;
+}
+
+pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl.Color, auraLevel: u16, auraReach: f32, hive: Hive, textures: *const Textures, hover: ?grid_mod.Tile) !void {
     const beeTexture = textures.bee;
     cachedScreenWidth = ui_scale.width();
     cachedScreenHeight = ui_scale.height();
@@ -191,11 +258,17 @@ pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl
         }
     }
 
+    const hoverX: f32 = if (hover) |tile| @floatFromInt(tile.x) else -1;
+    const hoverY: f32 = if (hover) |tile| @floatFromInt(tile.y) else -1;
+
     if (cachedBeehive) |bh| {
         // Lab: Aura — expanding rings on the ground so the buff is visible.
         if (auraLevel > 0) drawAuraPulse(bh.gridX, bh.gridY, gridOffset, gridScale, auraLevel, auraReach, time);
         // Soft ground shadow + a gentle "breathing" pulse so the hive feels alive.
         drawGroundShadow(bh.gridX, bh.gridY, gridOffset, gridScale, 0.6, 0.28);
+        if (hoverX == bh.gridX and hoverY == bh.gridY) {
+            drawTargetRing(bh.gridX, bh.gridY, gridOffset, gridScale, time, rl.Color.init(255, 232, 161, 215));
+        }
         const pulse = bh.scale * (1.0 + 0.03 * @sin(time * 1.4));
         drawBeehiveAtGridPosition(bh, pulse, hive, gridOffset, gridScale, worldTint, time);
     }
@@ -203,11 +276,6 @@ pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl
     if (!flowerListValid(world, gridOffset, gridScale)) rebuildFlowerList(world, gridOffset, gridScale);
     const growths = world.flowerGrowths.items;
     const sprites = world.sprites.items;
-
-    // Cell under the mouse, for the rotten-flower hover hint.
-    const mouseIso = utils.xyToIso(input.pointerPos().x, input.pointerPos().y, 32, 32, gridOffset.x, gridOffset.y, gridScale);
-    const hoverX: f32 = @floor(mouseIso.x);
-    const hoverY: f32 = @floor(mouseIso.y);
 
     // Plan ghosts: the planned type, translucent, on every empty planned
     // cell — the blueprint the meadow is growing into.
@@ -245,30 +313,19 @@ pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl
         const sprite = sprites[flowerData.spriteIdx];
         const source = rl.Rectangle.init(growth.state * sprite.width, 0, sprite.width, sprite.height);
 
-        // Grown flowers are taller → they sway more. Per-flower phase from
-        // grid position keeps the meadow from swaying in lockstep.
-        const growthFrac = growth.state / 4.0;
         const phase = flowerData.gridX * 1.7 + flowerData.gridY * 0.9;
-        const bend = if (growth.landing > 0) 12 * growth.landing * @sin((1 - growth.landing) * 7) else 0;
-        const sway = @sin(time * 0.9 + phase) * 2.6 * growthFrac + bend;
+        const sway = flowerSway(growth, flowerData.gridX, flowerData.gridY, time);
 
         if (growth.isRotten) {
-            // Withered: the pre-baked grayscale sheet, a touch darker and
-            // slumped, no sway. Hovering brightens it and shows a clear-me
-            // ring so the player learns it's clickable.
             const anchorX = flowerData.gridX - (if (flowerData.isSuper) @as(f32, 0.5) else 0.0);
             const anchorY = flowerData.gridY - (if (flowerData.isSuper) @as(f32, 0.5) else 0.0);
             const span: f32 = if (flowerData.isSuper) 2 else 1;
             const hovered = hoverX >= anchorX and hoverX < anchorX + span and hoverY >= anchorY and hoverY < anchorY + span;
-            const dim: f32 = if (hovered) 1.0 else 0.7;
-            const tint = rl.Color.init(
-                @intFromFloat(@as(f32, @floatFromInt(worldTint.r)) * dim),
-                @intFromFloat(@as(f32, @floatFromInt(worldTint.g)) * dim),
-                @intFromFloat(@as(f32, @floatFromInt(worldTint.b)) * dim),
-                worldTint.a,
-            );
-            if (hovered) drawClearHint(flowerData.gridX, flowerData.gridY, gridOffset, gridScale, time);
-            drawSpriteAtGridPosition(textures.grayFor(growth.flowerType), flowerData.gridX, flowerData.gridY, source, sprite.scale * 0.92, tint, gridOffset, gridScale, 0);
+            if (hovered) drawTargetRing(flowerData.gridX, flowerData.gridY, gridOffset, gridScale, time, rl.Color.init(243, 139, 168, 220));
+            const dry = rl.Rectangle.init(@floatFromInt(wilt.frame(growth.flowerType) * 32), if (hovered) 32 else 0, 32, 32);
+            drawSpriteAtGridPosition(textures.wilted, flowerData.gridX, flowerData.gridY, dry, sprite.scale * 0.92, if (hovered) rl.Color.white else worldTint, gridOffset, gridScale, 0);
+            if (gridScale >= 1.2 and @mod(time + phase * 7, 29) < 1.8)
+                drawVisitor(flowerData, gridOffset, gridScale, sprite.scale, time + phase);
             continue;
         }
 
@@ -280,6 +337,18 @@ pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl
         }
 
         drawSpriteAtGridPosition(sprite.texture, flowerData.gridX, flowerData.gridY, source, sprite.scale, worldTint, gridOffset, gridScale, sway);
+        if (growth.state == 4) {
+            if (flowerData.lifeIdx) |idx| {
+                const life = world.lifespans.items[idx];
+                const t = @mod(time + phase, 5.0);
+                if (life.totalTimeAlive >= 0.85 * life.timeSpan and t < 1.6) {
+                    const pos = utils.isoToXY(flowerData.gridX, flowerData.gridY, 32, 32, gridOffset.x, gridOffset.y, gridScale);
+                    const p = sprite.scale * gridScale / 3;
+                    const petal = rl.Rectangle.init(pos.x + 16 * gridScale + (5 + 3 * @sin(t * 4)) * p, pos.y + 8 * gridScale - (22 - t * 13) * p, p * 3, p * 2);
+                    rl.drawRectanglePro(petal, rl.Vector2.init(p, p), t * 160, rl.fade(rl.getColor(0xffd696ff), @min(1, 2 * (1.6 - t))));
+                }
+            }
+        }
     }
 
     // The golden flower: a glowing gold rose that pulses while its timer
@@ -296,15 +365,21 @@ pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl
             drawDisc(disc, cx, cy - 10 * gridScale / 3.0, r, r * 0.7, rl.Color.init(255, 226, 120, @intFromFloat(120 + 80 * pulse)));
         }
         const bob = @sin(time * 4.0) * 3.0 * gridScale / 3.0;
-        const gold = rl.Color.init(255, 222, 96, 255);
-        drawSpriteAtGridPosition(textures.rose, gx, gy, rl.Rectangle.init(128, 0, 32, 32), 2.4 + 0.2 * pulse, gold, gridOffset, gridScale, bob);
+        const gold = if (golden_flower.rainbow) rl.colorFromHSV(@mod(time * 96, 360), 0.68, 1) else rl.Color.init(255, 222, 96, 255);
+        drawSpriteAtGridPosition(if (golden_flower.rainbow) textures.getFlowerTexture(.iris) else textures.rose, gx, gy, rl.Rectangle.init(128, 0, 32, 32), 2.4 + 0.2 * pulse, gold, gridOffset, gridScale, bob);
+        if (golden_flower.rainbow) {
+            for (0..8) |i| {
+                const angle = time * 2 + @as(f32, @floatFromInt(i)) * 0.785398;
+                rl.drawCircleV(.{ .x = cx + 16 * gridScale * @cos(angle), .y = cy - 9 * gridScale + 14 * gridScale * @sin(angle) }, @max(2, gridScale * 1.4), rl.colorFromHSV(@as(f32, @floatFromInt(i)) * 45, 0.6, 1));
+            }
+        }
         // Timer ring.
         const frac = std.math.clamp(golden_flower.lifeLeft / golden_flower.LIFETIME, 0, 1);
         const rr = 22 * gridScale / 3.0 * 2.0;
         rl.drawRing(rl.Vector2.init(cx, cy - 20 * gridScale / 3.0), rr - 2.5, rr, -90, -90 + 360 * frac, 40, rl.Color.init(255, 240, 180, 230));
     }
 
-    buildBeeRenderList(world, gridScale);
+    buildBeeRenderList(world, gridScale, time);
 
     {
         const texture = beeTexture;
@@ -322,8 +397,7 @@ pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl
         if (discTexture(&shadowDiscTex, SHADOW_DENSITY)) |disc| {
             for (0..beeRenderCount) |i| {
                 const bee = beeRenderList[i];
-                const phase = @as(f32, @floatFromInt(i)) * 0.7;
-                const bob = @sin(time * 2.0 + phase) * 2.2 * beeScale;
+                const bob = bee.bob;
                 const cx = bee.x + 16 * beeScale;
                 const lift = std.math.clamp(-bob / (3.0 * beeScale), -1.0, 1.0);
                 const shadowScale = 1.0 - 0.25 * lift;
@@ -337,8 +411,7 @@ pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl
             for (0..beeRenderCount) |i| {
                 const bee = beeRenderList[i];
                 if (!bee.carryingPollen) continue;
-                const phase = @as(f32, @floatFromInt(i)) * 0.7;
-                const bob = @sin(time * 2.0 + phase) * 2.2 * beeScale;
+                const bob = bee.bob;
                 const cx = bee.x + 16 * beeScale;
                 const r = 16 * beeScale;
                 drawDisc(disc, cx, bee.y + bob + 14 * beeScale, r, r, rl.Color.init(255, 226, 120, 90));
@@ -373,7 +446,7 @@ pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl
         for (0..beeRenderCount) |i| {
             const bee = beeRenderList[i];
             const phase = @as(f32, @floatFromInt(i)) * 0.7;
-            const bob = @sin(time * 2.0 + phase) * 2.2 * beeScale;
+            const bob = bee.bob;
             const buzz = 1.0 + 0.06 * @sin(time * 26.0 + phase);
             const drawScale = beeScale * buzz;
 
@@ -465,8 +538,7 @@ fn drawDisc(disc: rl.Texture, cx: f32, cy: f32, rx: f32, ry: f32, tint: rl.Color
     rl.drawTexturePro(disc, source, destination, rl.Vector2.init(0, 0), 0, tint);
 }
 
-/// Linear sweep of the dense bee store: frustum-cull, cap at MAX_BEES.
-fn buildBeeRenderList(world: *World, zoom: f32) void {
+fn buildBeeRenderList(world: *World, zoom: f32, time: f32) void {
     beeRenderCount = 0;
 
     const slice = world.bees.list.slice();
@@ -493,6 +565,7 @@ fn buildBeeRenderList(world: *World, zoom: f32) void {
         }
 
         beeRenderList[beeRenderCount] = .{
+            .bob = @sin(time * 2 + @as(f32, @floatFromInt(beeRenderCount)) * 0.7) * 2.2 * (zoom / 3),
             .x = position.x,
             .y = position.y,
             .carryingPollen = ai.carryingPollen,
@@ -527,7 +600,9 @@ fn drawBeehiveAtGridPosition(bh: BeehiveCache, scale: f32, hive: Hive, gridOffse
     const x = pos.x + 16 * gridScale - size / 2;
     const y = pos.y + 16 * gridScale - size;
     const src = rl.Rectangle.init(@as(f32, @floatFromInt(hive.index())) * Hive.size, 0, Hive.size, Hive.size);
-    rl.drawTexturePro(bh.texture, src, rl.Rectangle.init(x, y, size, size), rl.Vector2.init(0, 0), 0, tint);
+    const rect = rl.Rectangle.init(x, y, size, size);
+    drawnHive = .{ .variant = hive, .rect = rect };
+    rl.drawTexturePro(bh.texture, src, rect, rl.Vector2.init(0, 0), 0, tint);
     if (hive.mill) {
         const blade = 17 * pixel;
         const pivot = rl.Vector2.init(blade / 2, blade / 2);
@@ -536,12 +611,67 @@ fn drawBeehiveAtGridPosition(bh: BeehiveCache, scale: f32, hive: Hive, gridOffse
     }
 }
 
-/// Pulsing ring on the ground under a hovered rotten flower: "click to clear".
-fn drawClearHint(gridX: f32, gridY: f32, gridOffset: rl.Vector2, gridScale: f32, time: f32) void {
+fn drawVisitor(f: FlowerRenderData, offset: rl.Vector2, scale: f32, size: f32, t: f32) void {
+    const pos = utils.isoToXY(f.gridX, f.gridY, 32, 32, offset.x, offset.y, scale);
+    const p = size * scale / 3;
+    const x = pos.x + scale * 16 + p * (6 + 6 * @sin(t * 3.5));
+    const y = pos.y + scale * 8 - p * (22 + 2 * @sin(t * 5));
+    const wings: f32 = if (@sin(t * 30) > 0) 4 else 2;
+    rl.drawRectangleRec(rl.Rectangle.init(x - p * wings / 2, y - p, p * wings, p), rl.getColor(0xfff9d9d0));
+    rl.drawRectangleRec(rl.Rectangle.init(x - p, y, p * 2, p * 2), rl.getColor(0x302030ff));
+}
+
+fn drawTargetRing(gridX: f32, gridY: f32, gridOffset: rl.Vector2, gridScale: f32, time: f32, color: rl.Color) void {
     const tilePos = utils.isoToXY(gridX, gridY, 32, 32, gridOffset.x, gridOffset.y, gridScale);
     const cx = tilePos.x + 16 * gridScale;
     const cy = tilePos.y + 8 * gridScale;
     const pulse = 1.0 + 0.08 * @sin(time * 5.0);
-    const rx = 15 * gridScale / 3.0 * 3.0 * pulse;
-    drawEllipseRing(cx, cy, rx, rx * 0.5, @max(1.5, 1.2 * gridScale), rl.Color.init(243, 139, 168, 220));
+    const rx = 15 * gridScale * pulse;
+    drawEllipseRing(cx, cy, rx, rx * 0.5, @max(1.5, 1.2 * gridScale), color);
+}
+
+test "each withered flower hits its own tile across zooms, transparent corners miss" {
+    const components = @import("../components.zig");
+    var atlas = wilt.Atlas{};
+    atlas.paint();
+    const colors = atlas.pixels[0 .. wilt.width * 32];
+    Textures.wiltMasks = Textures.flowerMasks(components.FlowerType.count, colors);
+    defer Textures.wiltMasks = @splat(Textures.Mask.initEmpty());
+    var world = World.init(std.testing.allocator);
+    defer world.deinit();
+    defer resetCaches();
+    const entity = try world.createEntity();
+    try world.addGridPosition(entity, components.GridPosition.init(2, 2));
+    try world.addSprite(entity, components.Sprite.init(std.mem.zeroes(rl.Texture), 32, 32, 2));
+    var growth = Growth.init(.rose);
+    growth.isRotten = true;
+    growth.state = 4;
+    try world.addFlowerGrowth(entity, growth);
+    const offset = rl.Vector2.init(20, 10);
+    for ([_]f32{ 0.75, 1.5, 3 }) |scale| {
+        for ([_]bool{ false, true }) |super| {
+            world.getFlowerGrowth(entity).?.isSuper = super;
+            const size: f32 = if (super) 4 else 2;
+            world.getSprite(entity).?.scale = size;
+            rebuildFlowerList(&world, offset, scale);
+            const pixel = size * 0.92 * scale / 3;
+            const baseY = offset.y + (if (super) @as(f32, 48) else 40) * scale;
+            for (0..components.FlowerType.count) |kind| {
+                world.getFlowerGrowth(entity).?.flowerType = @enumFromInt(kind);
+                var behind: usize = 0;
+                for (0..32) |y| for (0..32) |x| {
+                    const point = rl.Vector2.init(offset.x + (@as(f32, @floatFromInt(x)) - 15.5) * pixel, baseY + (@as(f32, @floatFromInt(y)) - 31.5) * pixel);
+                    const hit = pickVisible(&world, offset, scale, point, 0);
+                    if (colors[y * wilt.width + kind * 32 + x].a == 0) {
+                        try std.testing.expect(hit == null);
+                    } else {
+                        try std.testing.expectEqual(grid_mod.Tile{ .x = 2, .y = 2 }, hit.?);
+                        const ground = utils.xyToIso(point.x, point.y, 32, 32, offset.x, offset.y, scale);
+                        if (ground.x < 2 or ground.y < 2) behind += 1;
+                    }
+                };
+                try std.testing.expect(behind > 0);
+            }
+        }
+    }
 }

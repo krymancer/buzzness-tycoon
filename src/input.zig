@@ -68,11 +68,12 @@ var prevBlockCount: usize = 0;
 /// and the right stick scrolls instead of panning the camera.
 pub fn beginFrame(menu: bool) void {
     menuMode = menu;
+    if (menu) setStepMode(false);
     confirmConsumed = false;
-    prevHotspots = hotspots;
+    @memcpy(prevHotspots[0..hotspotCount], hotspots[0..hotspotCount]);
     prevHotspotCount = hotspotCount;
     hotspotCount = 0;
-    prevBlockRects = blockRects;
+    @memcpy(prevBlockRects[0..blockCount], blockRects[0..blockCount]);
     prevBlockCount = blockCount;
     blockCount = 0;
 
@@ -176,6 +177,23 @@ pub fn cancelPressed() bool {
     return padPressed(.right_face_right);
 }
 
+/// View / Select and both stick clicks are already present in the Deck layout.
+pub fn newspaperPressed() bool {
+    return padPressed(.middle_left) or rl.isKeyPressed(.j);
+}
+
+pub fn cinematicPressed() bool {
+    return padPressed(.right_thumb) or rl.isKeyPressed(.f6);
+}
+
+pub fn holdShotPressed() bool {
+    return padPressed(.right_face_up) or rl.isKeyPressed(.space);
+}
+
+pub fn inspectPressed() bool {
+    return padPressed(.left_thumb) or rl.isKeyPressed(.i);
+}
+
 /// Gamepad Start (menu button).
 pub fn startPressed() bool {
     return padPressed(.middle_right);
@@ -256,6 +274,14 @@ pub fn menuStickX() f32 {
     return stickVector(.left_x, .left_y).x;
 }
 
+/// Right stick alone. Directional keys stay available for stepping between cells.
+pub fn menuPan() rl.Vector2 {
+    if (device != .gamepad) return rl.Vector2.init(0, 0);
+    const stick = stickVector(.right_x, .right_y);
+    const step = PAN_SPEED * rl.getFrameTime();
+    return rl.Vector2.init(stick.x * step, stick.y * step);
+}
+
 /// Scroll input for menus: mouse wheel plus (in menu mode) the right stick.
 pub fn scrollV() rl.Vector2 {
     var v = rl.getMouseWheelMoveV();
@@ -275,6 +301,18 @@ pub fn registerHotspot(rect: rl.Rectangle) void {
     if (hotspotCount >= MAX_HOTSPOTS) return;
     hotspots[hotspotCount] = rect;
     hotspotCount += 1;
+}
+
+/// Draw after the menu has registered its enabled controls. Use the same
+/// rectangles as D-pad navigation so disabled buttons never appear focused.
+pub fn drawMenuFocus() void {
+    if (!gamepadActive()) return;
+    for (hotspots[0..hotspotCount]) |r| {
+        if (!rl.checkCollisionPointRec(cursor, r)) continue;
+        const box = rl.Rectangle.init(r.x - 3, r.y - 3, r.width + 6, r.height + 6);
+        rl.drawRectangleLinesEx(box, 2, theme.CatppuccinMocha.Color.sky);
+        return;
+    }
 }
 
 /// Mark a rect as HUD-owned this frame: while the pointer is over it, world
@@ -409,15 +447,24 @@ fn mouseTouched() bool {
 /// with the shortest forward distance, penalizing sideways offset, within a
 /// cone so "down" never selects something purely to the side.
 fn jumpCursor(dx: f32, dy: f32) void {
+    if (nextControl(prevHotspots[0..prevHotspotCount], cursor, dx, dy)) |c| cursor = c;
+}
+
+fn nextControl(controls: []const rl.Rectangle, origin: rl.Vector2, dx: f32, dy: f32) ?rl.Vector2 {
     var best: ?rl.Vector2 = null;
     var bestScore: f32 = std.math.floatMax(f32);
-    for (prevHotspots[0..prevHotspotCount]) |r| {
+    for (controls) |r| {
+        // Focus can rest near an edge to keep a button's text legible.
+        // Don't reselect that same button on the next D-pad press.
+        if (rl.checkCollisionPointRec(origin, r)) continue;
         const c = rl.Vector2.init(r.x + r.width / 2, r.y + r.height / 2);
-        const vx = c.x - cursor.x;
-        const vy = c.y - cursor.y;
+        const vx = c.x - origin.x;
+        const vy = c.y - origin.y;
         const forward = vx * dx + vy * dy;
         if (forward < 6) continue; // behind or effectively level with the cursor
-        const side = @abs(vx * dy) + @abs(vy * dx);
+        // A wide target directly above the cursor is aligned even if its
+        // centre lies a few hundred pixels to the side.
+        const side = @max(0, @abs(vx * dy) + @abs(vy * dx) - (r.width * @abs(dy) + r.height * @abs(dx)) / 2);
         if (side > forward * 1.3 + 40) continue;
         const score = forward + side * 2;
         if (score < bestScore) {
@@ -425,5 +472,16 @@ fn jumpCursor(dx: f32, dy: f32) void {
             best = c;
         }
     }
-    if (best) |c| cursor = c;
+    return best;
+}
+
+test "D-pad moves from a button margin to its neighbor and reaches wide controls" {
+    const V = rl.Vector2.init;
+    const R = rl.Rectangle.init;
+    const buttons = [_]rl.Rectangle{ R(61, 388, 258, 50), R(341, 388, 258, 50) };
+    try std.testing.expectEqual(V(470, 413), nextControl(&buttons, V(81, 412), 1, 0).?);
+    try std.testing.expectEqual(V(190, 413), nextControl(&buttons, V(470, 413), -1, 0).?);
+    try std.testing.expect(nextControl(&buttons, V(81, 412), -1, 0) == null);
+    const stack = [_]rl.Rectangle{ R(334, 63, 176, 40), R(91, 470, 478, 48), R(506, 542, 140, 44) };
+    try std.testing.expectEqual(V(330, 494), nextControl(&stack, V(520, 564), 0, -1).?);
 }

@@ -85,6 +85,25 @@ fn centreWindow() void {
     rl.setWindowPosition(@as(i32, @intFromFloat(mpos.x)) + @divFloor(mw - 1280, 2), @as(i32, @intFromFloat(mpos.y)) + @divFloor(mh - 720, 2));
 }
 
+// Raylib's desktop backend uses the same GLFW monitor indices. On Cocoa
+// the work area is NSScreen.visibleFrame in window points, including the
+// monitor origin and excluding reserved menu bar and Dock space.
+extern fn glfwGetMonitors(count: *c_int) ?[*]*anyopaque;
+extern fn glfwGetMonitorWorkarea(monitor: *anyopaque, x: *c_int, y: *c_int, w: *c_int, h: *c_int) void;
+
+fn macWorkArea(index: i32) ?struct { x: c_int, y: c_int, w: c_int, h: c_int } {
+    var count: c_int = 0;
+    const monitors = glfwGetMonitors(&count) orelse return null;
+    if (index < 0 or index >= count) return null;
+    var x: c_int = 0;
+    var y: c_int = 0;
+    var w: c_int = 0;
+    var h: c_int = 0;
+    glfwGetMonitorWorkarea(monitors[@intCast(index)], &x, &y, &w, &h);
+    if (w <= 0 or h <= 0) return null;
+    return .{ .x = x, .y = y, .w = w, .h = h };
+}
+
 /// Cover the current monitor with an undecorated, normal-level window. Done
 /// by hand: raylib 6.0's ToggleBorderlessWindowed() still calls
 /// glfwSetWindowMonitor() with a real monitor (exclusive mode, which
@@ -99,6 +118,14 @@ fn enterBorderless() void {
     const my: i32 = @intFromFloat(mpos.y);
 
     rl.setWindowState(.{ .window_undecorated = true });
+    if (@import("builtin").os.tag == .macos) {
+        if (macWorkArea(monitor)) |area| {
+            rl.setWindowSize(area.w, area.h);
+            rl.setWindowPosition(area.x, area.y);
+            rl.setWindowFocused();
+            return;
+        }
+    }
     rl.setWindowSize(mw, mh);
     rl.setWindowPosition(mx, my);
     // macOS keeps normal windows below the menu bar: if the WM pushed us

@@ -116,6 +116,7 @@ pub const UpdateCtx = struct {
     /// Sky night factor for this frame: 0 = full day, 1 = deep night.
     nightFactor: f32,
     frameHoneyGain: *f32,
+    deliveries: ?*usize = null,
 };
 
 pub fn resetCaches() void {
@@ -253,6 +254,7 @@ pub fn update(ctx: UpdateCtx) !void {
                     ctx.resources.addHoney(newHoney);
                     ctx.prestige.trackHoney(newHoney);
                     ctx.frameHoneyGain.* += newHoney;
+                    if (ctx.deliveries) |count| count.* += 1;
                     collector.pollenCollected = 0;
 
                     beeAI.carryingPollen = false;
