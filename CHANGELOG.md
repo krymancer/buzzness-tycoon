@@ -7,7 +7,8 @@
 - Read the illustrated Beekeeper's Handbook with F1 or Start then Y. New field notes and short optional hints follow discoveries in your garden. The notes survive both New Game and ascension.
 - Research opens on a honeycomb of all 28 upgrades. Trace prerequisites, see missing levels and capacity, and switch to Next up for a stable shopping list. Y opens it on a controller, the D-pad selects and X takes the displayed action.
 - Ascension previews the reset and starts confirmation on Cancel. The Royal Shop uses tabs when the two panels would be too narrow.
-- Wilted flowers now have bent brown sprites, a hover outline and a little flurry of leaves when cleared. Clearing by hand saves the next planting plan.
+- Each flower now wilts in its own way. Look for a drooping stem, soft browns and faded petals. Hover to see an outline and clear it for a flurry of dry leaves. Clearing by hand saves the next planting plan.
+- The hive lights up under the pointer and counts your pokes with a little buzz. The roof and upgrades count too.
 - Choose a brush from Garden without spending honey or planting behind the toolbar. Options lists keyboard and controller controls side by side.
 - The picker confirms planting on the original tile. Flower cards and the picker show planned species, free regrowth and options to replace or clear the plan.
 - Next up keeps upgrade rows stable while shopping. Bee TV shows when voting opens. The bee shop shows lifespans and warns when three or fewer bees remain.

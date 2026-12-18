@@ -241,6 +241,13 @@ fn centered(line: [:0]const u8, box: rl.Rectangle, y: f32, color: rl.Color) void
     text.draw(line, @as(i32, @intFromFloat(box.x + box.width / 2)) - @divFloor(text.measure(line, size), 2), @intFromFloat(y), size, color);
 }
 
+/// Keep the reply below the entrance, away from honey delivery numbers.
+pub fn drawHiveBuzz(center: rl.Vector2, scale: f32, count: u32) void {
+    const line = rl.textFormat(tr("Bzz! x%u", "Zum! x%u"), .{count});
+    const x = @as(i32, @intFromFloat(center.x)) - @divFloor(text.measure(line, 16), 2);
+    text.drawOutline(line, x, @intFromFloat(center.y + 9 * scale + 3), 16, Palette.yellow, OUTLINE);
+}
+
 pub fn guidance(w: f32, h: f32, tool: *const plant_menu.State, intro: bool, delivered: bool, shifted: bool, compact: bool) bool {
     const pad = input.gamepadActive();
     const active = tool.brushActive();

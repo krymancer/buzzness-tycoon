@@ -1,4 +1,5 @@
 //! Bake pixel variants once so terrain and hive additions share texture batches.
+const std = @import("std");
 const rl = @import("raylib");
 const assets = @import("assets.zig");
 
@@ -35,6 +36,18 @@ pub const Hive = packed struct(u5) {
 
     pub const size = 48;
     pub const frames = 32;
+
+    // Hit only the painted building. Moving sails should never steal a
+    // click from a neighbouring plot as they swing over it.
+    const Mask = std.StaticBitSet(size * size);
+    var masks: [frames]Mask = @splat(Mask.initEmpty());
+
+    pub fn contains(self: Hive, rect: rl.Rectangle, point: rl.Vector2) bool {
+        if (!rl.checkCollisionPointRec(point, rect)) return false;
+        const x: usize = @intFromFloat((point.x - rect.x) * size / rect.width);
+        const y: usize = @intFromFloat((point.y - rect.y) * size / rect.height);
+        return x < size and y < size and masks[self.index()].isSet(y * size + x);
+    }
 
     pub fn fromLevels(storage: u16, doubler: u16, aura: u16, ascensions: u32) Hive {
         return .{ .storage = storage > 0, .mill = doubler > 0, .loft = storage >= 5, .lab = aura > 0, .royal = ascensions > 0 };
@@ -99,7 +112,7 @@ pub const Hive = packed struct(u5) {
 };
 
 test "crown persists independently of run unlocks" {
-    const expect = @import("std").testing.expect;
+    const expect = std.testing.expect;
     try expect(Hive.fromLevels(0, 0, 0, 0).index() == 0);
     try expect(!Hive.fromLevels(4, 0, 0, 0).loft);
     const full = Hive.fromLevels(5, 3, 1, 1);
@@ -109,13 +122,23 @@ test "crown persists independently of run unlocks" {
 }
 
 pub fn hiveAtlas() !rl.Texture {
+    const image = try bakeHive();
+    defer rl.unloadImage(image);
+    return rl.loadTextureFromImage(image);
+}
+
+fn bakeHive() !rl.Image {
     const src = try assets.loadImageFromMemory(assets.beehive_png);
     defer rl.unloadImage(src);
     var dst = rl.genImageColor((Hive.frames + 1) * Hive.size, Hive.size, rl.Color.blank);
-    defer rl.unloadImage(dst);
     for (0..Hive.frames) |i| {
         const h: Hive = @bitCast(@as(u5, @intCast(i)));
-        h.paint(&dst, @intCast(i * Hive.size), src);
+        const off: i32 = @intCast(i * Hive.size);
+        h.paint(&dst, off, src);
+        for (0..Hive.size * Hive.size) |k| {
+            const color = rl.getImageColor(dst, off + @as(i32, @intCast(k % Hive.size)), @intCast(k / Hive.size));
+            Hive.masks[i].setValue(k, color.a != 0);
+        }
     }
     // Mill sails use the last cell, sharing the hive texture batch.
     stamp(&dst, Hive.frames * Hive.size, 0, &.{
@@ -123,7 +146,26 @@ pub fn hiveAtlas() !rl.Texture {
         "bbbbbbbbbbbbbbbbb", "bhhhhyybybyyhhhhb", "bbbbbbbbbbbbbbbbb", ".......bab.......", ".......byb.......", ".......byb.......", ".......bhb.......",
         ".......bhb.......", ".......bhb.......", ".......bbb.......",
     });
-    return rl.loadTextureFromImage(dst);
+    return dst;
+}
+
+test "a poke hits the roof and built extensions but misses empty corners" {
+    // Zig's test runner reserves stdout for its protocol.
+    rl.setTraceLogLevel(.none);
+    defer rl.setTraceLogLevel(.info);
+    const image = try bakeHive();
+    defer rl.unloadImage(image);
+    const basic = Hive.fromLevels(0, 0, 0, 0);
+    const full = Hive.fromLevels(5, 3, 1, 1);
+    for ([_]f32{ 0.5, 1, 3.25 }) |px| {
+        const rect = rl.Rectangle.init(50, 100, px * Hive.size, px * Hive.size);
+        const roof = rl.Vector2.init(50 + 24 * px, 100 + 21 * px);
+        const corner = rl.Vector2.init(50 + px, 100 + px);
+        const annex = rl.Vector2.init(50 + 7 * px, 100 + 36 * px);
+        try std.testing.expect(basic.contains(rect, roof) and full.contains(rect, roof));
+        try std.testing.expect(!basic.contains(rect, corner) and !full.contains(rect, corner));
+        try std.testing.expect(!basic.contains(rect, annex) and full.contains(rect, annex));
+    }
 }
 
 pub fn grassAtlas() !rl.Texture {

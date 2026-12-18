@@ -18,9 +18,9 @@ Color maps and enlarged comparisons go to `output/flower-comparison/`. The scrip
 
 ## Spent blooms
 
-A flower that has stopped producing pollen switches to the original pixel art in [src/wilt.zig](../src/wilt.zig). The five silhouettes share a bent stem and a dry brown palette. Roses and poppies share one head, the three tulips share another, and dandelions, hyacinths and irises each have their own. The game builds the atlas and its selection outline at startup. Regenerating the living flower strips leaves this art intact.
+A flower that has stopped producing pollen switches to the original pixel art in [src/wilt.zig](../src/wilt.zig). Each of the eight species has its own drooping silhouette on the same two-pixel grid as the living flowers. Muted brown stems and faded petals retain a hint of the original bloom. The leaf burst uses the same bark and straw colors. The game builds the atlas and its selection outline at startup. Regenerating the living flower strips leaves this art intact.
 
-When changing a silhouette, check the dark rim, the bright hover outline and the clickable stem at different zoom levels. The hit mask follows the same pixels as the visible bloom, including larger SUPER flowers. Check [the meadow](daily-buzz/retired-flowers.png) and [the handbook illustration](daily-buzz/handbook-garden.png) together.
+When changing a silhouette, check the bent stem, bright hover outline and clickable petals at different zoom levels. The hit mask follows the same pixels as the visible bloom, including larger SUPER flowers. Check [the meadow](daily-buzz/retired-flowers.png) and [the handbook illustration](daily-buzz/handbook-garden.png) together.
 
 ## Alternatives compared
 

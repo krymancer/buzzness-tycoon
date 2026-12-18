@@ -140,6 +140,13 @@ const BeehiveCache = struct {
     scale: f32,
 };
 var cachedBeehive: ?BeehiveCache = null;
+var drawnHive: ?struct { variant: Hive, rect: rl.Rectangle } = null;
+
+/// Use the exact frame and breathing scale under the pointer on release.
+pub fn hitHive(point: rl.Vector2) bool {
+    const drawn = drawnHive orelse return false;
+    return drawn.variant.contains(drawn.rect, point);
+}
 
 // Soft-disc textures for ground shadows and pollen glows (lazily created).
 // Shadows/glows used to be immediate-mode triangle fans (DrawEllipse is 108
@@ -166,6 +173,7 @@ fn discTexture(slot: *?rl.Texture, density: f32) ?rl.Texture {
 
 pub fn resetCaches() void {
     cachedBeehive = null;
+    drawnHive = null;
     beeRenderCount = 0;
     flowerCount = 0;
     flowerListGen = 0;
@@ -179,12 +187,12 @@ fn flowerSway(growth: Growth, x: f32, y: f32, time: f32) f32 {
 }
 
 // Undo drawSpriteAtGridPosition's bottom-centre rotation and zoom.
-fn flowerHit(mask: *const Textures.Mask, frame: usize, dx: f32, dy: f32, pixel: f32, degrees: f32) bool {
+fn flowerHit(mask: *const Textures.Mask, dx: f32, dy: f32, pixel: f32, degrees: f32) bool {
     const angle = std.math.degreesToRadians(degrees);
     const x = 16 + (dx * @cos(angle) + dy * @sin(angle)) / pixel;
     const y = 32 + (dy * @cos(angle) - dx * @sin(angle)) / pixel;
     if (x < 0 or x >= 32 or y < 0 or y >= 32) return false;
-    return mask.isSet(@as(usize, @intFromFloat(y)) * 160 + frame * 32 + @as(usize, @intFromFloat(x)));
+    return mask.isSet(@as(usize, @intFromFloat(y)) * 32 + @as(usize, @intFromFloat(x)));
 }
 
 // Use the renderer's depth order, including SUPER offsets. Only examine
@@ -215,9 +223,11 @@ fn pickVisible(world: *World, offset: rl.Vector2, scale: f32, point: rl.Vector2,
         const g = world.flowerGrowths.items[f.growthIdx];
         const sprite = world.sprites.items[f.spriteIdx];
         const pixel = sprite.scale * (if (g.isRotten) @as(f32, 0.92) else 1) * (scale / 3);
-        const mask = if (g.isRotten) &Textures.wiltMask else &Textures.masks[@intFromEnum(g.flowerType)];
-        const frame = if (g.isRotten) wilt.frame(g.flowerType) else @as(usize, @intFromFloat(g.state));
-        if (flowerHit(mask, frame, dx, dy, pixel, flowerSway(g, f.gridX, f.gridY, time))) {
+        const mask = if (g.isRotten)
+            &Textures.wiltMasks[wilt.frame(g.flowerType)]
+        else
+            &Textures.masks[@intFromEnum(g.flowerType)][@intFromFloat(g.state)];
+        if (flowerHit(mask, dx, dy, pixel, flowerSway(g, f.gridX, f.gridY, time))) {
             return .{ .x = @intFromFloat(f.gridX), .y = @intFromFloat(f.gridY) };
         }
     }
@@ -248,11 +258,17 @@ pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl
         }
     }
 
+    const hoverX: f32 = if (hover) |tile| @floatFromInt(tile.x) else -1;
+    const hoverY: f32 = if (hover) |tile| @floatFromInt(tile.y) else -1;
+
     if (cachedBeehive) |bh| {
         // Lab: Aura — expanding rings on the ground so the buff is visible.
         if (auraLevel > 0) drawAuraPulse(bh.gridX, bh.gridY, gridOffset, gridScale, auraLevel, auraReach, time);
         // Soft ground shadow + a gentle "breathing" pulse so the hive feels alive.
         drawGroundShadow(bh.gridX, bh.gridY, gridOffset, gridScale, 0.6, 0.28);
+        if (hoverX == bh.gridX and hoverY == bh.gridY) {
+            drawTargetRing(bh.gridX, bh.gridY, gridOffset, gridScale, time, rl.Color.init(255, 232, 161, 215));
+        }
         const pulse = bh.scale * (1.0 + 0.03 * @sin(time * 1.4));
         drawBeehiveAtGridPosition(bh, pulse, hive, gridOffset, gridScale, worldTint, time);
     }
@@ -260,9 +276,6 @@ pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl
     if (!flowerListValid(world, gridOffset, gridScale)) rebuildFlowerList(world, gridOffset, gridScale);
     const growths = world.flowerGrowths.items;
     const sprites = world.sprites.items;
-
-    const hoverX: f32 = if (hover) |tile| @floatFromInt(tile.x) else -1;
-    const hoverY: f32 = if (hover) |tile| @floatFromInt(tile.y) else -1;
 
     // Plan ghosts: the planned type, translucent, on every empty planned
     // cell — the blueprint the meadow is growing into.
@@ -308,7 +321,7 @@ pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl
             const anchorY = flowerData.gridY - (if (flowerData.isSuper) @as(f32, 0.5) else 0.0);
             const span: f32 = if (flowerData.isSuper) 2 else 1;
             const hovered = hoverX >= anchorX and hoverX < anchorX + span and hoverY >= anchorY and hoverY < anchorY + span;
-            if (hovered) drawClearHint(flowerData.gridX, flowerData.gridY, gridOffset, gridScale, time);
+            if (hovered) drawTargetRing(flowerData.gridX, flowerData.gridY, gridOffset, gridScale, time, rl.Color.init(243, 139, 168, 220));
             const dry = rl.Rectangle.init(@floatFromInt(wilt.frame(growth.flowerType) * 32), if (hovered) 32 else 0, 32, 32);
             drawSpriteAtGridPosition(textures.wilted, flowerData.gridX, flowerData.gridY, dry, sprite.scale * 0.92, if (hovered) rl.Color.white else worldTint, gridOffset, gridScale, 0);
             if (gridScale >= 1.2 and @mod(time + phase * 7, 29) < 1.8)
@@ -587,7 +600,9 @@ fn drawBeehiveAtGridPosition(bh: BeehiveCache, scale: f32, hive: Hive, gridOffse
     const x = pos.x + 16 * gridScale - size / 2;
     const y = pos.y + 16 * gridScale - size;
     const src = rl.Rectangle.init(@as(f32, @floatFromInt(hive.index())) * Hive.size, 0, Hive.size, Hive.size);
-    rl.drawTexturePro(bh.texture, src, rl.Rectangle.init(x, y, size, size), rl.Vector2.init(0, 0), 0, tint);
+    const rect = rl.Rectangle.init(x, y, size, size);
+    drawnHive = .{ .variant = hive, .rect = rect };
+    rl.drawTexturePro(bh.texture, src, rect, rl.Vector2.init(0, 0), 0, tint);
     if (hive.mill) {
         const blade = 17 * pixel;
         const pivot = rl.Vector2.init(blade / 2, blade / 2);
@@ -606,23 +621,22 @@ fn drawVisitor(f: FlowerRenderData, offset: rl.Vector2, scale: f32, size: f32, t
     rl.drawRectangleRec(rl.Rectangle.init(x - p, y, p * 2, p * 2), rl.getColor(0x302030ff));
 }
 
-/// Pulsing ring on the ground under a hovered rotten flower: "click to clear".
-fn drawClearHint(gridX: f32, gridY: f32, gridOffset: rl.Vector2, gridScale: f32, time: f32) void {
+fn drawTargetRing(gridX: f32, gridY: f32, gridOffset: rl.Vector2, gridScale: f32, time: f32, color: rl.Color) void {
     const tilePos = utils.isoToXY(gridX, gridY, 32, 32, gridOffset.x, gridOffset.y, gridScale);
     const cx = tilePos.x + 16 * gridScale;
     const cy = tilePos.y + 8 * gridScale;
     const pulse = 1.0 + 0.08 * @sin(time * 5.0);
-    const rx = 15 * gridScale / 3.0 * 3.0 * pulse;
-    drawEllipseRing(cx, cy, rx, rx * 0.5, @max(1.5, 1.2 * gridScale), rl.Color.init(243, 139, 168, 220));
+    const rx = 15 * gridScale * pulse;
+    drawEllipseRing(cx, cy, rx, rx * 0.5, @max(1.5, 1.2 * gridScale), color);
 }
 
-test "withered rose head hits its own tile across zooms, transparent corners miss" {
+test "each withered flower hits its own tile across zooms, transparent corners miss" {
     const components = @import("../components.zig");
     var atlas = wilt.Atlas{};
     atlas.paint();
-    const colors = atlas.pixels[0 .. 160 * 32];
-    Textures.wiltMask = Textures.flowerMask(colors);
-    defer Textures.wiltMask = Textures.Mask.initEmpty();
+    const colors = atlas.pixels[0 .. wilt.width * 32];
+    Textures.wiltMasks = Textures.flowerMasks(components.FlowerType.count, colors);
+    defer Textures.wiltMasks = @splat(Textures.Mask.initEmpty());
     var world = World.init(std.testing.allocator);
     defer world.deinit();
     defer resetCaches();
@@ -642,19 +656,22 @@ test "withered rose head hits its own tile across zooms, transparent corners mis
             rebuildFlowerList(&world, offset, scale);
             const pixel = size * 0.92 * scale / 3;
             const baseY = offset.y + (if (super) @as(f32, 48) else 40) * scale;
-            var behind: usize = 0;
-            for (0..32) |y| for (0..32) |x| {
-                const point = rl.Vector2.init(offset.x + (@as(f32, @floatFromInt(x)) - 15.5) * pixel, baseY + (@as(f32, @floatFromInt(y)) - 31.5) * pixel);
-                const hit = pickVisible(&world, offset, scale, point, 0);
-                if (colors[y * 160 + wilt.frame(growth.flowerType) * 32 + x].a == 0) {
-                    try std.testing.expect(hit == null);
-                } else {
-                    try std.testing.expectEqual(grid_mod.Tile{ .x = 2, .y = 2 }, hit.?);
-                    const ground = utils.xyToIso(point.x, point.y, 32, 32, offset.x, offset.y, scale);
-                    if (ground.x < 2 or ground.y < 2) behind += 1;
-                }
-            };
-            try std.testing.expect(behind > 0);
+            for (0..components.FlowerType.count) |kind| {
+                world.getFlowerGrowth(entity).?.flowerType = @enumFromInt(kind);
+                var behind: usize = 0;
+                for (0..32) |y| for (0..32) |x| {
+                    const point = rl.Vector2.init(offset.x + (@as(f32, @floatFromInt(x)) - 15.5) * pixel, baseY + (@as(f32, @floatFromInt(y)) - 31.5) * pixel);
+                    const hit = pickVisible(&world, offset, scale, point, 0);
+                    if (colors[y * wilt.width + kind * 32 + x].a == 0) {
+                        try std.testing.expect(hit == null);
+                    } else {
+                        try std.testing.expectEqual(grid_mod.Tile{ .x = 2, .y = 2 }, hit.?);
+                        const ground = utils.xyToIso(point.x, point.y, 32, 32, offset.x, offset.y, scale);
+                        if (ground.x < 2 or ground.y < 2) behind += 1;
+                    }
+                };
+                try std.testing.expect(behind > 0);
+            }
         }
     }
 }

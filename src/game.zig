@@ -145,6 +145,7 @@ pub const Game = struct {
     harvestCrew: [4]u32 = @splat(0),
     /// Consecutive clicks on the hive tile (any other click resets it).
     hiveClickStreak: u32,
+    hiveBuzzUntil: f64 = 0,
     /// Seconds spent at full storage with no purchase.
     fullStorageSeconds: f32,
     lastSpendCount: u32,
@@ -1116,18 +1117,16 @@ pub const Game = struct {
         if (dragDistance >= 12.0) return;
 
         const target = self.gardenTarget();
-        // "Don't Poke the Hive": consecutive clicks on the hive tile.
-        if (target) |tile| {
-            const hiveX: i32 = @intCast((self.gridWidth - 1) / 2);
-            const hiveY: i32 = @intCast((self.gridHeight - 1) / 2);
-            if (tile.x == hiveX and tile.y == hiveY) {
-                self.hiveClickStreak += 1;
-            } else {
-                self.hiveClickStreak = 0;
+        if (target != null and std.meta.eql(target.?, self.hiveTile())) {
+            self.hiveClickStreak +|= 1;
+            self.hiveBuzzUntil = clock.time() + 0.85;
+            // A click elsewhere can reset the streak before the next half-second poll.
+            if (self.hiveClickStreak == achievements.HIVE_CLICKS_DONT_POKE and !self.achievementTracker.isUnlocked(.dont_poke_the_hive)) {
+                self.evaluateAchievements();
             }
-        } else {
-            self.hiveClickStreak = 0;
+            return;
         }
+        self.hiveClickStreak = 0;
 
         // Rotten flower under the cursor: clear it so the cell can regrow,
         // and pay a little honey for the chore (#72). Gardener sweeps
@@ -1164,10 +1163,8 @@ pub const Game = struct {
     fn tryOpenPlanterAtHover(self: *@This()) void {
         const tile = self.gardenTarget() orelse return;
         if (!ui.plant_menu.planningEnabled and self.world.hasFlowerAtGrid(tile.x, tile.y)) return;
-        const centerX = @as(i32, @intCast((self.gridWidth - 1) / 2));
-        const centerY = @as(i32, @intCast((self.gridHeight - 1) / 2));
         const inBounds = tile.x >= 0 and tile.y >= 0 and tile.x < @as(i32, @intCast(self.gridWidth)) and tile.y < @as(i32, @intCast(self.gridHeight));
-        if (inBounds and !(tile.x == centerX and tile.y == centerY)) {
+        if (inBounds and !std.meta.eql(tile, self.hiveTile())) {
             self.plantMenu.openAt(tile.x, tile.y);
         }
     }
@@ -1277,12 +1274,17 @@ pub const Game = struct {
         }
     }
 
+    fn hiveTile(self: *const @This()) grid_mod.Tile {
+        return .{ .x = @intCast((self.gridWidth - 1) / 2), .y = @intCast((self.gridHeight - 1) / 2) };
+    }
+
     fn gardenTarget(self: *@This()) ?grid_mod.Tile {
         // Keep blueprint strokes and controller tile snapping precise.
         if ((!self.plantMenu.brushActive() or self.plantMenu.remover) and
             !(settings.cursorSnap and input.gamepadActive()))
         {
             if (render_system.pickFlower(&self.world, self.grid.offset, self.grid.scale, input.pointerPos(), @floatCast(clock.time()))) |tile| return tile;
+            if (!self.plantMenu.brushActive() and render_system.hitHive(input.pointerPos())) return self.hiveTile();
         }
         return self.grid.getHoveredTile();
     }
@@ -1503,11 +1505,17 @@ pub const Game = struct {
                     aura,
                     self.stats.prestigeCount,
                 );
-                try render_system.draw(&self.world, self.grid.offset, self.grid.scale, self.sky.worldTint(), aura, self.labs.auraReach, hive, &self.textures, if (interactive and !self.inMenuContext() and !input.pointerInUi()) self.gardenTarget() else null);
+                const tile = self.hiveTile();
+                var hover = if (interactive and !self.inMenuContext() and !input.pointerInUi()) self.gardenTarget() else null;
+                if (self.plantMenu.brushActive() and hover != null and std.meta.eql(hover.?, tile)) hover = null;
+                try render_system.draw(&self.world, self.grid.offset, self.grid.scale, self.sky.worldTint(), aura, self.labs.auraReach, hive, &self.textures, hover);
 
-                const hiveCenter = self.tileCenter(@intCast((self.gridWidth - 1) / 2), @intCast((self.gridHeight - 1) / 2));
+                const hiveCenter = self.tileCenter(tile.x, tile.y);
                 seasonal.visitors(&self.calendar, hiveCenter, self.grid.scale, self.textures.bee);
                 if (interactive) self.floatingTexts.draw(self.grid.offset, self.grid.scale);
+                if (interactive and self.hiveClickStreak > 0 and clock.time() < self.hiveBuzzUntil and !self.inMenuContext()) {
+                    meadow_overlay.drawHiveBuzz(hiveCenter, self.grid.scale, self.hiveClickStreak);
+                }
             }
 
             // Ambient day/night light wash + vignette over the whole meadow.

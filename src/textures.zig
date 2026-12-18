@@ -41,24 +41,25 @@ pub const Textures = struct {
 
     // One bit per source pixel, shared by all flowers. Transparent parts
     // of a sprite must leave the ground behind it clickable.
-    pub const Mask = std.StaticBitSet(160 * 32);
-    pub var masks: [Flowers.count]Mask = @splat(Mask.initEmpty());
+    pub const Mask = std.StaticBitSet(32 * 32);
+    pub var masks: [Flowers.count][5]Mask = @splat(@splat(Mask.initEmpty()));
+    pub var wiltMasks: [Flowers.count]Mask = @splat(Mask.initEmpty());
 
-    pub fn flowerMask(colors: []const rl.Color) Mask {
-        var mask = Mask.initEmpty();
+    pub fn flowerMasks(comptime frames: usize, colors: []const rl.Color) [frames]Mask {
+        std.debug.assert(colors.len == frames * 32 * 32);
+        var result: [frames]Mask = @splat(Mask.initEmpty());
         for (colors, 0..) |c, i| {
-            if (c.a != 0) mask.set(i);
+            if (c.a != 0) result[i / 32 % frames].set(i / (32 * frames) * 32 + i % 32);
         }
-        return mask;
+        return result;
     }
 
-    pub var wiltMask = Mask.initEmpty();
-
     fn loadWilted() !rl.Texture {
-        var atlas = @import("wilt.zig").Atlas{};
+        const wilt = @import("wilt.zig");
+        var atlas = wilt.Atlas{};
         atlas.paint();
-        wiltMask = flowerMask(atlas.pixels[0 .. 160 * 32]);
-        return rl.loadTextureFromImage(.{ .data = &atlas.pixels, .width = 160, .height = 64, .mipmaps = 1, .format = .uncompressed_r8g8b8a8 });
+        wiltMasks = flowerMasks(Flowers.count, atlas.pixels[0 .. wilt.width * 32]);
+        return rl.loadTextureFromImage(.{ .data = &atlas.pixels, .width = wilt.width, .height = 64, .mipmaps = 1, .format = .uncompressed_r8g8b8a8 });
     }
 
     fn loadFlower(kind: Flowers, fileData: []const u8) !rl.Texture {
@@ -67,7 +68,7 @@ pub const Textures = struct {
         const colors = try rl.loadImageColors(image);
         defer rl.unloadImageColors(colors);
         std.debug.assert(image.width == 160 and image.height == 32);
-        masks[@intFromEnum(kind)] = flowerMask(colors);
+        masks[@intFromEnum(kind)] = flowerMasks(5, colors);
         return rl.loadTextureFromImage(image);
     }
 

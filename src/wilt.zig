@@ -1,100 +1,188 @@
-//! A brown, hooked stem reads as spent even with the meadow tinted at dusk.
-//! The bottom half of the same atlas carries the selection outline.
+//! Spent blooms keep the living flowers' two-pixel grid. A bent stem and a
+//! faded petal or two distinguish them even when the sky tints the garden.
 const std = @import("std");
 const rl = @import("raylib");
 const Flower = @import("ecs/components.zig").FlowerType;
 
+pub const width = 32 * Flower.count;
+pub const bark = rl.Color.init(133, 111, 101, 255);
+pub const straw = rl.Color.init(199, 177, 147, 255);
+
 pub fn frame(kind: Flower) usize {
+    return @intFromEnum(kind);
+}
+
+const Bloom = struct {
+    petal: rl.Color,
+    rows: []const *const [12]u8,
+};
+
+fn design(kind: Flower) Bloom {
     return switch (kind) {
-        .rose, .poppy => 0,
-        .tulip, .pink_tulip, .red_tulip => 1,
-        .dandelion => 2,
-        .hyacinth => 3,
-        .iris => 4,
+        .rose => .{ .petal = rl.Color.init(187, 163, 136, 255), .rows = &.{
+            ".....bb.....",
+            "....b..b....",
+            "....s..hpp..",
+            "....s.pppbb.",
+            "..l.b..bbs..",
+            ".lbsb...s...",
+            ".s..s.ll....",
+            "....sbl.b...",
+            "....sb......",
+            ".....s......",
+        } },
+        .tulip => .{ .petal = rl.Color.init(149, 149, 158, 255), .rows = &.{
+            "....bb......",
+            "...b..b.....",
+            "..hp..s.....",
+            ".ppb..s.bb..",
+            ".pb...sb..b.",
+            "..s...s..hpb",
+            "...l..s..pp.",
+            "..bls.b..b..",
+            "..s..sb.l...",
+            ".....sbl.b..",
+            ".....s......",
+            ".....s......",
+        } },
+        .dandelion => .{ .petal = rl.Color.init(180, 170, 155, 255), .rows = &.{
+            "........h...",
+            "....bbb...p.",
+            "...b...bh...",
+            "...s..hppp..",
+            "...s..pppb..",
+            "...b...bb...",
+            "....s.......",
+            "....b..lbl..",
+            "..ll.sbs..b.",
+            ".b..bs......",
+            ".....s......",
+        } },
+        .pink_tulip => .{ .petal = rl.Color.init(178, 137, 137, 255), .rows = &.{
+            "....bbb.....",
+            "...b...b....",
+            "..hpb..s....",
+            ".pppb..s....",
+            ".pb.b..b....",
+            ".b....s.....",
+            "......s.ll..",
+            "..ll..sbs.b.",
+            ".b..lbbs....",
+            ".....s......",
+            ".....s......",
+        } },
+        .poppy => .{ .petal = rl.Color.init(187, 145, 119, 255), .rows = &.{
+            ".......bb...",
+            "......b..b..",
+            ".....s..hpp.",
+            ".....s.ppsb.",
+            "...bbbl.b.b.",
+            "..b..s......",
+            ".hpb.s......",
+            ".pb..b..l...",
+            ".....bll.b..",
+            ".....s...s..",
+            ".....s......",
+        } },
+        .hyacinth => .{ .petal = rl.Color.init(157, 133, 151, 255), .rows = &.{
+            "....bb......",
+            "...hb.b.....",
+            "..pp..s.....",
+            ".hpb..s.....",
+            "..bp..s.....",
+            ".ppb..s.....",
+            "..b...b..l..",
+            "......b.l.b.",
+            "..lb..sl..s.",
+            ".b..l.sb....",
+            "....bsb.....",
+            ".....s......",
+            ".....s......",
+        } },
+        .red_tulip => .{ .petal = rl.Color.init(163, 115, 114, 255), .rows = &.{
+            ".....bbb....",
+            "....b...b...",
+            "....s..hpp..",
+            "....s.ppbpp.",
+            "....s.pbsb..",
+            ".ll.b..b....",
+            ".b.ls.......",
+            "...bs..lb...",
+            ".....bl..s..",
+            ".....s......",
+            ".....s......",
+        } },
+        .iris => .{ .petal = rl.Color.init(133, 151, 141, 255), .rows = &.{
+            ".......b....",
+            "......b.b...",
+            "...bb.s.hpp.",
+            "..b..bs.pb.p",
+            ".hpp..s..b..",
+            "pp.b..s.....",
+            ".b....b.....",
+            "......b.ll..",
+            "...ll.sbl.b.",
+            "..b..ls...s.",
+            ".....s......",
+            ".....s......",
+        } },
     };
 }
 
-const stem = [_][]const u8{
-    "...........#####.....",
-    "..........#hhhha#....",
-    ".........#ha###oa#...",
-    ".........#ao#..#o#...",
-    ".........#ao#...#....",
-    ".........#ao#........",
-    ".........#oo#........",
-    "....###..#oo#........",
-    "..##hha###ao#........",
-    ".#aaoohaa#ao#........",
-    ".#o###ohaao#.........",
-    ".##...##aoo#..###....",
-    "........#ao###aha#...",
-    "........#ao#ahaaoo#..",
-    "........#aoah#####o#.",
-    "........#oo##.....##.",
-    "........#ao#.........",
-    "........#ao#.........",
-    ".......#hao#.........",
-    ".......#oo##.........",
-};
-const heads = [_][]const []const u8{
-    &.{ "..####..", ".#haaa#.", "#haaaoo#", "#aaoodo#", "#aododo#", ".#od#o#.", ".###.##." },
-    &.{ "..###...", ".#aha#..", "#hhaao#.", "#haoaao#", "#aodoao#", "#o#d#oo#", ".#.#.##." },
-    &.{ "...##...", ".##aa##.", "#hhahha#", "#aaaooa#", ".#oooo#.", "..#dd#..", "...##..." },
-    &.{ "..###...", ".#aha#..", "#haaoo#.", ".#ooo#..", "#haaoo#.", ".#aodo#.", "..#ao#..", "...##..." },
-    &.{ "..####..", ".#ahao#.", "#haoaho#", "#aoooao#", "#o#aa#o#", ".#hah##.", "..#ao#..", "...##..." },
-};
-
 pub const Atlas = struct {
-    pixels: [160 * 64]rl.Color = @splat(rl.Color.blank),
-
-    fn stamp(self: *Atlas, x: usize, y: usize, rows: []const []const u8) void {
-        for (rows, 0..) |row, j| for (row, 0..) |ch, i| {
-            self.pixels[(j + y) * 160 + x + i] = switch (ch) {
-                '#' => rl.Color.init(82, 52, 57, 255),
-                'd' => rl.Color.init(103, 51, 39, 255),
-                'o' => rl.Color.init(145, 80, 51, 255),
-                'a' => rl.Color.init(192, 121, 68, 255),
-                'h' => rl.Color.init(245, 178, 100, 255),
-                else => continue,
-            };
-        };
-    }
+    pixels: [width * 64]rl.Color = @splat(rl.Color.blank),
 
     pub fn paint(self: *Atlas) void {
-        for (heads, 0..) |head, i| {
-            self.stamp(32 * i + 6, 11, &stem);
-            self.stamp(32 * i + 18, 15, head);
-            if (i == 1 or i == 3) {
-                for (0..32) |y| {
-                    const left = y * 160 + i * 32;
-                    std.mem.reverse(rl.Color, self.pixels[left..][0..32]);
-                }
-            }
+        for (0..Flower.count) |i| {
+            const bloom = design(@enumFromInt(i));
+            for (bloom.rows, 0..) |row, y| for (row, 0..) |ch, x| {
+                const color = switch (ch) {
+                    '.' => continue,
+                    's' => rl.Color.init(97, 85, 91, 255),
+                    'b' => bark,
+                    'h' => straw,
+                    'l' => rl.Color.init(144, 133, 105, 255),
+                    'p' => bloom.petal,
+                    else => unreachable,
+                };
+                const top = 31 - 2 * (bloom.rows.len - y);
+                const k = top * width + i * 32 + 4 + x * 2;
+                @memset(self.pixels[k..][0..2], color);
+                @memset(self.pixels[k + width ..][0..2], color);
+            };
         }
-        const half = 32 * 160;
+
+        // Reserve the lower strip for the one-pixel selection outline.
+        const half = 32 * width;
         const outline = rl.Color.init(255, 235, 154, 255);
         for (self.pixels[0..half], 0..) |col, i| {
             if (col.a == 0) continue;
-            for ([_]usize{ i - 160, i - 1, i + 1, i + 160 }) |k| {
-                self.pixels[half + k] = outline;
+            self.pixels[half + i] = col;
+            for ([_]usize{ i - width, i - 1, i + 1, i + width }) |k| {
+                if (self.pixels[k].a == 0) self.pixels[half + k] = outline;
             }
-        }
-        for (self.pixels[0..half], 0..) |col, i| {
-            if (col.a != 0) self.pixels[half + i] = col;
         }
     }
 };
 
-test "all wilted flower families have clear margins, a rooted stem and a traceable head" {
+test "each spent flower has a distinct silhouette, rooted stem and clear margins" {
     var atlas = Atlas{};
     atlas.paint();
+    var shapes: [Flower.count]std.StaticBitSet(1024) = @splat(.initEmpty());
     for (0..Flower.count) |k| {
         const x = frame(@enumFromInt(k)) * 32;
-        try std.testing.expect(atlas.pixels[30 * 160 + x + 15].a > 0);
-        try std.testing.expect(atlas.pixels[17 * 160 + x + 21].a > 0 or atlas.pixels[17 * 160 + x + 10].a > 0);
-        for (0..64) |y| {
-            try std.testing.expect(atlas.pixels[y * 160 + x].a == 0);
-            try std.testing.expect(atlas.pixels[y * 160 + x + 31].a == 0);
+        try std.testing.expect(atlas.pixels[30 * width + x + 15].a > 0);
+        for (0..32) |y| {
+            for (0..32) |j| {
+                const idx = y * width + x + j;
+                if (atlas.pixels[idx].a != 0) {
+                    try std.testing.expect(y > 0 and y < 31);
+                    shapes[k].set(y * 32 + j);
+                    try std.testing.expectEqual(atlas.pixels[idx], atlas.pixels[32 * width + idx]);
+                }
+                if (j == 0 or j == 31) try std.testing.expect(atlas.pixels[idx + 32 * width].a == 0);
+            }
         }
+        for (shapes[0..k]) |other| try std.testing.expect(!other.eql(shapes[k]));
     }
 }
