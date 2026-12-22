@@ -64,7 +64,7 @@ pub const Manager = struct {
 
     pub fn draw(self: *const Manager, screenWidth: f32, screenHeight: f32) void {
         if (self.count == 0) return;
-        const C = theme.CatppuccinMocha.Color;
+        const C = theme.Ui;
         const id = self.queue[0];
         const t = self.elapsed;
 
@@ -84,8 +84,8 @@ pub const Manager = struct {
         // Crown badge on a honey disc.
         const cx = x + 36;
         const cy = y + PANEL_H / 2;
-        rl.drawCircleV(rl.Vector2.init(cx, cy), 22, withAlpha(C.yellow, a));
-        icons.drawCrown(cx, cy + 1, 24, withAlpha(C.base, a), withAlpha(C.peach, a));
+        rl.drawCircleV(rl.Vector2.init(cx, cy), 22, withAlpha(C.honey, a));
+        icons.drawCrown(cx, cy + 1, 24, withAlpha(C.onHoney, a), withAlpha(C.peach, a));
 
         const label = achievements.name(id);
         const header = @import("../localization.zig").tr("Achievement unlocked", "Conquista desbloqueada");

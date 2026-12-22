@@ -40,4 +40,10 @@ test {
     _ = @import("garden_tools.zig");
     _ = @import("adjacency.zig");
     _ = @import("golden_flower.zig");
+    _ = @import("color.zig");
+    _ = @import("theme.zig");
+    _ = @import("settings.zig");
+    _ = @import("grid.zig");
+    _ = @import("guests.zig");
+    _ = @import("guest_art.zig");
 }

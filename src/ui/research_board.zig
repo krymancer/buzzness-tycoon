@@ -6,7 +6,7 @@ const text = @import("../text.zig");
 const input = @import("../input.zig");
 const tr = @import("../localization.zig").tr;
 const scale = @import("../ui_scale.zig");
-const Palette = @import("../theme.zig").CatppuccinMocha.Color;
+const Palette = @import("../theme.zig").Ui;
 const upgrade_tree = @import("../upgrade_tree.zig");
 const model = @import("../upgrade_browser.zig");
 const map = @import("../research_map.zig");
@@ -60,7 +60,7 @@ pub const Board = struct {
         if (widgets.buttonEx(R(area.x + 142, y, 38, 36), "+", options)) self.view.adjust(0.2);
         if (area.width >= 580) {
             const legend = [_][:0]const u8{ tr("Ready", "Pronta"), tr("Saving", "Juntando"), tr("Level", "Nível"), tr("Max", "Máx."), tr("Locked", "Bloqueada") };
-            const colors = [_]rl.Color{ C.green, C.yellow, C.mauve, gold, C.overlay1 };
+            const colors = [_]rl.Color{ C.green, C.yellow, C.mauve, C.gold, C.overlay1 };
             const pitch = (area.width - 193) / legend.len;
             for (legend, colors, 0..) |title, color, i| {
                 const x = area.x + 194 + pitch * @as(f32, @floatFromInt(i));
@@ -157,11 +157,9 @@ pub const Board = struct {
     }
 };
 
-const gold = rl.Color.init(255, 188, 70, 255);
-
 fn rim(offer: model.Offer) rl.Color {
     const C = Palette;
-    if (offer.status == .maxed) return gold;
+    if (offer.status == .maxed) return C.gold;
     if (offer.level > 0) return C.mauve;
     return switch (offer.status) {
         .ready => C.green,
@@ -270,7 +268,7 @@ pub fn drawNodeIcon(textures: *const Textures, node: *const upgrade_tree.Node, c
     const C = Palette;
     const dim = C.overlay0;
     switch (node.effect) {
-        .honey_factor_mul => icons.drawHoneyDrop(cx, cy + 3 * s, 6 * s, if (unlocked) C.yellow else dim),
+        .honey_factor_mul => icons.drawHoneyDrop(cx, cy + 3 * s, 6 * s, if (unlocked) C.honey else dim),
         .storage_add => {
             // Honey pot: body + lid.
             const col = if (unlocked) C.peach else dim;
@@ -279,23 +277,25 @@ pub fn drawNodeIcon(textures: *const Textures, node: *const upgrade_tree.Node, c
             rl.drawRectangleRounded(rl.Rectangle.init(cx - w / 2 - 1.5 * s, cy - 7 * s, w + 3 * s, 4 * s), 0.6, 4, col);
         },
         .bee_unlock_worker, .bee_unlock_swift, .bee_unlock_efficient, .bee_unlock_gardener, .bee_lifespan_mul, .bulk_buy_tier, .bee_speed_mul, .bee_carry_add, .bee_training => {
+            // Bees keep their meadow colours in every style.
+            const Bee = @import("../theme.zig").CatppuccinMocha.Color;
             const accent = switch (node.effect) {
-                .bee_unlock_swift => C.blue,
-                .bee_unlock_efficient => C.green,
-                .bee_unlock_gardener => C.pink,
-                .bee_lifespan_mul => C.teal,
-                .bulk_buy_tier => C.yellow,
-                .bee_speed_mul => C.sky,
-                .bee_carry_add => C.peach,
+                .bee_unlock_swift => Bee.blue,
+                .bee_unlock_efficient => Bee.green,
+                .bee_unlock_gardener => Bee.pink,
+                .bee_lifespan_mul => Bee.teal,
+                .bulk_buy_tier => Bee.yellow,
+                .bee_speed_mul => Bee.sky,
+                .bee_carry_add => Bee.peach,
                 // Drills wear their type's colour so the column reads as
                 // "one per bee".
                 .bee_training => switch (upgrade_tree.trainingType(node.id) orelse 0) {
-                    1 => C.blue,
-                    2 => C.green,
-                    3 => C.pink,
-                    else => C.text,
+                    1 => Bee.blue,
+                    2 => Bee.green,
+                    3 => Bee.pink,
+                    else => Bee.text,
                 },
-                else => C.text,
+                else => Bee.text,
             };
             const size = 22 * s;
             rl.drawTexturePro(

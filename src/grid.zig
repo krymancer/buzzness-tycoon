@@ -16,6 +16,11 @@ pub const Grid = struct {
     height: usize,
 
     tileTexture: rl.Texture,
+    /// The whole meadow at one texel per art pixel. Tiles only change when
+    /// the grid grows, so a frame draws one quad instead of one per tile.
+    baked: ?rl.RenderTexture2D = null,
+    bakedWidth: usize = 0,
+    bakedHeight: usize = 0,
     tileWidth: f32,
     tileHeight: f32,
 
@@ -115,39 +120,74 @@ pub const Grid = struct {
     }
 
     pub fn deinit(self: @This()) void {
+        if (self.baked) |target| rl.unloadRenderTexture(target);
         rl.unloadTexture(self.tileTexture);
     }
 
+    /// Repaint the baked meadow after the grid changes size. Call outside any
+    /// camera: a render target replaces the current projection.
+    pub fn bake(self: *@This()) void {
+        if (self.baked != null and self.bakedWidth == self.width and self.bakedHeight == self.height) return;
+        if (self.baked) |old| rl.unloadRenderTexture(old);
+        self.baked = null;
+        const size = bakedSize(self.width, self.height);
+        const target = rl.loadRenderTexture(size.w, size.h) catch return; // Falls back to tiles.
+        rl.setTextureFilter(target.texture, .point);
+        rl.beginTextureMode(target);
+        rl.clearBackground(rl.Color.blank);
+        const left: f32 = @floatFromInt(self.height * 16);
+        for (0..self.width) |i| for (0..self.height) |j| {
+            const pos = utils.isoToXY(@floatFromInt(i), @floatFromInt(j), 32, 32, left, 0, 1);
+            self.drawTile(i, j, pos, 1, rl.Color.white);
+        };
+        rl.endTextureMode();
+        self.baked = target;
+        self.bakedWidth = self.width;
+        self.bakedHeight = self.height;
+    }
+
+    fn bakedSize(width: usize, height: usize) struct { w: i32, h: i32 } {
+        const n: i32 = @intCast(width + height);
+        return .{ .w = n * 16, .h = (n - 2) * 8 + 32 };
+    }
+
+    fn drawTile(self: *const @This(), i: usize, j: usize, pos: rl.Vector2, scale: f32, tint: rl.Color) void {
+        const src = rl.Rectangle.init(@floatFromInt(32 * art.tileIndex(i, j)), 0, 32, 32);
+        rl.drawTexturePro(self.tileTexture, src, rl.Rectangle.init(pos.x, pos.y, 32 * scale, 32 * scale), rl.Vector2.init(0, 0), 0, tint);
+    }
+
+    fn tilePosition(self: *const @This(), i: usize, j: usize) rl.Vector2 {
+        return utils.isoToXY(@floatFromInt(i), @floatFromInt(j), self.tileWidth, self.tileHeight, self.offset.x, self.offset.y, self.scale);
+    }
+
     pub fn draw(self: @This(), tint: rl.Color) void {
+        if (self.baked != null and self.bakedWidth == self.width and self.bakedHeight == self.height) {
+            const sheet = self.baked.?.texture;
+            const w: f32 = @floatFromInt(sheet.width);
+            const h: f32 = @floatFromInt(sheet.height);
+            const x = self.tilePosition(0, self.height - 1).x;
+            const y = self.tilePosition(0, 0).y;
+            // Render targets are stored bottom up.
+            rl.drawTexturePro(sheet, rl.Rectangle.init(0, 0, w, -h), rl.Rectangle.init(x, y, w * self.scale, h * self.scale), rl.Vector2.init(0, 0), 0, tint);
+        } else self.drawTiles(tint);
+
+        // Hover: a soft warm glow over the exact tile shape.
+        if (self.debug) if (self.getHoveredTile()) |tile| {
+            const i: usize = @intCast(tile.x);
+            const j: usize = @intCast(tile.y);
+            self.drawTile(i, j, self.tilePosition(i, j), self.scale, rl.Color.init(255, 236, 150, 120));
+        };
+    }
+
+    fn drawTiles(self: *const @This(), tint: rl.Color) void {
         const screenWidth: f32 = ui_scale.width();
         const screenHeight: f32 = ui_scale.height();
         const margin: f32 = 64 * self.scale;
-
-        const hovered = if (self.debug) self.getHoveredTile() else null;
-
-        for (0..self.width) |i| {
-            for (0..self.height) |j| {
-                const x: f32 = @floatFromInt(i);
-                const y: f32 = @floatFromInt(j);
-                const position = utils.isoToXY(x, y, self.tileWidth, self.tileHeight, self.offset.x, self.offset.y, self.scale);
-
-                if (position.x < -margin or position.x > screenWidth + margin or
-                    position.y < -margin or position.y > screenHeight + margin)
-                {
-                    continue;
-                }
-
-                const isHovered = if (hovered) |h| (h.x == @as(i32, @intCast(i)) and h.y == @as(i32, @intCast(j))) else false;
-                const src = rl.Rectangle.init(@floatFromInt(32 * art.tileIndex(i, j)), 0, 32, 32);
-                const dst = rl.Rectangle.init(position.x, position.y, 32 * self.scale, 32 * self.scale);
-                rl.drawTexturePro(self.tileTexture, src, dst, rl.Vector2.init(0, 0), 0, tint);
-                // Hover: a soft warm glow over the exact tile shape (a second
-                // translucent pass), instead of harshly recolouring the cube.
-                if (isHovered) {
-                    rl.drawTexturePro(self.tileTexture, src, dst, rl.Vector2.init(0, 0), 0, rl.Color.init(255, 236, 150, 120));
-                }
-            }
-        }
+        for (0..self.width) |i| for (0..self.height) |j| {
+            const pos = self.tilePosition(i, j);
+            if (pos.x < -margin or pos.x > screenWidth + margin or pos.y < -margin or pos.y > screenHeight + margin) continue;
+            self.drawTile(i, j, pos, self.scale, tint);
+        };
     }
 
     pub fn isMouseHovering(self: @This(), x: f32, y: f32) bool {
@@ -190,4 +230,18 @@ test "recentering after Find restores the meadow at the current zoom" {
     grid.updateOffset();
     try std.testing.expectEqual(center, grid.offset);
     try std.testing.expectEqual(@as(f32, 1.8), grid.scale);
+}
+
+test "baked terrain covers every tile and fits common texture limits" {
+    for ([_]usize{ 17, 41, MAX_WIDTH }) |n| {
+        const size = Grid.bakedSize(n, n);
+        const left: f32 = @floatFromInt(n * 16);
+        for ([_]usize{ 0, n - 1 }) |i| for ([_]usize{ 0, n - 1 }) |j| {
+            const pos = utils.isoToXY(@floatFromInt(i), @floatFromInt(j), 32, 32, left, 0, 1);
+            try std.testing.expect(pos.x >= 0 and pos.y >= 0);
+            try std.testing.expect(pos.x + 32 <= @as(f32, @floatFromInt(size.w)));
+            try std.testing.expect(pos.y + 32 <= @as(f32, @floatFromInt(size.h)));
+        };
+        try std.testing.expect(size.w <= 4096 and size.h <= 4096);
+    }
 }

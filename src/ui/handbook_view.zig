@@ -1,6 +1,7 @@
 //! Illustrated field notebook. Direct page controls keep reading independent
 //! of the free cursor and never spend honey or change the selected brush.
 const std = @import("std");
+const paint_color = @import("../color.zig");
 const rl = @import("raylib");
 const book = @import("../handbook.zig");
 const art = @import("field_art.zig");
@@ -32,12 +33,12 @@ fn spread(r: rl.Rectangle, fold: f32) void {
     const h = r.height;
     rl.drawRectangleRounded(R(x - 10, y - 8, w + 20, h + 24), 0.05, 4, C.crust);
     rl.drawRectangleRounded(R(x - 6, y - 4, w + 12, h + 16), 0.04, 4, binding);
-    rl.drawRectangleRounded(R(x, y + 6, w, h), 0.025, 4, rl.getColor(0xbc8054ff));
-    rl.drawRectangleRounded(R(x, y + 3, w, h), 0.025, 4, rl.getColor(0xe2b576ff));
+    rl.drawRectangleRounded(R(x, y + 6, w, h), 0.025, 4, paint_color.hex(0xbc8054ff));
+    rl.drawRectangleRounded(R(x, y + 3, w, h), 0.025, 4, paint_color.hex(0xe2b576ff));
     rl.drawRectangleRounded(r, 0.025, 4, paper);
-    rl.drawRectangleRec(R(x, y, fold - x, h), rl.getColor(0xf5d69cff));
-    for ([_]f32{ -9, 4 }) |dx| rl.drawRectangleRec(R(fold + dx, y, 6, h), rl.getColor(0xe7bd80ff));
-    rl.drawRectangleRec(R(fold - 3, y, 7, h), rl.getColor(0xcb945eff));
+    rl.drawRectangleRec(R(x, y, fold - x, h), paint_color.hex(0xf5d69cff));
+    for ([_]f32{ -9, 4 }) |dx| rl.drawRectangleRec(R(fold + dx, y, 6, h), paint_color.hex(0xe7bd80ff));
+    rl.drawRectangleRec(R(fold - 3, y, 7, h), paint_color.hex(0xcb945eff));
     for (0..5) |i| {
         const yy = y + 42 + (h - 84) * @as(f32, @floatFromInt(i)) / 4;
         rl.drawRectangleRec(R(fold - 12, yy, 24, 7), muted);
@@ -68,7 +69,7 @@ pub fn draw(state: *book.State, textures: *const Textures, w: f32, h: f32, found
     const head = if (narrow) @as(i32, 22) else 28;
     label(tr("Beekeeper's", "Manual do"), ax + 4, top + 21, aw - 4, head, muted);
     label(tr("Handbook", "Apicultor"), ax + 4, top + 51, aw - 4, head, ink);
-    rl.drawRectangleRec(R(ax, top + 89, aw, 2), rl.getColor(0xd5a367ff));
+    rl.drawRectangleRec(R(ax, top + 89, aw, 2), paint_color.hex(0xd5a367ff));
     const stride = @floor((bh - 155) / book.chapters.len);
     if (state.focusNext) {
         // A can turn the first page immediately. Park on the paper margin
@@ -87,7 +88,7 @@ pub fn draw(state: *book.State, textures: *const Textures, w: f32, h: f32, found
             state.read(chapter.first());
         }
         const current = state.page.chapter() == chapter;
-        if (current or hot) rl.drawRectangleRounded(row, 0.15, 4, if (current) ink else rl.getColor(0xe5b87aff));
+        if (current or hot) rl.drawRectangleRounded(row, 0.15, 4, if (current) ink else paint_color.hex(0xe5b87aff));
         const cy = row.y + row.height / 2;
         art.tab(textures, chapter, ax + 20, cy, if (narrow) 0.85 else 1);
         label(chapter.title(), ax + 41, cy - 8, aw - 46, if (narrow) 15 else 18, if (current) C.yellow else ink);
@@ -112,7 +113,7 @@ pub fn draw(state: *book.State, textures: *const Textures, w: f32, h: f32, found
     const x = fold + inset;
     const width = right - inset - x;
     const compact = bh < 580 or width < 462;
-    if (widgets.buttonEx(R(right - 55, top + 13, 40, 36), if (pad) "B" else "X", .{ .fontSize = 17, .face = C.red })) return .close;
+    if (widgets.buttonEx(R(right - 55, top + 13, 40, 36), if (pad) "B" else "X", .{ .fontSize = 17, .face = C.red, .textColor = ink })) return .close;
     label(page.chapter().title(), x, top + 21, width - 49, 15, muted);
     label(content.title, x, top + 47, width - 12, if (compact) 23 else 30, ink);
     state.turn = @max(0, state.turn - rl.getFrameTime() * 5);
@@ -128,9 +129,9 @@ pub fn draw(state: *book.State, textures: *const Textures, w: f32, h: f32, found
     _ = text.wrapped(content.second, x, bodyY + first + 10, width, font, ink, 12);
     if (collection) {
         const call = if (pad) tr("X  View discoveries", "X  Ver descobertas") else tr("B  View discoveries", "B  Ver descobertas");
-        if (widgets.buttonEx(R(x, aside.y - 51, @min(width, 260), 40), call, .{ .face = C.green, .fontSize = 16 })) return .discoveries;
+        if (widgets.buttonEx(R(x, aside.y - 51, @min(width, 260), 40), call, .{ .face = C.green, .fontSize = 16, .textColor = ink })) return .discoveries;
     }
-    rl.drawRectangleRounded(aside, 0.15, 4, rl.getColor(0xf0ce95ff));
+    rl.drawRectangleRounded(aside, 0.15, 4, paint_color.hex(0xf0ce95ff));
     reporters.draw(art.host(page.chapter()), @intFromFloat(x + 10), @intFromFloat(aside.y + 9), 3, false);
     var quoteSize: i32 = if (compact) 15 else 17;
     while (quoteSize > 12 and text.wrappedHeight(content.aside, width - 88, quoteSize) > 62) quoteSize -= 1;
@@ -138,11 +139,11 @@ pub fn draw(state: *book.State, textures: *const Textures, w: f32, h: f32, found
     _ = text.wrapped(content.aside, x + 75, aside.y + (72 - quoteH) / 2 + 2, width - 88, quoteSize, muted, 5);
     if (state.turn > 0) {
         const flap = 36 * state.turn;
-        rl.drawTriangle(rl.Vector2.init(right - flap, bottom), rl.Vector2.init(right, bottom), rl.Vector2.init(right, bottom - flap), rl.getColor(0xd3a476ff));
+        rl.drawTriangle(rl.Vector2.init(right - flap, bottom), rl.Vector2.init(right, bottom), rl.Vector2.init(right, bottom - flap), paint_color.hex(0xd3a476ff));
     }
 
     const buttonW = @min(145, (width - 94) / 2);
-    const opts = widgets.ButtonOpts{ .fontSize = if (narrow) 14 else 16, .face = C.yellow };
+    const opts = widgets.ButtonOpts{ .fontSize = if (narrow) 14 else 16, .face = C.yellow, .textColor = ink };
     const y = bottom - 61;
     if (widgets.buttonEx(R(x, y, buttonW, 42), tr("< Previous", "< Anterior"), opts)) state.move(false, -1);
     if (widgets.buttonEx(R(x + width - buttonW, y, buttonW, 42), tr("Next >", "Próxima >"), opts)) state.move(false, 1);

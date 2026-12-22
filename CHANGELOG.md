@@ -2,6 +2,12 @@
 
 ## 0.5.0 — The Daily Buzz (unreleased)
 
+- Meadow Guests. Eight small neighbours visit depending on your flowers, the season, the weather and the time of day. Say hello for some honey. Three hellos make a best friend, worth 1% more honey per delivery, and friendships survive ascension. The Guests page in the newspaper shows who you have met and what brings the others.
+- Three interface styles in Options → Display. Moonlight is the original, Honeycomb is warm and dark, and Picnic is cream paper.
+- Choose a frame rate that follows the display, 60 or 30. The game used to draw as many frames as it could. It now rests at 30 in the background.
+- Light particles for older graphics hardware. The meadow, night sky, snow and rain take much less work to draw in either setting.
+- Fixed see-through toolbar buttons and bees that all had the same colour on Apple Silicon.
+- The honey counter glides up as deliveries arrive and drops at once when you spend. Toolbar labels sit centred next to their counts.
 - Plant now shows the honey cost. Plant next saves a flower for free. Put the brush away and hover with a mouse or controller to preview the next bloom.
 - The meadow starts with a compact toolbar. Open the shop when needed, see Bee TV when news breaks, or switch back with U or Pause → Change HUD. The game remembers your layout.
 - Read the illustrated Beekeeper's Handbook with F1 or Start then Y. New field notes and short optional hints follow discoveries in your garden. The notes survive both New Game and ascension.

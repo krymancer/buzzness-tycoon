@@ -24,6 +24,9 @@ const upgrade_tree = @import("upgrade_tree.zig");
 const labs = @import("labs.zig");
 const prestige_mod = @import("prestige.zig");
 const golden = @import("golden_flower.zig");
+const guests = @import("guests.zig");
+const guest_art = @import("guest_art.zig");
+const soft = @import("soft.zig");
 const almanac = @import("almanac.zig");
 const seasonal = @import("season_art.zig");
 const newspaper = @import("ui/newspaper.zig");
@@ -31,6 +34,7 @@ const weather = @import("weather.zig");
 const Sky = @import("sky.zig").Sky;
 const Ambient = @import("ambient.zig").Ambient;
 const clock = @import("clock.zig");
+const perf = @import("perf.zig");
 const Audio = @import("audio.zig").Audio;
 const text = @import("text.zig");
 const format = @import("format.zig");
@@ -103,6 +107,10 @@ pub const Game = struct {
     cachedBeeTypeCounts: [4]usize,
     cachedFlowerCount: usize,
     calendar: almanac.State = .{},
+    guests: guests.State = .{},
+    /// The pointer rests on a guest, and whether they still want a hello.
+    guestHovered: bool = false,
+    guestNoticed: bool = false,
     paper: ?newspaper.Page = null,
     cinematic: bool = false,
     inspecting: bool = false,
@@ -185,7 +193,8 @@ pub const Game = struct {
         // Seed raylib's RNG from the wall clock (std.crypto.random was removed in 0.16;
         // time is now read through an Io clock).
         const nowTs = std.Io.Clock.now(.real, io);
-        const seed: u96 = @bitCast(nowTs.nanoseconds);
+        // Dev: BT_SEED repeats a run, to compare builds pixel by pixel.
+        const seed: u96 = if (env.get("BT_SEED")) |v| std.fmt.parseInt(u96, v, 10) catch 1 else @bitCast(nowTs.nanoseconds);
         rl.setRandomSeed(@truncate(seed));
 
         // Monitor queries only work once GLFW is up, so open a default-size
@@ -223,7 +232,7 @@ pub const Game = struct {
         }
         // Capture mode drives the clock at a fixed 30fps step so a slow PNG
         // dump still yields smooth, real-time-paced video.
-        if (env.get("BT_CAPTURE") != null) clock.fixedDt = 1.0 / 30.0;
+        if (env.get("BT_CAPTURE") != null or env.get("BT_SEED") != null) clock.fixedDt = 1.0 / 30.0;
         const windowIcon = try assets.loadImageFromMemory(assets.bee_png);
         rl.setWindowIcon(windowIcon);
         // The game draws its own pointer (input.drawCursor) for mouse and
@@ -297,7 +306,8 @@ pub const Game = struct {
             .floatingTexts = floating_text.Manager.init(allocator),
             .upgradeTree = upgrade_tree.State.init(allocator),
             .showTree = env.get("BT_OPEN_TREE") != null,
-            // Dev: BT_OPEN_OPTIONS starts with the options panel open.
+            // Dev: BT_OPEN_OPTIONS starts with the options panel open. Set it to a
+            // tab name (general, display, controls) to pick the tab.
             .showOptions = env.get("BT_OPEN_OPTIONS") != null,
             .showDiscoveries = env.get("BT_OPEN_DISCOVERIES") != null,
             // Dev: BT_OPEN_PLANT=x,y starts with the plant chooser open on a tile.
@@ -364,6 +374,12 @@ pub const Game = struct {
         }
         if (!game.hasSavedGame) game.introLeft = 8;
         if (env.get("BT_LANG") != null) locale.detectFromEnvironment(env);
+        if (env.get("BT_OPEN_OPTIONS")) |v| if (std.meta.stringToEnum(@TypeOf(ui.options.tab), v)) |t| {
+            ui.options.tab = t;
+            game.showPauseMenu = game.state != .title_screen;
+        };
+        if (env.get("BT_STYLE")) |v| if (std.meta.stringToEnum(theme.Style, v)) |s| theme.setStyle(s);
+        if (env.get("BT_GUEST")) |v| if (std.meta.stringToEnum(guests.Kind, v)) |k| game.guests.arrive(k, game.gridWidth, game.gridHeight);
         if (env.get("BT_CALENDAR")) |v| game.calendar.seconds = finiteInRange(std.fmt.parseFloat(f32, v) catch 0, 0, 1199, 0);
         if (env.get("BT_QUEENS") != null) {
             game.showPrestigeDialog = true;
@@ -399,7 +415,8 @@ pub const Game = struct {
 
     pub fn deinit(self: *@This()) void {
         self.saveQueue.finish(self.allocator, self.io) catch |err| std.debug.print("Could not finish autosave: {}\n", .{err});
-        render_system.deinit();
+        soft.deinit();
+        guest_art.deinit();
         self.grid.deinit();
         self.textures.deinit();
         self.hud.deinit();
@@ -435,9 +452,14 @@ pub const Game = struct {
         // BT_UNCAPPED=1 lifts the cap so benchmark runs measure real headroom.
         if (shootAt != null and self.env.get("BT_UNCAPPED") == null) rl.setTargetFPS(60);
         if (captureN != null) rl.setTargetFPS(30);
+        perf.enabled = self.env.get("BT_PERF") != null;
+        defer perf.report();
         var frame: u32 = 0;
 
         while (!rl.windowShouldClose() and !self.shouldExit) {
+            perf.beginFrame();
+            // Dev captures choose their own rate.
+            if (shootAt == null and captureN == null) settings.pace();
             steam.runCallbacks();
             self.handleCommonInput();
             switch (self.state) {
@@ -445,6 +467,7 @@ pub const Game = struct {
                 .playing => {
                     try self.handlePlayingInput();
                     try self.update();
+                    perf.endUpdate();
                     try self.draw();
                 },
             }
@@ -548,7 +571,7 @@ pub const Game = struct {
         // the menu text stays readable.
         self.sky.drawBackground(self.width, self.height);
         self.sky.drawCelestial(self.width, self.height);
-        seasonal.draw(&self.calendar, self.width, self.height);
+        seasonal.draw(&self.calendar, self.width, self.height, settings.effectDivisor());
         rl.drawRectangle(0, 0, @intFromFloat(self.width), @intFromFloat(self.height), rl.Color.init(20, 20, 40, 90));
 
         if (self.showOptions) {
@@ -589,6 +612,9 @@ pub const Game = struct {
             .uiScaleMax = ui_scale.maxUser(),
             .cursorSnap = settings.cursorSnap,
             .flowerCards = settings.flowerCards,
+            .style = theme.style,
+            .frameRate = settings.frameRate,
+            .lightEffects = settings.lightEffects,
         });
         switch (action) {
             .none => {},
@@ -607,6 +633,9 @@ pub const Game = struct {
             .ui_scale => |s| ui_scale.setUser(s),
             .cursor_snap => |v| settings.cursorSnap = v,
             .flower_cards => |v| settings.flowerCards = v,
+            .style => |v| theme.setStyle(v),
+            .frame_rate => |v| settings.frameRate = v,
+            .light_effects => |v| settings.lightEffects = v,
         }
     }
 
@@ -849,6 +878,20 @@ pub const Game = struct {
                         self.audio.playCollect();
                     }
                 }
+                return;
+            }
+        }
+
+        if (self.guestNoticed and !mouseInPanel and !self.plantMenu.brushActive() and input.confirmPressed()) {
+            if (self.guests.greet()) |_| {
+                self.waitForWorldRelease = true;
+                self.isDragging = false;
+                input.consumeConfirm();
+                const stored = self.resources.addBonus(guests.gift(self.resources.honeyPerSec));
+                self.prestige.trackHoney(stored);
+                self.stats.lifetimeHoney += stored;
+                if (stored > 0) self.floatingTexts.spawn(self.guests.x, self.guests.y, stored) catch {};
+                self.audio.playShopBuy();
                 return;
             }
         }
@@ -1294,10 +1337,37 @@ pub const Game = struct {
         return self.grid.getHoveredTile();
     }
 
+    /// Where the guest's feet touch the ground, in screen space.
+    fn guestSpot(self: *const @This()) rl.Vector2 {
+        const pos = utils.isoToXY(self.guests.x, self.guests.y, 32, 32, self.grid.offset.x, self.grid.offset.y, self.grid.scale);
+        return .{ .x = pos.x + 16 * self.grid.scale, .y = pos.y + 10 * self.grid.scale };
+    }
+
+    fn updateGuests(self: *@This(), dt: f32, visible: bool, wet: bool) void {
+        const spot = self.guestSpot();
+        const reach = @max(18, 11 * self.grid.scale);
+        self.guestHovered = visible and self.guests.active != null and !input.pointerInUi() and
+            rl.checkCollisionPointCircle(input.pointerPos(), .{ .x = spot.x, .y = spot.y - 7 * self.grid.scale }, reach);
+        self.guestNoticed = self.guestHovered and !self.guests.greeted;
+        // Visits wait while a menu is open, so nobody leaves unseen.
+        if (visible) self.guests.update(dt, self.gridWidth, self.gridHeight, self.guestNoticed);
+        if (!visible or !self.guests.due()) return;
+        var scene: guests.Scene = .{ .season = self.calendar.season(), .night = self.sky.nightFactor() > 0.5, .wet = wet };
+        for (self.world.flowerGrowths.items) |growth| {
+            if (growth.state >= 4 and !growth.isRotten) scene.blooms[@intFromEnum(growth.flowerType)] +|= 1;
+        }
+        // Only strangers make the news. Regulars just drop by.
+        if (self.guests.invite(&scene, self.gridWidth, self.gridHeight) and self.guests.visits[@intFromEnum(self.guests.active.?)] == 0) self.calendar.log(.guest);
+    }
+
     fn drawGardenTools(self: *@This()) void {
         const previous = self.hoverTile;
         self.hoverTile = null;
         if (self.inMenuContext()) return;
+        const greeting = !self.plantMenu.brushActive();
+        meadow_overlay.drawGuestBubble(&self.guests, self.guestSpot(), self.grid.scale, self.guestNoticed and greeting);
+        // The guest is in front, so leave the flower behind it alone.
+        if (self.guestHovered and greeting) return;
         // Once the player aims again, the new preview owns this space.
         if (self.plantMenu.suppressPreview(input.pointerPos())) {
             if (self.plantMenu.receipt) |receipt| {
@@ -1371,11 +1441,12 @@ pub const Game = struct {
         const wet = weather.raining(self.sky.timeOfDay());
         if (self.wasWet and !wet) golden.afterRain = true;
         self.wasWet = wet;
+        self.updateGuests(deltaTime, visible, wet);
         const wasActive = golden.active;
         if (visible) golden.update(deltaTime, self.gridWidth, self.gridHeight, self.broadcast.mode == .regular and challenge.left <= 0);
         if (!wasActive and golden.active and golden.rainbow) self.calendar.log(.rainbow);
         self.broadcast.update(deltaTime, visible and !golden.active, @min(self.cachedBeeCount, @max(1, self.cachedFlowerCount)));
-        self.cachedHoneyFactor = self.getBeehiveHoneyFactor() * self.broadcast.honeyFactor() * self.calendar.factor() * queens.honey(self.prestige.queen, self.sky.nightFactor());
+        self.cachedHoneyFactor = self.getBeehiveHoneyFactor() * self.broadcast.honeyFactor() * self.calendar.factor() * self.guests.factor() * queens.honey(self.prestige.queen, self.sky.nightFactor());
 
         try lifespan_system.update(&self.world, deltaTime);
         try flower_growth_system.update(&self.world, deltaTime, weather.growthFactor(self.sky.timeOfDay()) * self.broadcast.growthFactor() * queens.growth(self.prestige.queen), self.calendar.migration());
@@ -1453,6 +1524,9 @@ pub const Game = struct {
     pub fn draw(self: *@This()) !void {
         rl.beginDrawing();
         defer rl.endDrawing();
+        defer perf.endDraw();
+        // Before any camera: a render target replaces the projection.
+        self.grid.bake();
         // The whole frame (world + UI) draws in logical pixels; the camera
         // zooms it up to the real resolution.
         ui_scale.begin();
@@ -1517,6 +1591,7 @@ pub const Game = struct {
 
                 const hiveCenter = self.tileCenter(tile.x, tile.y);
                 seasonal.visitors(&self.calendar, hiveCenter, self.grid.scale, self.textures.bee);
+                meadow_overlay.drawGuest(&self.guests, self.guestSpot(), self.grid.scale, self.sky.worldTint(), interactive and !self.inMenuContext(), self.guestNoticed and !self.plantMenu.brushActive());
                 if (interactive) self.floatingTexts.draw(self.grid.offset, self.grid.scale);
                 if (interactive and self.hiveClickStreak > 0 and clock.time() < self.hiveBuzzUntil and !self.inMenuContext()) {
                     meadow_overlay.drawHiveBuzz(hiveCenter, self.grid.scale, self.hiveClickStreak);
@@ -1530,11 +1605,11 @@ pub const Game = struct {
             self.sky.drawCelestial(self.width, self.height);
 
             // Floating pollen dust / fireflies over the light wash so they glow.
-            self.ambient.draw(self.sky.nightFactor());
-            seasonal.draw(&self.calendar, self.width, self.height);
+            self.ambient.draw(self.sky.nightFactor(), settings.effectDivisor());
+            seasonal.draw(&self.calendar, self.width, self.height, settings.effectDivisor());
             const phase = self.sky.timeOfDay();
             if (weather.raining(phase)) {
-                if (self.calendar.season() == .winter) seasonal.flurry(self.width, self.height) else weather.draw(self.width, self.height, @floatCast(clock.time()));
+                if (self.calendar.season() == .winter) seasonal.flurry(self.width, self.height, settings.effectDivisor()) else weather.draw(self.width, self.height, @floatCast(clock.time()), settings.effectDivisor());
             }
             if (self.cinematic) return;
             if (self.inspecting) {
@@ -1928,6 +2003,7 @@ pub const Game = struct {
     fn startNewGame(self: *@This()) !void {
         self.prestige = .{ .drawSeed = @intCast(rl.getRandomValue(0, 1_000_000_000)) };
         self.calendar = .{};
+        self.guests = .{};
         try self.resetRun();
         self.hasSavedGame = false;
         self.introLeft = 8;
@@ -1940,6 +2016,7 @@ pub const Game = struct {
         self.book.resetRun();
         self.dock.dismiss();
         self.calendar = .{ .reputation = self.calendar.reputation };
+        self.guests.resetRun();
         self.introLeft = 0;
         self.hoverTile = null;
         self.firstDelivery = false;
@@ -2248,6 +2325,10 @@ pub const Game = struct {
             .fx_volume = self.audio.fxVolume,
             .cursor_snap = settings.cursorSnap,
             .flower_cards = @intFromEnum(settings.flowerCards),
+            .style = @intFromEnum(theme.style),
+            .frame_rate = @intFromEnum(settings.frameRate),
+            .light_effects = settings.lightEffects,
+            .guests = self.guests.visits,
             .compact_hud = self.compactHud,
             .field_notes = self.book.known,
             .hints_seen = self.book.seen,
@@ -2378,6 +2459,10 @@ pub const Game = struct {
         self.audio.setFxVolume(finiteInRange(data.fx_volume, 0, 1, 0.7));
         settings.cursorSnap = data.cursor_snap;
         self.compactHud = data.compact_hud;
+        theme.setStyle(std.enums.fromInt(theme.Style, data.style) orelse .moonlight);
+        settings.frameRate = std.enums.fromInt(settings.FrameRate, data.frame_rate) orelse .display;
+        settings.lightEffects = data.light_effects;
+        self.guests = .{ .visits = data.guests };
         self.book.known = data.field_notes;
         self.book.seen = data.hints_seen;
         settings.flowerCards = std.enums.fromInt(settings.FlowerCards, data.flower_cards) orelse .all;

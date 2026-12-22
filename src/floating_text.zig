@@ -1,4 +1,5 @@
 const wilt = @import("wilt.zig");
+const paint_color = @import("color.zig");
 const rl = @import("raylib");
 const text = @import("text.zig");
 const std = @import("std");
@@ -133,7 +134,7 @@ pub const Manager = struct {
                     const px = pos.x + tileW / 2 + dir * gridScale * 12 * t;
                     const py = pos.y + gridScale * (8 * t - (48 - 18 * @abs(dir)) * t * (1 - t));
                     const col = if (i % 2 == 0) wilt.straw else wilt.bark;
-                    rl.drawRectanglePro(rl.Rectangle.init(px, py, 3 * gridScale, 1.6 * gridScale), rl.Vector2.init(gridScale, gridScale), dir * (30 + t * 250), rl.fade(col, 1 - t * t));
+                    rl.drawRectanglePro(rl.Rectangle.init(px, py, 3 * gridScale, 1.6 * gridScale), rl.Vector2.init(gridScale, gridScale), dir * (30 + t * 250), paint_color.fade(col, 1 - t * t));
                 }
             }
             // A full hive can still be tidied. Keep the leaf burst and

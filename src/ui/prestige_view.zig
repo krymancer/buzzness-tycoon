@@ -95,7 +95,7 @@ fn fmtMul(v: f32, buf: []u8) [:0]const u8 {
 }
 
 pub fn draw(ctx: Context) Action {
-    const C = theme.CatppuccinMocha.Color;
+    const C = theme.Ui;
     const now: f32 = @floatCast(clock.time());
     const dt = rl.getFrameTime();
     for (&rowFlash) |*f| f.* = @max(0, f.* - dt);
@@ -201,7 +201,7 @@ fn penalty(q: queens.Queen) [:0]const u8 {
 }
 
 fn drawCourt(ctx: Context, now: f32) Action {
-    const C = theme.CatppuccinMocha.Color;
+    const C = theme.Ui;
     const odds = ctx.prestige.odds();
     const width = @min(ctx.screenWidth - 40, 950);
     const left = (ctx.screenWidth - width) / 2;
@@ -255,7 +255,7 @@ fn drawCourt(ctx: Context, now: f32) Action {
 /// Keep the final press away from the original Ascend button. In particular
 /// a double click or two taps of A must never reset the meadow.
 fn drawConfirmation(ctx: Context) Action {
-    const C = theme.CatppuccinMocha.Color;
+    const C = theme.Ui;
     const x = ctx.screenWidth / 2 - 285;
     const y = ctx.screenHeight / 2 - 208;
 
@@ -289,10 +289,10 @@ fn lerpColor(a: rl.Color, b: rl.Color, t: f32) rl.Color {
 }
 
 fn drawHeader(ctx: Context, panelX: f32, panelY: f32, panelW: f32, now: f32) void {
-    const C = theme.CatppuccinMocha.Color;
+    const C = theme.Ui;
     // Crown bobbing gently next to the title.
     const bob = 2.0 * @sin(now * 2.2);
-    icons.drawCrown(panelX + 44, panelY + 32 + bob, 34, C.yellow, C.pink);
+    icons.drawCrown(panelX + 44, panelY + 32 + bob, 34, C.honey, C.pink);
     text.draw(locale.tr("Prestige", "Prestígio"), @intFromFloat(panelX + 72), @intFromFloat(panelY + 12), 36, C.mauve);
 
     // Balance pill on the right: spendable jelly + current multiplier.
@@ -318,7 +318,7 @@ fn drawHeader(ctx: Context, panelX: f32, panelY: f32, panelW: f32, now: f32) voi
 }
 
 fn cardFrame(x: f32, y: f32, w: f32, h: f32, title: [:0]const u8, accent: rl.Color) void {
-    const C = theme.CatppuccinMocha.Color;
+    const C = theme.Ui;
     const rect = rl.Rectangle.init(x, y, w, h);
     rl.drawRectangleRounded(rect, 0.05, 8, C.base);
     rl.drawRectangleRoundedLinesEx(rect, 0.05, 8, 1, C.surface1);
@@ -327,7 +327,7 @@ fn cardFrame(x: f32, y: f32, w: f32, h: f32, title: [:0]const u8, accent: rl.Col
 }
 
 fn drawAscendCard(ctx: Context, x: f32, y: f32, w: f32, h: f32, now: f32) void {
-    const C = theme.CatppuccinMocha.Color;
+    const C = theme.Ui;
     cardFrame(x, y, w, h, locale.tr("Ascend", "Ascender"), C.pink);
 
     const p = ctx.prestige;
@@ -400,7 +400,7 @@ fn drawAscendCard(ctx: Context, x: f32, y: f32, w: f32, h: f32, now: f32) void {
 /// A handful of slow, looping motes drifting upward inside a region; each
 /// mote's path is a pure function of time, so nothing needs storing.
 fn drawSparkles(x: f32, y: f32, w: f32, h: f32, now: f32, alpha: u8) void {
-    const C = theme.CatppuccinMocha.Color;
+    const C = theme.Ui;
     const count = 14;
     for (0..count) |i| {
         const fi: f32 = @floatFromInt(i);
@@ -417,7 +417,7 @@ fn drawSparkles(x: f32, y: f32, w: f32, h: f32, now: f32, alpha: u8) void {
 }
 
 fn drawShopCard(ctx: Context, x: f32, y: f32, w: f32, h: f32, out: *Action) void {
-    const C = theme.CatppuccinMocha.Color;
+    const C = theme.Ui;
     cardFrame(x, y, w, h, locale.tr("Royal Shop", "Loja Real"), C.mauve);
     // Latin-1 font atlas: no em dash. Until the run owns the Prestige node
     // the shop is browse-only and the corner hint says why.
@@ -447,7 +447,7 @@ const ItemCopy = struct {
 };
 
 fn itemCopy(item: prestige_mod.ShopItem) ItemCopy {
-    const C = theme.CatppuccinMocha.Color;
+    const C = theme.Ui;
     return switch (item) {
         .queens_blessing => .{
             .name = locale.tr("Queen's Blessing", "Bênção da Rainha"),
@@ -541,7 +541,7 @@ fn itemStatus(p: *const prestige_mod.PrestigeState, item: prestige_mod.ShopItem,
 }
 
 fn drawShopRow(ctx: Context, item: prestige_mod.ShopItem, x: f32, y: f32, w: f32, h: f32, mouse: rl.Vector2, out: *Action) void {
-    const C = theme.CatppuccinMocha.Color;
+    const C = theme.Ui;
     const p = ctx.prestige;
     const copy = itemCopy(item);
     const lvl = p.shopLevel(item);
@@ -610,7 +610,7 @@ fn drawShopRow(ctx: Context, item: prestige_mod.ShopItem, x: f32, y: f32, w: f32
     const costLabel = rl.textFormat(locale.tr("%s RJ", "%s GR"), .{format.formatShort(p.shopCost(item), &cbuf).ptr});
     var size: i32 = 18;
     while (size > 11 and text.measure(costLabel, size) > @as(i32, @intFromFloat(btnW - 10))) size -= 1;
-    if (widgets.buttonEx(btn, costLabel, .{ .enabled = afford, .fontSize = size, .textColor = if (afford) C.base else C.subtext0 })) {
+    if (widgets.buttonEx(btn, costLabel, .{ .enabled = afford, .fontSize = size, .textColor = if (afford) null else C.subtext0 })) {
         out.* = .{ .buy = item };
     }
 }
@@ -624,7 +624,7 @@ fn drawFitted(line: [:0]const u8, x: i32, y: i32, size: i32, maxW: i32, color: r
 }
 
 fn drawItemIcon(ctx: Context, item: prestige_mod.ShopItem, cx: f32, cy: f32, col: rl.Color) void {
-    const C = theme.CatppuccinMocha.Color;
+    const C = theme.Ui;
     switch (item) {
         .queens_blessing => icons.drawCrown(cx, cy, 22, col, C.pink),
         .jelly_refinery => icons.drawHoneyDrop(cx, cy + 4, 8, col),
@@ -645,9 +645,9 @@ fn drawItemIcon(ctx: Context, item: prestige_mod.ShopItem, cx: f32, cy: f32, col
         .royal_retinue => {
             // The three unlockable bee types, huddled.
             const dim = col.a < 255 or std.meta.eql(col, C.overlay0);
-            drawBee(ctx, cx - 8, cy - 5, 20, if (dim) col else C.blue);
-            drawBee(ctx, cx + 8, cy - 5, 20, if (dim) col else C.green);
-            drawBee(ctx, cx, cy + 7, 20, if (dim) col else C.pink);
+            drawBee(ctx, cx - 8, cy - 5, 20, if (dim) col else Bee.blue);
+            drawBee(ctx, cx + 8, cy - 5, 20, if (dim) col else Bee.green);
+            drawBee(ctx, cx, cy + 7, 20, if (dim) col else Bee.pink);
         },
         .royal_blood, .prism_genetics => icons.drawCrown(cx, cy, 22, col, C.pink),
         .queens_count => {
@@ -664,6 +664,9 @@ fn drawItemIcon(ctx: Context, item: prestige_mod.ShopItem, cx: f32, cy: f32, col
         },
     }
 }
+
+/// Bees keep their meadow colours in every style.
+const Bee = theme.CatppuccinMocha.Color;
 
 fn drawBee(ctx: Context, cx: f32, cy: f32, size: f32, tint: rl.Color) void {
     rl.drawTexturePro(

@@ -3,6 +3,7 @@
 //! Esc, right-click or B puts it away.
 
 const rl = @import("raylib");
+const paint_color = @import("../color.zig");
 const text = @import("../text.zig");
 const theme = @import("../theme.zig");
 const input = @import("../input.zig");
@@ -151,12 +152,12 @@ pub fn timingLabel(when: meadow_plan.Timing) [:0]const u8 {
 pub fn drawBloom(textures: *const Textures, flower: Flowers, x: f32, y: f32, size: f32, alpha: f32) void {
     const src = rl.Rectangle.init(4 * 32, 0, 32, 32);
     const dst = rl.Rectangle.init(x, y, size, size);
-    rl.drawTexturePro(textures.getFlowerTexture(flower), src, dst, rl.Vector2.init(0, 0), 0, rl.fade(rl.Color.white, alpha));
+    rl.drawTexturePro(textures.getFlowerTexture(flower), src, dst, rl.Vector2.init(0, 0), 0, paint_color.fade(rl.Color.white, alpha));
 }
 
 /// Draw the menu anchored under its tile and return what the player did.
 pub fn draw(state: *State, ctx: Context) Action {
-    const C = theme.CatppuccinMocha.Color;
+    const C = theme.Ui;
     const ERASE_H: f32 = 30;
     const HINT_H: f32 = 16;
     const plan = if (state.palette) null else meadow_plan.get(state.tileX, state.tileY);
@@ -229,7 +230,7 @@ pub fn draw(state: *State, ctx: Context) Action {
         const cw: f32 = @floatFromInt(text.measure(costLabel, 15));
         const dropR: f32 = 4.5;
         const cx = row.x + row.width - cw - 10;
-        if (!free) icons.drawHoneyDrop(cx - dropR - 5, row.y + row.height / 2 + dropR * 0.65, dropR, C.yellow);
+        if (!free) icons.drawHoneyDrop(cx - dropR - 5, row.y + row.height / 2 + dropR * 0.65, dropR, C.honey);
         text.draw(costLabel, @intFromFloat(cx), @intFromFloat(row.y + 8), 15, accent);
 
         if (clicked and hovered and (when == .now or planningEnabled)) action = .{ .plant = entry.flower };

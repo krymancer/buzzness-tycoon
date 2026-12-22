@@ -16,6 +16,11 @@ const Grid = @import("../grid.zig").Grid;
 const Textures = @import("../textures.zig").Textures;
 const Flowers = @import("../textures.zig").Flowers;
 
+const guests = @import("../guests.zig");
+const guest_art = @import("../guest_art.zig");
+const soft = @import("../soft.zig");
+const paint_color = @import("../color.zig");
+const clock = @import("../clock.zig");
 const OUTLINE = @import("hud.zig").OUTLINE;
 
 // Tint only the diamond's top face; drawing the whole cube over the
@@ -32,6 +37,48 @@ fn tintTile(grid: *const Grid, pos: rl.Vector2, color: rl.Color) void {
     rl.drawLineEx(left, bottom, 1.5, color);
     rl.drawLineEx(bottom, right, 1.5, color);
     rl.drawLineEx(right, top, 1.5, color);
+}
+
+fn guestBubble(line: [:0]const u8, spot: rl.Vector2, scale: f32) void {
+    const w: f32 = @floatFromInt(text.measure(line, 17));
+    const screen = @import("../ui_scale.zig");
+    // Below the feet, or over the head when the dock and toasts are close.
+    const below = spot.y + 7 * scale;
+    const y = if (below + 31 < screen.height() - 160) below else spot.y - 27 * scale - 31;
+    const box = rl.Rectangle.init(std.math.clamp(spot.x - w / 2 - 12, 8, @max(8, screen.width() - w - 32)), y, w + 24, 31);
+    rl.drawRectangleRounded(box, 0.35, 6, Palette.mantle);
+    rl.drawRectangleRoundedLinesEx(box, 0.35, 6, 1, Palette.pink);
+    text.draw(line, @intFromFloat(box.x + 12), @intFromFloat(box.y + 7), 17, Palette.text);
+}
+
+/// What a guest says, or its name while the pointer rests on it.
+pub fn drawGuestBubble(state: *const guests.State, spot: rl.Vector2, scale: f32, noticed: bool) void {
+    const kind = state.active orelse return;
+    if (state.hello > 0) guestBubble(guests.quip(kind), spot, scale) else if (noticed) guestBubble(guests.name(kind), spot, scale);
+}
+
+/// A guest, its shadow and, until the player says hello, a bobbing heart.
+pub fn drawGuest(state: *const guests.State, spot: rl.Vector2, scale: f32, tint: rl.Color, inviting: bool, noticed: bool) void {
+    const kind = state.active orelse return;
+    const time: f32 = @floatCast(clock.time());
+    const alpha = state.alpha();
+    // Snails glide. Everyone else has a spring in their step.
+    const hop: f32 = if (kind == .snail or kind == .mole) 0 else if (state.hello > 0) 3 * @abs(@sin(time * 7)) else if (state.walking()) 1.6 * @abs(@sin(time * 6)) else 0;
+    soft.ellipse(.shadow, spot.x, spot.y, 7 * scale, 3 * scale, rl.Color.init(0, 0, 0, @intFromFloat(70 * alpha)));
+    guest_art.draw(kind, spot.x, spot.y - hop * scale, scale, state.faceLeft, paint_color.fade(tint, alpha));
+    const top = spot.y - 17 * scale;
+    if (state.hello > 0) {
+        for (0..3) |i| {
+            const n: f32 = @floatFromInt(i);
+            const age = 3.2 - state.hello - n * 0.22;
+            if (age <= 0 or age > 1.6) continue;
+            const size = scale * 0.7;
+            guest_art.drawHeart(spot.x + (n - 1) * 8 * scale + 2 * scale * @sin(age * 5 + n) - 3.5 * size, top - age * 13 * scale, size, paint_color.fade(rl.Color.white, 1.6 - age));
+        }
+    } else if (!state.greeted and inviting) {
+        const size = scale * @as(f32, if (noticed) 1.1 else 0.8);
+        guest_art.drawHeart(spot.x - 3.5 * size, top - 5 * scale + scale * @sin(time * 3), size, paint_color.fade(rl.Color.white, alpha));
+    }
 }
 
 /// Warm glow on every cell of cluster `id` (0 = none).
@@ -58,7 +105,7 @@ fn labelAbove(grid: *const Grid, x: i32, y: i32, line: [:0]const u8, size: i32, 
     text.drawOutline(line, @intFromFloat(lx), @intFromFloat(top.y - lift), size, color, OUTLINE);
 }
 
-const Palette = theme.CatppuccinMocha.Color;
+const Palette = theme.Ui;
 const Row = struct {
     x: i32,
     y: i32,
@@ -189,7 +236,7 @@ pub fn drawReceipt(grid: *const Grid, x: i32, y: i32, flower: Flowers, paid: boo
 }
 
 pub fn drawBrushCursor(grid: *const Grid, textures: *const Textures, cur: BrushCursor, screenW: f32, time: f32) void {
-    const C = theme.CatppuccinMocha.Color;
+    const C = theme.Ui;
     const pos = utils.isoToXY(@floatFromInt(cur.x), @floatFromInt(cur.y), grid.tileWidth, grid.tileHeight, grid.offset.x, grid.offset.y, grid.scale);
     if (cur.eraser or cur.remover) {
         tintTile(grid, pos, rl.Color.init(243, 139, 168, if (cur.valid) 100 else 40));

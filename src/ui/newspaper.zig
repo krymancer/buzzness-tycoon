@@ -1,16 +1,19 @@
 const golden = @import("../golden_flower.zig");
+const paint_color = @import("../color.zig");
 const std = @import("std");
 const rl = @import("raylib");
 const input = @import("../input.zig");
-const C = @import("../theme.zig").CatppuccinMocha.Color;
+const C = @import("../theme.zig").Ui;
 const text = @import("../text.zig");
 const tr = @import("../localization.zig").tr;
 const widgets = @import("widgets.zig");
+const guests = @import("../guests.zig");
+const guest_art = @import("../guest_art.zig");
 const calendar = @import("../almanac.zig");
 const reporters = @import("reporters.zig");
 const fmt = @import("../format.zig").formatShort;
 const R = rl.Rectangle.init;
-pub const Page = enum { today, market, garden, stats, archive };
+pub const Page = enum { today, market, garden, guests, stats, archive };
 
 pub fn cyclePage(page: Page, direction: i32) Page {
     return @enumFromInt(@mod(@as(i32, @intFromEnum(page)) + direction, @as(i32, @typeInfo(Page).@"enum".fields.len)));
@@ -104,6 +107,30 @@ fn drawLive(game: anytype, live: Live, l: f32, top: f32, w: f32) Result {
     return .stay;
 }
 
+/// Who has visited, how well you know them, and what brings the others.
+fn drawGuestBook(state: *const guests.State, l: f32, top: f32, w: f32) void {
+    const cell = w / 2 - 4;
+    for (guests.kinds, 0..) |kind, i| {
+        const left = l + @as(f32, @floatFromInt(i % 2)) * (w + 8) / 2;
+        const row = top + @as(f32, @floatFromInt(i / 2)) * 76;
+        const visits = state.visits[i];
+        const met = visits > 0;
+        rl.drawRectangleRounded(R(left, row, cell, 69), 0.12, 4, C.surface0);
+        if (visits >= guests.best) rl.drawRectangleRoundedLinesEx(R(left, row, cell, 69), 0.12, 4, 1, C.pink);
+        // Strangers are a silhouette. The hint is never hidden.
+        guest_art.draw(kind, left + 34, row + 60, 3, false, if (met) rl.Color.white else paint_color.fade(rl.Color.black, 0.55));
+        line(if (met) guests.name(kind) else tr("Not met yet", "Ainda não apareceu"), left + 67, row + 8, cell - 72, 17, if (met) C.yellow else C.subtext0);
+        line(guests.hint(kind), left + 67, row + 29, cell - 72, 14, C.text);
+        for (0..guests.best) |n| {
+            const full = n < visits;
+            guest_art.drawHeart(left + 67 + @as(f32, @floatFromInt(n)) * 18, row + 49, 2, if (full) rl.Color.white else paint_color.fade(rl.Color.black, 0.3));
+        }
+    }
+    const friends = state.friends();
+    line(tr("Click a guest to say hello. They leave some honey.", "Clique na visita para dar um oi. Ela deixa um pouco de mel."), l, top + 312, w, 16, C.green);
+    line(rl.textFormat(tr("Best friends %d/8 · +%d%% honey per delivery, kept when you ascend", "Melhores amigos %d/8 · +%d%% de mel por entrega, mesmo ao ascender"), .{ @as(c_int, @intCast(friends)), @as(c_int, @intCast(friends)) }), l, top + 339, w, 15, C.subtext1);
+}
+
 pub fn draw(game: anytype, page: *Page) Result {
     defer input.drawMenuFocus();
     const a = &game.calendar;
@@ -113,7 +140,7 @@ pub fn draw(game: anytype, page: *Page) Result {
     const y = @floor((game.height - 538) / 2);
     const l = x + 24;
     const content = w - 48;
-    rl.drawRectangleRec(R(0, 0, game.width, game.height), rl.colorAlpha(C.crust, 0.69));
+    rl.drawRectangleRec(R(0, 0, game.width, game.height), paint_color.fade(C.crust, 0.69));
     const rect = R(x, y, w, 538);
     input.registerBlock(rect);
     rl.drawRectangleRounded(rect, 0.045, 6, C.mantle);
@@ -121,8 +148,8 @@ pub fn draw(game: anytype, page: *Page) Result {
     line(tr("THE DAILY BUZZ", "O ZUMZUM DIÁRIO"), l, y + 17, content - 230, 32, C.yellow);
     line(a.season().name(), x + w - 218, y + 26, 120, 18, C.green);
     if (widgets.buttonEx(R(x + w - 83, y + 16, 60, 34), "X", .{ .fontSize = 16 })) return .close;
-    const labels = [_][:0]const u8{ tr("Today", "Hoje"), tr("Market", "Bolsa"), tr("Flowers", "Flores"), tr("Colony", "Colônia"), tr("Archive", "Arquivo") };
-    const col = (content + 6) / 5;
+    const labels = [_][:0]const u8{ tr("Today", "Hoje"), tr("Market", "Bolsa"), tr("Flowers", "Flores"), tr("Guests", "Visitas"), tr("Colony", "Colônia"), tr("Archive", "Arquivo") };
+    const col = (content + 6) / labels.len;
     const top = y + 120;
     const live = liveAction(game.broadcast.mode == .vote, golden.active, r.isAtCapacity());
     if (game.focusPaper) {
@@ -204,6 +231,7 @@ pub fn draw(game: anytype, page: *Page) Result {
             line(tr("Leave a gap between a rose and tulip for a pink tulip.", "Deixe um espaço entre rosa e tulipa para uma tulipa rosa."), l, top + 310, content, 15, C.green);
             line(tr("Poppy + tulip can grow a red tulip. Plans take priority.", "Papoula + tulipa geram tulipa vermelha. Planos têm prioridade."), l, top + 337, content, 15, C.subtext1);
         },
+        .guests => drawGuestBook(&game.guests, l, top, content),
         .stats => {
             line(rl.textFormat(tr("%s bees    ·    %s flowers", "%s abelhas    ·    %s flores"), .{ fmt(@floatFromInt(game.cachedBeeCount), &buf).ptr, fmt(@floatFromInt(game.cachedFlowerCount), &aux).ptr }), l, top, content, 23, C.text);
             line(rl.textFormat(tr("Lifetime honey   %s", "Mel total   %s"), .{fmt(game.stats.lifetimeHoney, &buf).ptr}), l, top + 43, content, 18, C.yellow);

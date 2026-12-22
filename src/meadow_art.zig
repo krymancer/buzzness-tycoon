@@ -1,5 +1,6 @@
 //! Bake pixel variants once so terrain and hive additions share texture batches.
 const std = @import("std");
+const paint_color = @import("color.zig");
 const rl = @import("raylib");
 const assets = @import("assets.zig");
 
@@ -22,7 +23,7 @@ fn stamp(dst: *rl.Image, x: i32, y: i32, rows: []const []const u8) void {
             't' => 0x72ebdeff,
             else => continue,
         };
-        rl.imageDrawPixel(dst, x + @as(i32, @intCast(i)), y + @as(i32, @intCast(j)), rl.getColor(rgba));
+        rl.imageDrawPixel(dst, x + @as(i32, @intCast(i)), y + @as(i32, @intCast(j)), paint_color.hex(rgba));
     };
 }
 

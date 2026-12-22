@@ -1,7 +1,9 @@
 const rl = @import("raylib");
+const paint_color = @import("color.zig");
 const State = @import("almanac.zig").State;
 const C = @import("theme.zig").CatppuccinMocha.Color;
 const clock = @import("clock.zig");
+const soft = @import("soft.zig");
 
 pub fn tint(a: *const State, base: rl.Color) rl.Color {
     // The terrain is opaque in every season. Scale RGB only, leaving the
@@ -34,7 +36,7 @@ test "terrain stays opaque through the seasonal cycle at noon and dusk" {
     }
 }
 
-pub fn draw(a: *const State, w: f32, h: f32) void {
+pub fn draw(a: *const State, w: f32, h: f32, detail: usize) void {
     const time: f32 = @floatCast(clock.time());
     const season = a.season();
     const shade = switch (season) {
@@ -43,8 +45,8 @@ pub fn draw(a: *const State, w: f32, h: f32) void {
         .autumn => C.peach,
         .winter => C.sky,
     };
-    rl.drawRectangleRec(rl.Rectangle.init(0, 0, w, h), rl.colorAlpha(shade, if (season == .winter) 0.14 else 0.055));
-    const count: usize = if (season == .winter) 112 else 38;
+    rl.drawRectangleRec(rl.Rectangle.init(0, 0, w, h), paint_color.fade(shade, if (season == .winter) 0.14 else 0.055));
+    const count = @as(usize, if (season == .winter) 112 else 38) / detail;
     for (0..count) |i| {
         const n: f32 = @floatFromInt(i);
         const t = time * (0.6 + @mod(n * 0.43, 0.9));
@@ -52,8 +54,8 @@ pub fn draw(a: *const State, w: f32, h: f32) void {
         const y = @mod(n * 151 + t * (if (season == .summer) @as(f32, -9) else 26), h + 20) - 10;
         const size = 2 + @mod(n, 3);
         switch (season) {
-            .winter => rl.drawCircleV(.{ .x = x, .y = y }, size / 2, rl.colorAlpha(C.text, 0.8)),
-            .summer => rl.drawCircleV(.{ .x = x, .y = y }, size, rl.colorAlpha(shade, 0.33 + 0.27 * @sin(t))),
+            .winter => soft.disc(.solid, x, y, size / 2, paint_color.fade(C.text, 0.8)),
+            .summer => soft.disc(.solid, x, y, size, paint_color.fade(shade, 0.33 + 0.27 * @sin(t))),
             else => {
                 const color = if (i % 2 == 0) shade else if (season == .spring) C.rosewater else C.maroon;
                 rl.drawRectanglePro(rl.Rectangle.init(x, y, size * 2, size), .{ .x = size, .y = size / 2 }, 48 * @sin(t * 2 + n), color);
@@ -77,7 +79,7 @@ pub fn draw(a: *const State, w: f32, h: f32) void {
             const n: f32 = @floatFromInt(i);
             const x = w / 2 + @sin(n * 7) * age * 185;
             const y = 42 + age * (age * 98 + @cos(n) * 72);
-            rl.drawRectanglePro(rl.Rectangle.init(x, y, 6, 3), .{ .x = 3, .y = 2 }, age * 300 + n * 19, rl.colorAlpha(if (i % 2 == 0) C.yellow else shade, a.celebration / 2));
+            rl.drawRectanglePro(rl.Rectangle.init(x, y, 6, 3), .{ .x = 3, .y = 2 }, age * 300 + n * 19, paint_color.fade(if (i % 2 == 0) C.yellow else shade, a.celebration / 2));
         }
     }
 }
@@ -90,10 +92,10 @@ fn butterfly(x: f32, y: f32, s: f32, t: f32, color: rl.Color) void {
             const wing = rl.Vector2.init(x + (6 - back * 2) * dx, y + (-3 + back * 6) * s);
             const rx = (6 - back * 2) * span;
             const ry = (5 - back) * s;
-            rl.drawEllipse(@intFromFloat(wing.x), @intFromFloat(wing.y), rx, ry, C.mantle);
-            rl.drawEllipse(@intFromFloat(wing.x), @intFromFloat(wing.y), rx * 0.78, ry * 0.75, if (back == 0) color else rl.colorLerp(color, C.mauve, 0.4));
+            soft.ellipse(.solid, wing.x, wing.y, rx, ry, C.mantle);
+            soft.ellipse(.solid, wing.x, wing.y, rx * 0.78, ry * 0.75, if (back == 0) color else paint_color.lerp(color, C.mauve, 0.4));
         }
-        rl.drawCircleV(.{ .x = x + 8 * dx, .y = y - 4 * s }, s, rl.Color.white);
+        soft.disc(.solid, x + 8 * dx, y - 4 * s, s, rl.Color.white);
         rl.drawLineEx(.{ .x = x, .y = y - 4 * s }, .{ .x = x + 3 * s * side, .y = y - 8 * s }, 1, C.crust);
     }
     rl.drawRectangleRec(rl.Rectangle.init(x - s, y - 5 * s, 2 * s, 11 * s), C.crust);
@@ -157,12 +159,12 @@ pub fn visitors(a: *const State, center: rl.Vector2, scale: f32, bee: rl.Texture
     }
 }
 
-pub fn flurry(w: f32, h: f32) void {
+pub fn flurry(w: f32, h: f32, detail: usize) void {
     const t: f32 = @floatCast(clock.time());
-    for (0..140) |i| {
+    for (0..140 / detail) |i| {
         const n: f32 = @floatFromInt(i);
         const y = @mod(n * 127 + t * (68 + @mod(n, 37)), h + 8);
         const x = @mod(n * 263 + @sin(t * 2 + n) * 10 - t * 39, w + 8);
-        rl.drawCircleV(.{ .x = x, .y = y }, 1 + @mod(n, 3), rl.colorAlpha(rl.Color.white, 0.7));
+        soft.disc(.solid, x, y, 1 + @mod(n, 3), paint_color.fade(rl.Color.white, 0.7));
     }
 }

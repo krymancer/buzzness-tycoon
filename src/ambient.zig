@@ -1,6 +1,8 @@
 const rl = @import("raylib");
+const paint_color = @import("color.zig");
 const std = @import("std");
 const clock = @import("clock.zig");
+const soft = @import("soft.zig");
 
 /// Screen-space ambient motes: drifting pollen dust by day that warms into
 /// glowing, blinking fireflies at night. Purely decorative — floats in the
@@ -63,14 +65,14 @@ pub const Ambient = struct {
     }
 
     /// nightFactor in [0,1] blends pollen-dust → firefly behaviour.
-    pub fn draw(self: *const Ambient, nightFactor: f32) void {
+    pub fn draw(self: *const Ambient, nightFactor: f32, detail: usize) void {
         const time = @as(f32, @floatCast(clock.time()));
         // Day: pale warm pollen. Night: glowing amber fireflies.
         const day = rl.Color.init(255, 244, 200, 255);
         const nite = rl.Color.init(190, 255, 150, 255);
-        const col = rl.colorLerp(day, nite, nightFactor);
+        const col = paint_color.lerp(day, nite, nightFactor);
 
-        for (self.motes) |m| {
+        for (self.motes[0 .. COUNT / detail]) |m| {
             // Fireflies blink slowly and strongly; daytime dust barely shimmers.
             const blink = 0.5 + 0.5 * @sin(time * m.blinkRate + m.phase);
             const dayAlpha = 0.12 + 0.10 * blink;
@@ -81,9 +83,9 @@ pub const Ambient = struct {
             const r = m.size * (1.0 + nightFactor * 0.6);
             // Soft glow halo (stronger at night), plus a bright core.
             if (nightFactor > 0.1) {
-                rl.drawCircleGradient(rl.Vector2.init(m.x, m.y), r * 4.0, rl.colorAlpha(col, a * 0.35 * nightFactor), rl.colorAlpha(col, 0));
+                soft.disc(.glow, m.x, m.y, r * 4.0, paint_color.fade(col, a * 0.35 * nightFactor));
             }
-            rl.drawCircleV(rl.Vector2.init(m.x, m.y), r, rl.colorAlpha(col, a));
+            soft.disc(.solid, m.x, m.y, r, paint_color.fade(col, a));
         }
     }
 };

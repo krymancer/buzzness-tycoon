@@ -9,7 +9,14 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
 
-    const raylib = raylib_dep.module("raylib"); // main raylib module
+    const raylib_zig = raylib_dep.module("raylib"); // main raylib module
+    // Everything imports raylib through a shim that passes colours safely.
+    const raylib = b.createModule(.{
+        .root_source_file = b.path("src/raylib.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    raylib.addImport("raylib_zig", raylib_zig);
     const raygui = raylib_dep.module("raygui"); // raygui module
     const raylib_artifact = raylib_dep.artifact("raylib"); // raylib C library
 
@@ -18,10 +25,10 @@ pub fn build(b: *std.Build) void {
     if (target.result.os.tag == .macos and !target.query.isNativeOs()) {
         const c_module = raylib_artifact.root_module;
         for (c_module.include_dirs.items) |dir| switch (dir) {
-            .framework_path_system => |path| raylib.addSystemFrameworkPath(path),
+            .framework_path_system => |path| raylib_zig.addSystemFrameworkPath(path),
             else => {},
         };
-        for (c_module.lib_paths.items) |path| raylib.addLibraryPath(path);
+        for (c_module.lib_paths.items) |path| raylib_zig.addLibraryPath(path);
     }
 
     // Add a module for the sprites

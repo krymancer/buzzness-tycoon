@@ -1,6 +1,7 @@
 //! Small, reusable vignettes printed on the handbook pages. Sprites come
 //! from the meadow atlases. No per-page textures or bee population queries.
 const rl = @import("raylib");
+const paint_color = @import("../color.zig");
 const std = @import("std");
 const book = @import("../handbook.zig");
 const Textures = @import("../textures.zig").Textures;
@@ -55,8 +56,8 @@ pub fn tab(tex: *const Textures, chapter: book.Chapter, x: f32, y: f32, s: f32) 
         .bees => bee(tex, x, y, 35 * s, rl.Color.white),
         .honey => icons.drawHoneyDropOutlined(x, y + 4 * s, 9 * s, C.yellow, ink),
         .meadow => butterfly(x, y, 1.35 * s, C.sky),
-        .research => icons.drawAura(x, y, 11 * s, rl.getColor(0x9362b4ff)),
-        .discoveries => icons.drawCrown(x, y, 25 * s, rl.getColor(0xc66a39ff), C.pink),
+        .research => icons.drawAura(x, y, 11 * s, paint_color.hex(0x9362b4ff)),
+        .discoveries => icons.drawCrown(x, y, 25 * s, paint_color.hex(0xc66a39ff), C.pink),
     }
 }
 
@@ -70,7 +71,7 @@ pub fn host(chapter: book.Chapter) reporters.Host {
 }
 
 fn dots(x: f32, y: f32, w: f32) void {
-    for (1..5) |i| rl.drawRectangleRec(R(x + w * @as(f32, @floatFromInt(i)) / 5 - 2, y - 2, 4, 4), rl.getColor(0x90735cff));
+    for (1..5) |i| rl.drawRectangleRec(R(x + w * @as(f32, @floatFromInt(i)) / 5 - 2, y - 2, 4, 4), paint_color.hex(0x90735cff));
 }
 
 pub fn illustrate(tex: *const Textures, page: book.Page, r: rl.Rectangle, available: bool) void {
@@ -82,9 +83,9 @@ pub fn illustrate(tex: *const Textures, page: book.Page, r: rl.Rectangle, availa
     const left = x - gap;
     const right = x + gap;
     const bob = @sin(t * 2) * 3;
-    const green = rl.getColor(0xbad8aaff);
-    const blue = rl.getColor(0xadd8ddff);
-    const pink = rl.getColor(0xf0c6b1ff);
+    const green = paint_color.hex(0xbad8aaff);
+    const blue = paint_color.hex(0xadd8ddff);
+    const pink = paint_color.hex(0xf0c6b1ff);
     const color = switch (page.chapter()) {
         .meadow, .start => blue,
         .research, .discoveries, .honey => pink,
@@ -94,13 +95,13 @@ pub fn illustrate(tex: *const Textures, page: book.Page, r: rl.Rectangle, availa
     for (0..12) |i| {
         const px = r.x + 12 + @mod(@as(f32, @floatFromInt(i)) * 79, r.width - 24);
         const py = r.y + 9 + @mod(@as(f32, @floatFromInt(i)) * 43, r.height - 18);
-        rl.drawRectangleRec(R(px, py, 4, 4), rl.fade(rl.Color.white, 0.44));
+        rl.drawRectangleRec(R(px, py, 4, 4), paint_color.fade(rl.Color.white, 0.44));
     }
     if (!available) {
-        rl.drawRectangleRec(R(x - 12 * s, r.y, 24 * s, r.height), rl.getColor(0xac4d54ff));
+        rl.drawRectangleRec(R(x - 12 * s, r.y, 24 * s, r.height), paint_color.hex(0xac4d54ff));
         rl.drawCircleV(V(x, y), 31 * s, ink);
         rl.drawCircleV(V(x, y), 28 * s, C.maroon);
-        rl.drawCircleV(V(x, y), 23 * s, rl.getColor(0xac4d54ff));
+        rl.drawCircleV(V(x, y), 23 * s, paint_color.hex(0xac4d54ff));
         bee(tex, x, y, 46 * s, C.yellow);
         return;
     }
@@ -158,7 +159,7 @@ pub fn illustrate(tex: *const Textures, page: book.Page, r: rl.Rectangle, availa
             if (page == .weather) {
                 for (0..8) |i| {
                     const n: f32 = @floatFromInt(i);
-                    rl.drawRectangleRec(R(x + (n - 3.5) * 14 * s, r.y + 5 + @mod(n * 19 + t * 30, r.height - 20), 4, 10), rl.getColor(0x537eaeff));
+                    rl.drawRectangleRec(R(x + (n - 3.5) * 14 * s, r.y + 5 + @mod(n * 19 + t * 30, r.height - 20), 4, 10), paint_color.hex(0x537eaeff));
                 }
                 flower(tex, .rose, x, y, 76 * s);
             } else butterfly(x, y + bob, 3.1 * s, C.pink);

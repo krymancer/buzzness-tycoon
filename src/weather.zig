@@ -11,10 +11,10 @@ pub fn growthFactor(phase: f32) f32 {
     return if (raining(phase)) 1.25 else 1;
 }
 
-pub fn draw(w: f32, h: f32, time: f32) void {
+pub fn draw(w: f32, h: f32, time: f32, detail: usize) void {
     rl.drawRectangleRec(rl.Rectangle.init(0, 0, w, h), rl.Color.init(43, 65, 112, 40));
     const drops: usize = @intFromFloat(std.math.clamp(w * h / 5500, 100, 280));
-    for (0..drops) |i| {
+    for (0..drops / detail) |i| {
         const n: f32 = @floatFromInt(i);
         const y = @mod(n * 197 + time * (220 + @mod(n, 4) * 30), h + 16);
         const x = @mod(n * 317 - y * 0.25, w);

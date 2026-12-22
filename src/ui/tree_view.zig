@@ -41,7 +41,7 @@ pub const TreeContext = struct {
 const model = @import("../upgrade_browser.zig");
 const tr = locale.tr;
 const R = rl.Rectangle.init;
-const Palette = theme.CatppuccinMocha.Color;
+const Palette = theme.Ui;
 const research = @import("research_board.zig");
 var browser: model.Browser = .{ .here = .{ .branch = .map } };
 var board = research.Board{};
@@ -165,7 +165,7 @@ fn drawOffer(ctx: TreeContext, entry: model.Offer, rect: rl.Rectangle, selected:
     if (!entry.done()) {
         const price = format.formatShort(entry.cost, &buf);
         const priceW: f32 = @floatFromInt(text.measure(price, 15));
-        icons.drawHoneyDrop(x + w - priceW - 12, mid + 10, 5, C.yellow);
+        icons.drawHoneyDrop(x + w - priceW - 12, mid + 10, 5, C.honey);
         label(price, x + w - priceW, mid + 1, priceW, 15, C.yellow);
     }
     input.registerHotspot(rect);
@@ -251,7 +251,7 @@ pub fn draw(ctx: TreeContext) TreeAction {
 fn completed(ctx: TreeContext) TreeAction {
     const cx = ctx.screenWidth / 2;
     const cy = ctx.screenHeight / 2 + 25;
-    icons.drawCrown(cx, cy - 103, 60, Palette.yellow, Palette.mauve);
+    icons.drawCrown(cx, cy - 103, 60, Palette.honey, Palette.mauve);
     const title = tr("All research complete!", "Pesquisa concluída!");
     const quip = tr("The lab is on a well-earned honey break.", "O laboratório saiu para um merecido café com mel.");
     text.draw(title, @intFromFloat(cx - @as(f32, @floatFromInt(text.measure(title, 26))) / 2), @intFromFloat(cy - 49), 26, Palette.green);

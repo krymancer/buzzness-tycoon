@@ -19,7 +19,7 @@ pub const Season = enum(u2) {
 };
 pub const day = 300;
 pub const year = 4 * day;
-pub const Event = enum { spring, summer, autumn, winter, migration, merchant, queen, order, studio, award, rainbow, hybrid };
+pub const Event = enum { spring, summer, autumn, winter, migration, merchant, queen, order, studio, award, rainbow, hybrid, guest };
 pub const prices = [_]u16{ 40, 55, 35, 60, 45, 70, 50, 30, 50, 65 };
 pub const State = struct {
     seconds: f64 = 0,
@@ -188,6 +188,7 @@ pub fn headline(e: Event) [:0]const u8 {
         .studio => tr("Studio expanded · The microphone is still sticky", "Estúdio ampliado · Microfone ainda grudento"),
         .award => tr("New discovery! The crowd goes mildly wild", "Nova descoberta! A plateia vibra com moderação"),
         .rainbow => tr("Rainbow flower spotted after the shower", "Flor arco-íris avistada após a chuva"),
+        .guest => tr("Meadow guest · Someone small wants to say hello", "Visita no campo · Alguém pequeno quer dar um oi"),
         .hybrid => tr("Garden scoop · A hybrid has sprouted", "Furo de reportagem · Nasceu uma flor híbrida"),
     };
 }

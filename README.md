@@ -45,6 +45,35 @@ Twenty deliveries automatically complete the seasonal contract. The first three 
 - **Colony** shows lifetime production and the last 60 seconds of income. **Archive** saves the eight most recent bulletins.
 - **Today** welcomes returning players after a minute away. A hive with bees earns an estimate of 10% of the last saved honey rate for up to one hour, limited by storage. No offline bee deaths or missed deadlines. The calendar resumes where you left it.
 
+## Meadow Guests
+
+Small neighbours drop by when the garden suits them. Look for the heart, point at the guest to learn its name and click it, or press **A** on a controller, to say hello. A hello pays 25 seconds of current income, at least 40 honey, limited by free storage. Three hellos make a best friend, and each best friend adds 1% to every delivery.
+
+| Guest | Comes for |
+| --- | --- |
+| Dot the ladybug | Three roses in bloom, by day |
+| Turbo the snail | Rain, except in winter |
+| Croak the frog | Two irises in bloom, at night |
+| Pins the hedgehog | Autumn |
+| Clover the bunny | Three dandelions in bloom, by day |
+| Pip the robin | Winter |
+| Digby the mole | Fifteen flowers in bloom |
+| Maple the fox | Six kinds of flower in bloom, at night |
+
+**Guests** in the newspaper keeps the list. Visits wait while a menu is open, and missing one costs nothing. Friendships survive ascension and reset with New Game.
+
+![The guest book](docs/daily-buzz/guest-book.png)
+
+## Styles and performance
+
+**Options → Display** has three interface styles. Moonlight is the original look, Honeycomb is warm and dark, and Picnic is cream paper in daylight. The meadow, the bees and the handbook keep their own colours in all three.
+
+| Moonlight | Honeycomb | Picnic |
+| --- | --- | --- |
+| ![Moonlight](docs/daily-buzz/style-moonlight.png) | ![Honeycomb](docs/daily-buzz/style-honeycomb.png) | ![Picnic](docs/daily-buzz/style-picnic.png) |
+
+**Frame rate** follows the display by default. Pick 60 or 30 to save battery. The game rests at 30 whenever another window has focus. **Particles → Light** draws a third of the fireflies, petals, rain and snow for older graphics hardware. Nothing you can click changes.
+
 ## Bee TV
 
 Bea Buzz, Bud Bloom, Polly Pollen and weather reporter Misty report on the hive. Between stories, the compact HUD shows the season. Rest the pointer over Bee TV to preview the ticker and the next vote or delivery challenge. Forecasts, events and bulletins bring back the news strip automatically. Hover over the ticker to pause the headlines. Hover over the animated portrait or station logo to see the cast. Bea hosts viewer votes, Bud covers golden flowers, and Polly calls the Hive Challenge. After 45 seconds in the meadow, a viewer vote interrupts the broadcast. Pick one bonus within 25 seconds using the mouse or controller cursor.
@@ -117,7 +146,7 @@ The new Steam rows append after the original 21. Register harvest_points and the
 - **Esc / controller B** — close the current menu or open pause. **Start** pauses from the meadow.
 - **N** — mute / unmute audio.
 - **Alt+Enter** — toggle fullscreen.
-- **Cmd/Ctrl + / − / 0** — adjust/reset UI scale. Options also includes language, display mode, sound, and controller settings.
+- **Cmd/Ctrl + / − / 0** — adjust/reset UI scale. Options also includes language, style, display mode, frame rate, sound, and controller settings.
 
 New Game replaces the current save, including Prestige progress and Royal Jelly. Discoveries, lifetime counters, handbook notes and HUD preferences carry across runs.
 
@@ -130,7 +159,9 @@ the system locale, and can be changed from the title screen or pause menu.
 
 Flowers: Rose, Tulip, Dandelion, Pink Tulip, Poppy, Hyacinth, Red Tulip, and Iris. The original three keep their save IDs and artwork; the additions use a pixel-preserving Catppuccin Mocha remap. See [flower artwork workflow](docs/flower-artwork.md).
 
-For development, use a throwaway `BT_SAVE_PATH`. Set `BT_WINDOWED=1` and `BT_AUTOPLAY=1` to go straight to the meadow. `BT_LANG=pt_BR` overrides the language, `BT_PHASE=0..1` freezes the time of day, and `BT_UI_SCALE=X` sets a scale in framebuffer pixels. `BT_SHOOT=N` writes `bt_shot.png` after N frames and exits. For UI captures, use one of `BT_BOOK=wilt`, `BT_QUEENS=1`, `BT_OPEN_TREE=1`, `BT_SHOP=1` or `BT_EXPANDED=1`.
+For development, use a throwaway `BT_SAVE_PATH`. Set `BT_WINDOWED=1` and `BT_AUTOPLAY=1` to go straight to the meadow. `BT_LANG=pt_BR` overrides the language, `BT_PHASE=0..1` freezes the time of day, and `BT_UI_SCALE=X` sets a scale in framebuffer pixels. `BT_SHOOT=N` writes `bt_shot.png` after N frames and exits. For UI captures, use one of `BT_GUEST=fox`, `BT_PAPER=guests`, `BT_OPEN_OPTIONS=display`, `BT_BOOK=wilt`, `BT_QUEENS=1`, `BT_OPEN_TREE=1`, `BT_SHOP=1` or `BT_EXPANDED=1`. `BT_STYLE=moonlight|honeycomb|picnic` picks the style.
+
+To measure a change, add `BT_PERF=1` and `BT_UNCAPPED=1` to a `BT_SHOOT=900` run. It prints average update, draw and frame times after 90 warm-up frames. `BT_SEED=N` fixes the random seed and time step so two runs start alike.
 
 ## Screenshot
 

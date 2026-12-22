@@ -1,12 +1,13 @@
 //! The meadow keeps a small toolbar and a single newspaper entrance.
 //! Buying still goes through action_hud and the normal transaction handler.
 const std = @import("std");
+const paint_color = @import("../color.zig");
 const rl = @import("raylib");
 const input = @import("../input.zig");
 const text = @import("../text.zig");
 const tr = @import("../localization.zig").tr;
 const format = @import("../format.zig");
-const C = @import("../theme.zig").CatppuccinMocha.Color;
+const C = @import("../theme.zig").Ui;
 const tv = @import("../bee_tv.zig");
 const icons = @import("icons.zig");
 const art = @import("field_art.zig");
@@ -30,7 +31,7 @@ fn button(box: rl.Rectangle, selected: bool, accent: rl.Color) bool {
     input.registerBlock(box);
     const hot = rl.checkCollisionPointRec(input.pointerPos(), box);
     const down = hot and input.confirmDown();
-    rl.drawRectangleRounded(box, 0.2, 5, if (down or selected) C.surface1 else if (hot) C.surface0 else rl.fade(C.mantle, 0.94));
+    rl.drawRectangleRounded(box, 0.2, 5, if (down or selected) C.surface1 else if (hot) C.surface0 else paint_color.fade(C.mantle, 0.94));
     rl.drawRectangleRoundedLinesEx(box, 0.2, 5, if (hot or selected) 2 else 1, if (hot or selected) accent else C.surface1);
     if (hot and input.confirmPressed()) {
         input.consumeConfirm();
@@ -91,39 +92,40 @@ pub const State = struct {
                 hover = tab;
                 hoverBox = box;
             }
-            const centered = tab == .manual or tab == .garden;
-            const labelWidth: f32 = @floatFromInt(text.measure(labels[i], 17));
-            const x = if (centered) @round(box.x + (box.width - labelWidth) / 2 - 5) else box.x + 20;
-            const y = box.y + box.height / 2;
             var aux: [32]u8 = undefined;
-            var extra: ?[:0]const u8 = null;
-            switch (tab) {
-                .bees => {
-                    art.tab(ctx.textures, .bees, x, y, 1.08);
+            const extra: ?[:0]const u8 = switch (tab) {
+                .bees => blk: {
                     var total: u64 = 0;
                     for (ctx.beeTypeCounts) |count| total += count;
                     const bulk = hud.effectiveBuyQty();
-                    extra = if (bulk > 1) hud.qtyLabel(bulk, &aux) else format.formatShort(@floatFromInt(total), &aux);
+                    break :blk if (bulk > 1) hud.qtyLabel(bulk, &aux) else format.formatShort(@floatFromInt(total), &aux);
                 },
+                .research => if (ctx.affordable > 0) rl.textFormat("%d", .{@as(c_int, @intCast(ctx.affordable))}) else null,
+                else => null,
+            };
+            // Icon, label and badge sit together in the middle of the button.
+            const badge: f32 = if (extra) |v| @min(54, @as(f32, @floatFromInt(text.measure(v, 14))) + 10) else 0;
+            const room = box.width - 44 - (if (extra != null) badge + 8 else 0);
+            const labelWidth = @min(room, @as(f32, @floatFromInt(text.measure(labels[i], 17))));
+            const group = 34 + labelWidth + (if (extra != null) badge + 8 else 0);
+            const left = @round(box.x + (box.width - group) / 2);
+            const x = left + 12;
+            const y = box.y + box.height / 2;
+            switch (tab) {
+                .bees => art.tab(ctx.textures, .bees, x, y, 1.08),
                 .garden => art.tab(ctx.textures, .garden, x, y, 1.12),
-                .research => {
-                    icons.drawAura(x, y, 11, C.mauve);
-                    if (ctx.affordable > 0) extra = rl.textFormat("%d", .{@as(c_int, @intCast(ctx.affordable))});
-                },
+                .research => icons.drawAura(x, y, 11, C.mauve),
                 .manual => {
                     art.tinyBook(x, y, 1.6);
-                    if (unread) rl.drawCircleV(V(box.x + box.width - 12, box.y + 11), 4, C.yellow);
+                    if (unread) rl.drawCircleV(V(box.x + box.width - 12, box.y + 11), 4, C.honey);
                 },
             }
-            var labelW = box.width - 46;
             if (extra) |v| {
-                const width: f32 = @min(54, @as(f32, @floatFromInt(text.measure(v, 14))) + 10);
-                const right = box.x + box.width - width - 7;
-                rl.drawRectangleRounded(R(right, y - 11, width, 22), 0.25, 4, C.surface0);
-                fit(v, right + 5, y - 7, width - 9, 14, colors[i]);
-                labelW -= width + 3;
+                const right = left + group - badge;
+                rl.drawRectangleRounded(R(right, y - 11, badge, 22), 0.25, 4, C.surface0);
+                fit(v, right + 5, y - 7, badge - 9, 14, colors[i]);
             }
-            fit(labels[i], if (centered) x + 23 else box.x + 40, y - 8, labelW, 17, colors[i]);
+            fit(labels[i], left + 34, y - 8, labelWidth + 1, 17, colors[i]);
         }
         self.hoverTime = if (hover != null and self.hover == hover) self.hoverTime + dt else 0;
         self.hover = hover;
@@ -163,7 +165,7 @@ pub const State = struct {
             input.registerBlock(grow);
             const ready = ctx.resources.canUseGrowthBoost();
             const center = V(grow.x + 22, 34);
-            rl.drawCircleV(center, 21, rl.fade(C.mantle, 0.94));
+            rl.drawCircleV(center, 21, paint_color.fade(C.mantle, 0.94));
             rl.drawRing(center, 17, 20, 0, 360, 40, C.surface1);
             const progress = std.math.clamp(1 - ctx.resources.getCooldownPercent(), 0, 1);
             if (progress > 0) rl.drawRing(center, 17, 20, -90, -90 + progress * 360, 40, C.green);

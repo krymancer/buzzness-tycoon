@@ -1,5 +1,7 @@
 const rl = @import("raylib");
+const paint_color = @import("../../color.zig");
 const std = @import("std");
+const soft = @import("../../soft.zig");
 const World = @import("../world.zig").World;
 const utils = @import("../../utils.zig");
 const theme = @import("../../theme.zig");
@@ -28,13 +30,6 @@ const FlowerRenderData = struct {
     lifeIdx: ?usize,
     spriteIdx: usize,
 };
-
-pub fn deinit() void {
-    if (shadowDiscTex) |tex| rl.unloadTexture(tex);
-    shadowDiscTex = null;
-    if (glowDiscTex) |tex| rl.unloadTexture(tex);
-    glowDiscTex = null;
-}
 
 fn compareFlowers(context: void, a: FlowerRenderData, b: FlowerRenderData) bool {
     _ = context;
@@ -146,29 +141,6 @@ var drawnHive: ?struct { variant: Hive, rect: rl.Rectangle } = null;
 pub fn hitHive(point: rl.Vector2) bool {
     const drawn = drawnHive orelse return false;
     return drawn.variant.contains(drawn.rect, point);
-}
-
-// Soft-disc textures for ground shadows and pollen glows (lazily created).
-// Shadows/glows used to be immediate-mode triangle fans (DrawEllipse is 108
-// vertices) interleaved with sprite quads, which forced a texture/mode switch
-// per bee and fragmented the render batch into thousands of draw calls. As
-// textured quads drawn in same-texture passes, the whole swarm batches.
-const DISC_SIZE: i32 = 64;
-const SHADOW_DENSITY: f32 = 0.55; // solid core, soft rim
-const GLOW_DENSITY: f32 = 0.0; // linear falloff from centre, like DrawCircleGradient
-var shadowDiscTex: ?rl.Texture = null;
-var glowDiscTex: ?rl.Texture = null;
-
-fn discTexture(slot: *?rl.Texture, density: f32) ?rl.Texture {
-    if (slot.* == null) {
-        // White with alpha falloff: tinting picks the colour, alpha stays linear.
-        const img = rl.genImageGradientRadial(DISC_SIZE, DISC_SIZE, density, rl.Color.init(255, 255, 255, 255), rl.Color.init(255, 255, 255, 0));
-        defer rl.unloadImage(img);
-        const tex = rl.loadTextureFromImage(img) catch return null;
-        rl.setTextureFilter(tex, .bilinear);
-        slot.* = tex;
-    }
-    return slot.*;
 }
 
 pub fn resetCaches() void {
@@ -345,7 +317,7 @@ pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl
                     const pos = utils.isoToXY(flowerData.gridX, flowerData.gridY, 32, 32, gridOffset.x, gridOffset.y, gridScale);
                     const p = sprite.scale * gridScale / 3;
                     const petal = rl.Rectangle.init(pos.x + 16 * gridScale + (5 + 3 * @sin(t * 4)) * p, pos.y + 8 * gridScale - (22 - t * 13) * p, p * 3, p * 2);
-                    rl.drawRectanglePro(petal, rl.Vector2.init(p, p), t * 160, rl.fade(rl.getColor(0xffd696ff), @min(1, 2 * (1.6 - t))));
+                    rl.drawRectanglePro(petal, rl.Vector2.init(p, p), t * 160, paint_color.fade(paint_color.hex(0xffd696ff), @min(1, 2 * (1.6 - t))));
                 }
             }
         }
@@ -360,17 +332,17 @@ pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl
         const cx = tilePos.x + 16 * gridScale;
         const cy = tilePos.y + 8 * gridScale;
         const pulse = 0.5 + 0.5 * @sin(time * 5.0);
-        if (discTexture(&glowDiscTex, GLOW_DENSITY)) |disc| {
+        {
             const r = (26 + 8 * pulse) * gridScale / 3.0 * 2.0;
-            drawDisc(disc, cx, cy - 10 * gridScale / 3.0, r, r * 0.7, rl.Color.init(255, 226, 120, @intFromFloat(120 + 80 * pulse)));
+            soft.ellipse(.glow, cx, cy - 10 * gridScale / 3.0, r, r * 0.7, rl.Color.init(255, 226, 120, @intFromFloat(120 + 80 * pulse)));
         }
         const bob = @sin(time * 4.0) * 3.0 * gridScale / 3.0;
-        const gold = if (golden_flower.rainbow) rl.colorFromHSV(@mod(time * 96, 360), 0.68, 1) else rl.Color.init(255, 222, 96, 255);
+        const gold = if (golden_flower.rainbow) paint_color.hsv(@mod(time * 96, 360), 0.68, 1) else rl.Color.init(255, 222, 96, 255);
         drawSpriteAtGridPosition(if (golden_flower.rainbow) textures.getFlowerTexture(.iris) else textures.rose, gx, gy, rl.Rectangle.init(128, 0, 32, 32), 2.4 + 0.2 * pulse, gold, gridOffset, gridScale, bob);
         if (golden_flower.rainbow) {
             for (0..8) |i| {
                 const angle = time * 2 + @as(f32, @floatFromInt(i)) * 0.785398;
-                rl.drawCircleV(.{ .x = cx + 16 * gridScale * @cos(angle), .y = cy - 9 * gridScale + 14 * gridScale * @sin(angle) }, @max(2, gridScale * 1.4), rl.colorFromHSV(@as(f32, @floatFromInt(i)) * 45, 0.6, 1));
+                soft.disc(.solid, cx + 16 * gridScale * @cos(angle), cy - 9 * gridScale + 14 * gridScale * @sin(angle), @max(2, gridScale * 1.4), paint_color.hsv(@as(f32, @floatFromInt(i)) * 45, 0.6, 1));
             }
         }
         // Timer ring.
@@ -394,7 +366,7 @@ pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl
 
         // Pass 1 — ground shadows. They stay near the resting baseline and
         // shrink/fade as the bee floats higher, selling the vertical motion.
-        if (discTexture(&shadowDiscTex, SHADOW_DENSITY)) |disc| {
+        {
             for (0..beeRenderCount) |i| {
                 const bee = beeRenderList[i];
                 const bob = bee.bob;
@@ -402,19 +374,19 @@ pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl
                 const lift = std.math.clamp(-bob / (3.0 * beeScale), -1.0, 1.0);
                 const shadowScale = 1.0 - 0.25 * lift;
                 const alpha: u8 = @intFromFloat(60 * (1.0 - 0.35 * lift));
-                drawDisc(disc, cx, bee.y + 26 * beeScale, 8.5 * beeScale * shadowScale, 3.2 * beeScale * shadowScale, rl.Color.init(0, 0, 0, alpha));
+                soft.ellipse(.shadow, cx, bee.y + 26 * beeScale, 8.5 * beeScale * shadowScale, 3.2 * beeScale * shadowScale, rl.Color.init(0, 0, 0, alpha));
             }
         }
 
         // Pass 2 — warm glow on pollen-carriers so laden bees are easy to track.
-        if (discTexture(&glowDiscTex, GLOW_DENSITY)) |disc| {
+        {
             for (0..beeRenderCount) |i| {
                 const bee = beeRenderList[i];
                 if (!bee.carryingPollen) continue;
                 const bob = bee.bob;
                 const cx = bee.x + 16 * beeScale;
                 const r = 16 * beeScale;
-                drawDisc(disc, cx, bee.y + bob + 14 * beeScale, r, r, rl.Color.init(255, 226, 120, 90));
+                soft.ellipse(.glow, cx, bee.y + bob + 14 * beeScale, r, r, rl.Color.init(255, 226, 120, 90));
             }
         }
 
@@ -451,7 +423,7 @@ pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl
             const drawScale = beeScale * buzz;
 
             const base = if (bee.carryingPollen) pollenColor else bee.color;
-            const color = rl.colorTint(base, worldTint);
+            const color = paint_color.tint(base, worldTint);
             rl.drawTextureEx(texture, rl.Vector2.init(bee.x, bee.y + bob), 0, drawScale, color);
         }
 
@@ -476,7 +448,7 @@ fn drawGroundShadow(gridX: f32, gridY: f32, gridOffset: rl.Vector2, gridScale: f
     const cy = tilePos.y + 8 * gridScale;
     const rx = 26 * radiusScale * (gridScale / 3.0);
     const ry = rx * 0.5;
-    drawEllipseSoft(cx, cy, rx, ry, @intFromFloat(alphaScale * 255));
+    soft.ellipse(.shadow, cx, cy, rx, ry, rl.Color.init(0, 0, 0, @intFromFloat(alphaScale * 255)));
 }
 
 /// Isometric rings that expand from the hive and fade out, repeating forever
@@ -521,21 +493,6 @@ fn drawEllipseRing(cx: f32, cy: f32, rx: f32, ry: f32, thick: f32, color: rl.Col
         rl.drawLineEx(prev, p, thick, color);
         prev = p;
     }
-}
-
-fn drawEllipseSoft(cx: f32, cy: f32, rx: f32, ry: f32, alpha: u8) void {
-    if (discTexture(&shadowDiscTex, SHADOW_DENSITY)) |disc| {
-        drawDisc(disc, cx, cy, rx, ry, rl.Color.init(0, 0, 0, alpha));
-    } else {
-        rl.drawEllipse(@intFromFloat(cx), @intFromFloat(cy), rx, ry, rl.Color.init(0, 0, 0, alpha));
-    }
-}
-
-/// One textured quad: the soft disc stretched to an ellipse centred at (cx, cy).
-fn drawDisc(disc: rl.Texture, cx: f32, cy: f32, rx: f32, ry: f32, tint: rl.Color) void {
-    const source = rl.Rectangle.init(0, 0, @floatFromInt(disc.width), @floatFromInt(disc.height));
-    const destination = rl.Rectangle.init(cx - rx, cy - ry, rx * 2, ry * 2);
-    rl.drawTexturePro(disc, source, destination, rl.Vector2.init(0, 0), 0, tint);
 }
 
 fn buildBeeRenderList(world: *World, zoom: f32, time: f32) void {
@@ -617,8 +574,8 @@ fn drawVisitor(f: FlowerRenderData, offset: rl.Vector2, scale: f32, size: f32, t
     const x = pos.x + scale * 16 + p * (6 + 6 * @sin(t * 3.5));
     const y = pos.y + scale * 8 - p * (22 + 2 * @sin(t * 5));
     const wings: f32 = if (@sin(t * 30) > 0) 4 else 2;
-    rl.drawRectangleRec(rl.Rectangle.init(x - p * wings / 2, y - p, p * wings, p), rl.getColor(0xfff9d9d0));
-    rl.drawRectangleRec(rl.Rectangle.init(x - p, y, p * 2, p * 2), rl.getColor(0x302030ff));
+    rl.drawRectangleRec(rl.Rectangle.init(x - p * wings / 2, y - p, p * wings, p), paint_color.hex(0xfff9d9d0));
+    rl.drawRectangleRec(rl.Rectangle.init(x - p, y, p * 2, p * 2), paint_color.hex(0x302030ff));
 }
 
 fn drawTargetRing(gridX: f32, gridY: f32, gridOffset: rl.Vector2, gridScale: f32, time: f32, color: rl.Color) void {

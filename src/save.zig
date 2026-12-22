@@ -1,5 +1,6 @@
 const queens = @import("queens.zig");
 const std = @import("std");
+const guests = @import("guests.zig");
 const achievements = @import("achievements.zig");
 
 pub const VERSION: u32 = 1;
@@ -60,6 +61,10 @@ pub const Data = struct {
     fx_volume: f32 = 0.7,
     cursor_snap: bool = true,
     flower_cards: u8 = 0,
+    style: u8 = 0,
+    frame_rate: u8 = 0,
+    light_effects: bool = false,
+    guests: [guests.count]u8 = @splat(0),
     compact_hud: bool = true,
     field_notes: u16 = 0,
     hints_seen: u16 = 0,
@@ -182,6 +187,10 @@ pub fn write(io: std.Io, save_path: []const u8, data: *const Data) !void {
     try writer.print("handbook {d} {d}\n", .{ data.field_notes, data.hints_seen });
     try writer.print("compact_hud {d}\n", .{@intFromBool(data.compact_hud)});
     try writer.print("flower_cards {d}\n", .{data.flower_cards});
+    try writer.print("display {d} {d} {d}\n", .{ data.style, data.frame_rate, @intFromBool(data.light_effects) });
+    try writer.writeAll("guests");
+    for (data.guests) |visits| try writer.print(" {d}", .{visits});
+    try writer.writeAll("\n");
     try writer.print("cursor_snap {d}\n", .{@intFromBool(data.cursor_snap)});
     try writer.print("resources {d} {d} {d} {d} {d} {d} {d}\n", .{
         data.honey,
@@ -318,6 +327,13 @@ pub fn read(allocator: std.mem.Allocator, io: std.Io, save_path: []const u8) !Da
             data.compact_hud = (try parse(u8, tokens.next())) != 0;
         } else if (std.mem.eql(u8, key, "flower_cards")) {
             data.flower_cards = try parse(u8, tokens.next());
+        } else if (std.mem.eql(u8, key, "display")) {
+            data.style = try parse(u8, tokens.next());
+            data.frame_rate = try parse(u8, tokens.next());
+            data.light_effects = (try parse(u8, tokens.next())) != 0;
+        } else if (std.mem.eql(u8, key, "guests")) {
+            // Stop at the end of the line so later builds can add guests.
+            for (&data.guests) |*visits| visits.* = @min(guests.best, try parse(u8, tokens.next() orelse break));
         } else if (std.mem.eql(u8, key, "cursor_snap")) {
             data.cursor_snap = (try parse(u8, tokens.next())) != 0;
         } else if (std.mem.eql(u8, key, "resources")) {
@@ -453,6 +469,10 @@ test "save data survives an atomic round trip" {
     var original = Data{
         .language = 1,
         .flower_cards = 2,
+        .style = 2,
+        .frame_rate = 1,
+        .light_effects = true,
+        .guests = .{ 1, 2, 3, 0, 1, 0, 0, 3 },
         .compact_hud = false,
         .field_notes = 13,
         .hints_seen = 201,
@@ -513,6 +533,10 @@ test "save data survives an atomic round trip" {
     try std.testing.expectEqualDeep(original.calendar, restored.calendar);
     try std.testing.expectEqual(original.saved_at, restored.saved_at);
     try std.testing.expectEqual(original.flower_cards, restored.flower_cards);
+    try std.testing.expectEqual(original.style, restored.style);
+    try std.testing.expectEqual(original.frame_rate, restored.frame_rate);
+    try std.testing.expect(restored.light_effects);
+    try std.testing.expectEqual(original.guests, restored.guests);
     try std.testing.expect(!restored.compact_hud);
     try std.testing.expectEqual(original.field_notes, restored.field_notes);
     try std.testing.expectEqual(original.hints_seen, restored.hints_seen);

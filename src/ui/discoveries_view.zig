@@ -73,7 +73,7 @@ fn drawFitted(line: [:0]const u8, x: i32, y: i32, size: i32, maxW: i32, color: r
 }
 
 pub fn draw(ctx: Context) Action {
-    const C = theme.CatppuccinMocha.Color;
+    const C = theme.Ui;
     const now: f32 = @floatCast(clock.time());
     const W = ctx.screenWidth;
     const H = ctx.screenHeight;
@@ -104,7 +104,7 @@ pub fn draw(ctx: Context) Action {
         if (widgets.buttonEx(rect, label, .{
             .fontSize = 16,
             .face = if (active) C.yellow else C.surface1,
-            .textColor = if (active) C.base else C.text,
+            .textColor = if (active) null else C.text,
         })) filter = mode;
     }
     if (previous != filter) scroll = 0;
