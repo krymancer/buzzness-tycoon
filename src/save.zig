@@ -1,3 +1,4 @@
+const queens = @import("queens.zig");
 const std = @import("std");
 const achievements = @import("achievements.zig");
 
@@ -84,6 +85,8 @@ pub const Data = struct {
     /// line. Those builds ascended on `prestige_unlocked` alone, so a run
     /// saved mid-way may lack the Prestige node the current rule requires.
     pre_royal_shop: bool = false,
+    queen: ?queens.Queen = null,
+    draw_seed: ?u64 = null,
     /// Prestige shop level per item, indexed by prestige.ShopItem.
     shop_levels: [MAX_SHOP_ITEMS]u16 = [_]u16{0} ** MAX_SHOP_ITEMS,
     // Legacy labs line. aura_multiplier is derived from tree levels on load;
@@ -194,6 +197,8 @@ pub fn write(io: std.Io, save_path: []const u8, data: *const Data) !void {
     try writer.print("prestige {d} {d} {d}\n", .{ data.royal_jelly, data.this_run_honey, @intFromBool(data.prestige_unlocked) });
     try writer.print("labs {d} {d} {d} {d}\n", .{ data.aura_multiplier, data.burst_remaining, data.burst_cooldown, data.bloom_cooldown });
     try writer.print("jelly_spent {d}\n", .{data.jelly_spent});
+    if (data.draw_seed) |seed| try writer.print("royal_draw {d}\n", .{seed});
+    if (data.queen) |q| try writer.print("queen {s} {s}\n", .{ @tagName(q.family), @tagName(q.tier) });
     for (data.shop_levels, 0..) |lvl, id| {
         if (lvl > 0) try writer.print("shop {d} {d}\n", .{ id, lvl });
     }
@@ -346,6 +351,12 @@ pub fn read(allocator: std.mem.Allocator, io: std.Io, save_path: []const u8) !Da
         } else if (std.mem.eql(u8, key, "jelly_spent")) {
             saw_jelly_spent = true;
             data.jelly_spent = try parse(u64, tokens.next());
+        } else if (std.mem.eql(u8, key, "royal_draw")) {
+            data.draw_seed = parse(u64, tokens.next()) catch null;
+        } else if (std.mem.eql(u8, key, "queen")) {
+            const family = std.meta.stringToEnum(queens.Family, tokens.next() orelse continue) orelse continue;
+            const tier = std.meta.stringToEnum(queens.Tier, tokens.next() orelse continue) orelse continue;
+            data.queen = .{ .family = family, .tier = tier };
         } else if (std.mem.eql(u8, key, "shop")) {
             const id = try parse(usize, tokens.next());
             const lvl = try parse(u16, tokens.next());
@@ -463,6 +474,9 @@ test "save data survives an atomic round trip" {
     try original.plans.append(std.testing.allocator, .{ .x = 5, .y = 8, .flower_type = 3 });
     original.calendar.archive[0] = .migration;
     original.calendar.archive[1] = .autumn;
+    original.queen = .{ .family = .lunaria, .tier = .gold };
+    original.draw_seed = 123456;
+    original.shop_levels[8] = 5;
     original.shop_levels[2] = 3;
     original.stats.lifetimeHoney = 2.5e12;
     original.stats.prestigeCount = 6;
@@ -502,6 +516,9 @@ test "save data survives an atomic round trip" {
     try std.testing.expect(!restored.compact_hud);
     try std.testing.expectEqual(original.field_notes, restored.field_notes);
     try std.testing.expectEqual(original.hints_seen, restored.hints_seen);
+    try std.testing.expectEqualDeep(original.queen, restored.queen);
+    try std.testing.expectEqual(original.draw_seed, restored.draw_seed);
+    try std.testing.expectEqual(@as(u16, 5), restored.shop_levels[8]);
     try std.testing.expectEqual(original.stats.harvestPoints, restored.stats.harvestPoints);
 
     try std.testing.expectEqualSlices(PlanCell, original.plans.items, restored.plans.items);

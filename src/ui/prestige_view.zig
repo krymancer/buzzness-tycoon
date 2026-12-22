@@ -5,6 +5,7 @@
 //! Spending never lowers the income multiplier (that comes from lifetime
 //! jelly), so the shop is pure upside and the panel says so.
 
+const queens = @import("../queens.zig");
 const rl = @import("raylib");
 const std = @import("std");
 const text = @import("../text.zig");
@@ -23,7 +24,7 @@ pub const Action = union(enum) {
     none,
     close,
     /// Ascend with the gain the panel displayed.
-    confirm: u64,
+    confirm: struct { gain: u64, queen: queens.Queen },
     buy: prestige_mod.ShopItem,
 };
 
@@ -38,7 +39,7 @@ pub const Context = struct {
     ascendUnlocked: bool,
 };
 
-const ITEMS = [_]prestige_mod.ShopItem{ .queens_blessing, .jelly_refinery, .royal_meadow, .busy_bees, .royal_retinue, .wholesale_contract, .queens_count };
+const ITEMS = [_]prestige_mod.ShopItem{ .queens_blessing, .jelly_refinery, .royal_meadow, .busy_bees, .royal_retinue, .wholesale_contract, .queens_count, .royal_blood, .prism_genetics };
 
 /// Tallest a shop row grows into spare height.
 const ROW_H: f32 = 84;
@@ -46,9 +47,14 @@ const ROW_H: f32 = 84;
 const MAX_CONTENT_W: f32 = 1160;
 const FLASH_TIME: f32 = 0.45;
 const splitAt = 1024;
-const Page = enum { ascend, shop, confirm };
+const Page = enum { ascend, shop, court, confirm };
+var chosen: queens.Queen = undefined;
 var page: Page = .ascend;
 var focusSafe = true;
+
+pub fn previewCourt() void {
+    page = .court;
+}
 
 pub fn open() void {
     page = .ascend;
@@ -56,7 +62,12 @@ pub fn open() void {
 }
 
 pub fn cancelConfirmation() bool {
-    if (page != .confirm) return false;
+    if (page == .confirm) {
+        page = .court;
+        focusSafe = true;
+        return true;
+    }
+    if (page != .court) return false;
     open();
     return true;
 }
@@ -102,6 +113,7 @@ pub fn draw(ctx: Context) Action {
 
     defer input.drawMenuFocus();
     drawHeader(ctx, panelX, panelY, panelW, now);
+    if (page == .court) return drawCourt(ctx, now);
     if (page == .confirm) return drawConfirmation(ctx);
 
     // At larger UI scales the descriptions need a full row. Both panels
@@ -147,7 +159,97 @@ pub fn draw(ctx: Context) Action {
     const note = locale.tr("Spending Royal Jelly never lowers your multiplier.", "Gastar Geleia Real nunca reduz seu multiplicador.");
     drawFitted(note, @intFromFloat(panelX + 20), @intFromFloat(panelY + panelH - 42), 15, @intFromFloat(panelW - closeW - 50), C.subtext0);
 
+    if (ctx.prestige.queen) |q| {
+        const reign = rl.textFormat("%s · %s    %s    %s", .{ familyName(q).ptr, tierName(q).ptr, buff(q).ptr, penalty(q).ptr });
+        drawFitted(reign, 20, @intFromFloat(panelH - 23), 15, @intFromFloat(panelW - closeW - 50), C.yellow);
+    }
     return action;
+}
+
+const tr = locale.tr;
+fn familyName(q: queens.Queen) [:0]const u8 {
+    return switch (q.family) {
+        .rosalia => "Rosália",
+        .voltaria => "Voltária",
+        .aurelia => "Aurélia",
+        .lunaria => "Lunária",
+    };
+}
+fn tierName(q: queens.Queen) [:0]const u8 {
+    return switch (q.tier) {
+        .silver => tr("Silver", "Prata"),
+        .gold => tr("Gold", "Ouro"),
+        .prismatic => tr("Prismatic", "Prismática"),
+    };
+}
+fn buff(q: queens.Queen) [:0]const u8 {
+    const label = switch (q.family) {
+        .rosalia => tr("growth & refill", "crescimento e recarga"),
+        .voltaria => tr("flight speed", "velocidade de voo"),
+        .aurelia => tr("honey per trip", "mel por viagem"),
+        .lunaria => tr("night honey", "mel à noite"),
+    };
+    return rl.textFormat("+%d%% %s", .{ @as(c_int, q.bonus()), label.ptr });
+}
+fn penalty(q: queens.Queen) [:0]const u8 {
+    return switch (q.family) {
+        .rosalia => tr("-20% flight speed", "-20% velocidade de voo"),
+        .voltaria => tr("-15% honey per trip", "-15% mel por viagem"),
+        .aurelia => tr("-25% growth & refill", "-25% crescimento e recarga"),
+        .lunaria => tr("-30% daytime honey", "-30% mel de dia"),
+    };
+}
+
+fn drawCourt(ctx: Context, now: f32) Action {
+    const C = theme.CatppuccinMocha.Color;
+    const odds = ctx.prestige.odds();
+    const width = @min(ctx.screenWidth - 40, 950);
+    const left = (ctx.screenWidth - width) / 2;
+    const y = ctx.screenHeight / 2 - 212;
+    text.draw(tr("Choose your next queen", "Escolha a próxima rainha"), @intFromFloat(left), @intFromFloat(y), 28, C.text);
+    const chances = rl.textFormat(tr("Per card   ·   Silver %d%%   ·   Gold %d%%   ·   Prismatic %d%%", "Por carta   ·   Prata %d%%   ·   Ouro %d%%   ·   Prismática %d%%"), .{ @as(c_int, 100 - odds.gold - odds.prismatic), @as(c_int, odds.gold), @as(c_int, odds.prismatic) });
+    text.draw(chances, @intFromFloat(left), @intFromFloat(y + 40), 17, C.subtext1);
+    if (focusSafe) {
+        focusSafe = false;
+        input.warpCursor(.{ .x = left + 60, .y = y + 416 });
+    }
+    const w = (width - 24) / 3;
+    for (odds.draw(ctx.prestige.drawSeed), 0..) |q, i| {
+        const x = left + @as(f32, @floatFromInt(i)) * (w + 12);
+        const top = y + 80;
+        const col = switch (q.tier) {
+            .silver => C.lavender,
+            .gold => C.yellow,
+            .prismatic => lerpColor(C.pink, C.teal, 0.5 + 0.5 * @sin(now * 3)),
+        };
+        const rect = rl.Rectangle.init(x, top, w, 290);
+        rl.drawRectangleRounded(rect, 0.09, 8, C.base);
+        rl.drawRectangleRoundedLinesEx(rect, 0.09, 8, 2, col);
+        drawSparkles(x + 4, top + 4, w - 8, 112, now, if (q.tier == .prismatic) 240 else 85);
+        const cy = top + 69 + 3 * @sin(now * 2 + x);
+        const tint = switch (q.family) {
+            .rosalia => C.pink,
+            .voltaria => C.sky,
+            .aurelia => C.yellow,
+            .lunaria => C.mauve,
+        };
+        drawBee(ctx, x + w / 2, cy, 74, tint);
+        icons.drawCrown(x + w / 2, cy - 32, 32, col, tint);
+        const tx: i32 = @intFromFloat(x + 12);
+        const avail: i32 = @intFromFloat(w - 24);
+        drawFitted(familyName(q), tx, @intFromFloat(top + 111), 25, avail, C.text);
+        drawFitted(tierName(q), tx, @intFromFloat(top + 141), 17, avail, col);
+        drawFitted(buff(q), tx, @intFromFloat(top + 176), 17, avail, C.green);
+        drawFitted(penalty(q), tx, @intFromFloat(top + 202), 16, avail, C.peach);
+        if (widgets.buttonEx(rl.Rectangle.init(x + 12, top + 234, w - 24, 44), tr("Choose", "Escolher"), .{ .face = col })) {
+            chosen = q;
+            page = .confirm;
+            focusSafe = true;
+        }
+    }
+    if (widgets.button(rl.Rectangle.init(left, y + 394, 148, 46), tr("Back", "Voltar"))) open();
+    drawFitted(tr("Her reign lasts until the next ascension.", "O reinado dura até a próxima ascensão."), @intFromFloat(left + 168), @intFromFloat(y + 407), 17, @intFromFloat(width - 168), C.subtext1);
+    return .none;
 }
 
 /// Keep the final press away from the original Ascend button. In particular
@@ -155,11 +257,11 @@ pub fn draw(ctx: Context) Action {
 fn drawConfirmation(ctx: Context) Action {
     const C = theme.CatppuccinMocha.Color;
     const x = ctx.screenWidth / 2 - 285;
-    const y = ctx.screenHeight / 2 - 136;
-    const tr = locale.tr;
+    const y = ctx.screenHeight / 2 - 208;
+
     const gain = ctx.prestige.gainFromReset();
     var buf: [32]u8 = undefined;
-    cardFrame(x, y, 570, 292, tr("Ascend this hive?", "Ascender esta colmeia?"), C.peach);
+    cardFrame(x, y, 570, 292, rl.textFormat(tr("Ascend with %s · %s?", "Ascender com %s · %s?"), .{ familyName(chosen).ptr, tierName(chosen).ptr }), C.peach);
     const prize = rl.textFormat(tr("+%s Royal Jelly", "+%s de Geleia Real"), .{fmtInt(gain, &buf).ptr});
     drawFitted(prize, @intFromFloat(x + 18), @intFromFloat(y + 59), 25, 530, C.pink);
     _ = text.wrapped(tr("A fresh meadow replaces your bees, honey, planting plans and research.", "Uma nova colmeia substitui suas abelhas, mel, planos de plantio e pesquisas."), x + 18, y + 100, 532, 17, C.text, 3);
@@ -172,7 +274,7 @@ fn drawConfirmation(ctx: Context) Action {
         _ = cancelConfirmation();
     } else if (widgets.buttonEx(rl.Rectangle.init(x + 296, y + 224, 258, 50), tr("Ascend", "Ascender"), .{ .enabled = ctx.ascendUnlocked and gain > 0, .face = C.pink })) {
         open();
-        return .{ .confirm = gain };
+        return .{ .confirm = .{ .gain = gain, .queen = chosen } };
     }
     return .none;
 }
@@ -290,7 +392,7 @@ fn drawAscendCard(ctx: Context, x: f32, y: f32, w: f32, h: f32, now: f32) void {
     const btnH: f32 = 48;
     const btnRect = rl.Rectangle.init(x + 16, y + h - btnH - 16, w - 32, btnH);
     if (widgets.buttonEx(btnRect, locale.tr("Ascend", "Ascender"), .{ .enabled = canAscend, .fontSize = 22 })) {
-        page = .confirm;
+        page = .court;
         focusSafe = true;
     }
 }
@@ -372,6 +474,8 @@ fn itemCopy(item: prestige_mod.ShopItem) ItemCopy {
             .desc = locale.tr("Start with all four bee roles unlocked.", "Comece com os quatro tipos de abelha liberados."),
             .accent = C.teal,
         },
+        .royal_blood => .{ .name = tr("Royal Blood", "Sangue Real"), .desc = tr("Gold queens +3 points per level", "Ouro +3 pontos percentuais por nível"), .accent = C.yellow },
+        .prism_genetics => .{ .name = tr("Prismatic Genetics", "Genética Prismática"), .desc = tr("Prismatic queens +2 points per level", "Prismática +2 pontos percentuais por nível"), .accent = C.teal },
         .queens_count => .{
             .name = locale.tr("Queen's Count", "Contagem da Rainha"),
             .desc = locale.tr("Pollen x2 at 10, 25, 50, 100, 200... per role.", "Dobra o pólen com 10, 25, 50, 100, 200... por tipo."),
@@ -416,6 +520,12 @@ fn itemStatus(p: *const prestige_mod.PrestigeState, item: prestige_mod.ShopItem,
             const cur = prestige_mod.BEES_PER_BUSY_LEVEL * @as(u32, lvl);
             if (maxed) return std.fmt.bufPrintZ(buf, "{s}: +{d} {s}", .{ now, cur, bees }) catch null;
             return std.fmt.bufPrintZ(buf, "{s}: +{d} {s}  ·  {s}: +{d} {s}", .{ now, cur, bees, nxt, cur + prestige_mod.BEES_PER_BUSY_LEVEL, bees }) catch null;
+        },
+        .royal_blood, .prism_genetics => {
+            const odds = p.odds();
+            const cur = if (item == .royal_blood) odds.gold else odds.prismatic;
+            if (maxed) return std.fmt.bufPrintZ(buf, "{s} {d}%", .{ now, cur }) catch null;
+            return std.fmt.bufPrintZ(buf, "{s} {d}% · {s} {d}%", .{ now, cur, nxt, cur + @as(u16, if (item == .royal_blood) 3 else 2) }) catch null;
         },
         .royal_retinue, .queens_count => return null,
         .wholesale_contract => {
@@ -462,7 +572,7 @@ fn drawShopRow(ctx: Context, item: prestige_mod.ShopItem, x: f32, y: f32, w: f32
     // Name + level, description, status. Text must stay clear of the buy
     // button on the right, so long (Portuguese) copy drops a font step.
     const btnW: f32 = 118;
-    const btnH: f32 = 38;
+    const btnH: f32 = @min(38, h - 4);
     const tx: i32 = @intFromFloat(bx + badge + 12);
     const textAvail: i32 = @intFromFloat(x + w - btnW - 16 - (bx + badge + 12));
     var nameBuf: [64]u8 = undefined;
@@ -470,8 +580,7 @@ fn drawShopRow(ctx: Context, item: prestige_mod.ShopItem, x: f32, y: f32, w: f32
         std.fmt.bufPrintZ(&nameBuf, "{s}  {s}{d}", .{ copy.name, locale.tr("Lv", "Nv"), lvl }) catch copy.name
     else
         copy.name;
-    // Seven items no longer fit the tall layout at the default window
-    // height (rows shrink to ~52px), so short rows use a compact stack.
+    // Share the title line with the status when only two lines fit.
     const compact = h < 66;
     const short = h < 52;
     const nameY: f32 = if (short) 2 else if (compact) 4 else 8;
@@ -479,13 +588,16 @@ fn drawShopRow(ctx: Context, item: prestige_mod.ShopItem, x: f32, y: f32, w: f32
     const descY: f32 = if (short) 18 else if (compact) 22 else 31;
     const smallSize: i32 = if (compact) 12 else 14;
     const statusY: f32 = if (short) 32 else if (compact) 36 else 49;
-    drawFitted(nameZ, tx, @intFromFloat(y + nameY), nameSize, textAvail, if (maxed) C.green else C.text);
-    drawFitted(copy.desc, tx, @intFromFloat(y + descY), smallSize, textAvail, C.subtext0);
     var statusBuf: [96]u8 = undefined;
-    if (itemStatus(p, item, &statusBuf)) |st| {
-        drawFitted(st, tx, @intFromFloat(y + statusY), smallSize, textAvail, C.teal);
-    } else if (maxed) {
-        text.draw(locale.tr("Owned", "Adquirido"), tx, @intFromFloat(y + statusY), smallSize, C.green);
+    const status = itemStatus(p, item, &statusBuf) orelse if (maxed) tr("Owned", "Adquirido") else null;
+    const inlineStatus = h < 45 and status != null;
+    const nameWidth = if (inlineStatus) @divTrunc(textAvail, 2) - 4 else textAvail;
+    drawFitted(nameZ, tx, @intFromFloat(y + nameY), nameSize, nameWidth, if (maxed) C.green else C.text);
+    drawFitted(copy.desc, tx, @intFromFloat(y + descY), smallSize, textAvail, C.subtext0);
+    if (status) |st| {
+        if (inlineStatus) {
+            drawFitted(st, tx + nameWidth + 8, @intFromFloat(y + nameY + 2), smallSize, nameWidth, C.teal);
+        } else drawFitted(st, tx, @intFromFloat(y + statusY), smallSize, textAvail, C.teal);
     }
 
     // Buy button on the right: cost, or MAX once fully leveled.
@@ -537,6 +649,7 @@ fn drawItemIcon(ctx: Context, item: prestige_mod.ShopItem, cx: f32, cy: f32, col
             drawBee(ctx, cx + 8, cy - 5, 20, if (dim) col else C.green);
             drawBee(ctx, cx, cy + 7, 20, if (dim) col else C.pink);
         },
+        .royal_blood, .prism_genetics => icons.drawCrown(cx, cy, 22, col, C.pink),
         .queens_count => {
             // A crown over a pair of bees: the queen counting her workers.
             icons.drawCrown(cx, cy - 7, 14, col, C.pink);

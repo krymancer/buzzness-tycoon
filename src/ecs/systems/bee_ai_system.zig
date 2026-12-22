@@ -155,7 +155,7 @@ pub fn update(ctx: UpdateCtx) !void {
     const nightHoney = nightHoneyMul(ctx.nightFactor);
     // Tailwind rides along with the night speed factor: every flight below
     // multiplies the type's own speed by this one number.
-    const nightSpeed = nightSpeedMul(ctx.nightFactor) * beeSpeedMul;
+    const nightSpeed = nightSpeedMul(ctx.nightFactor) * beeSpeedMul * @import("../../queens.zig").speed(ctx.prestige.queen);
 
     pollinationTimer += ctx.deltaTime;
     const checkPollination = pollinationTimer >= POLLINATION_CHECK_INTERVAL;

@@ -1,4 +1,5 @@
 const rl = @import("raylib");
+const queens = @import("queens.zig");
 const std = @import("std");
 
 const garden_tools = @import("garden_tools.zig");
@@ -311,7 +312,7 @@ pub const Game = struct {
                 break :blk st;
             },
             .labs = .{},
-            .prestige = .{},
+            .prestige = .{ .drawSeed = @truncate(seed) },
             // Dev: BT_OPEN_PRESTIGE starts with the prestige panel open.
             .showPrestigeDialog = env.get("BT_OPEN_PRESTIGE") != null,
             .prestigeFlash = 0,
@@ -364,6 +365,10 @@ pub const Game = struct {
         if (!game.hasSavedGame) game.introLeft = 8;
         if (env.get("BT_LANG") != null) locale.detectFromEnvironment(env);
         if (env.get("BT_CALENDAR")) |v| game.calendar.seconds = finiteInRange(std.fmt.parseFloat(f32, v) catch 0, 0, 1199, 0);
+        if (env.get("BT_QUEENS") != null) {
+            game.showPrestigeDialog = true;
+            ui.prestige_view.previewCourt();
+        }
         if (env.get("BT_EXPANDED") != null) game.compactHud = false;
         if (env.get("BT_SHOP") != null) game.dock.shop = true;
         if (env.get("BT_BOOK")) |v| {
@@ -1370,10 +1375,10 @@ pub const Game = struct {
         if (visible) golden.update(deltaTime, self.gridWidth, self.gridHeight, self.broadcast.mode == .regular and challenge.left <= 0);
         if (!wasActive and golden.active and golden.rainbow) self.calendar.log(.rainbow);
         self.broadcast.update(deltaTime, visible and !golden.active, @min(self.cachedBeeCount, @max(1, self.cachedFlowerCount)));
-        self.cachedHoneyFactor = self.getBeehiveHoneyFactor() * self.broadcast.honeyFactor() * self.calendar.factor();
+        self.cachedHoneyFactor = self.getBeehiveHoneyFactor() * self.broadcast.honeyFactor() * self.calendar.factor() * queens.honey(self.prestige.queen, self.sky.nightFactor());
 
         try lifespan_system.update(&self.world, deltaTime);
-        try flower_growth_system.update(&self.world, deltaTime, weather.growthFactor(self.sky.timeOfDay()) * self.broadcast.growthFactor(), self.calendar.migration());
+        try flower_growth_system.update(&self.world, deltaTime, weather.growthFactor(self.sky.timeOfDay()) * self.broadcast.growthFactor() * queens.growth(self.prestige.queen), self.calendar.migration());
 
         if (ui.plant_menu.planningEnabled) {
             meadow_plan.width = self.gridWidth;
@@ -1841,10 +1846,10 @@ pub const Game = struct {
         switch (action) {
             .none => {},
             .close => self.closePrestige(),
-            .confirm => |gain| {
+            .confirm => |choice| {
                 if (!ascendUnlocked) return;
                 self.returnToTree = false;
-                try self.doPrestige(gain);
+                try self.doPrestige(choice.gain, choice.queen);
                 self.showPrestigeDialog = false;
             },
             // Same gate as Ascend: the Royal Shop only sells to a run that
@@ -1854,7 +1859,9 @@ pub const Game = struct {
         }
     }
 
-    fn doPrestige(self: *@This(), gain: u64) !void {
+    fn doPrestige(self: *@This(), gain: u64, queen: queens.Queen) !void {
+        self.prestige.queen = queen;
+        self.prestige.drawSeed = @intCast(rl.getRandomValue(0, 1_000_000_000));
         self.prestige.resetRun(gain);
         // Royal jelly alone can't recover the run count (sqrt-based), so
         // prestiges are counted here.
@@ -1879,7 +1886,7 @@ pub const Game = struct {
             .busy_bees => try self.spawnExtraBees(prestige_mod.BEES_PER_BUSY_LEVEL),
             .royal_retinue => try self.unlockRetinue(),
             .wholesale_contract => ui.action_hud.setShopTier(self.prestige.shopLevel(.wholesale_contract)),
-            .queens_blessing, .jelly_refinery => {},
+            .royal_blood, .prism_genetics, .queens_blessing, .jelly_refinery => {},
             .queens_count => bee_ai_system.milestonesUnlocked = true,
         }
         self.saveProgress() catch |err| std.debug.print("Could not save shop purchase: {}\n", .{err});
@@ -1919,7 +1926,7 @@ pub const Game = struct {
     /// Lifetime stats and achievements are profile-level (like Steam's) and
     /// deliberately survive.
     fn startNewGame(self: *@This()) !void {
-        self.prestige = .{};
+        self.prestige = .{ .drawSeed = @intCast(rl.getRandomValue(0, 1_000_000_000)) };
         self.calendar = .{};
         try self.resetRun();
         self.hasSavedGame = false;
@@ -2264,6 +2271,8 @@ pub const Game = struct {
             .achievements = self.achievementTracker.unlocked,
         };
         errdefer data.deinit(self.allocator);
+        data.queen = self.prestige.queen;
+        data.draw_seed = self.prestige.drawSeed;
         for (self.prestige.shopLevels, 0..) |lvl, i| data.shop_levels[i] = lvl;
 
         var upgrade_it = self.upgradeTree.levels.iterator();
@@ -2531,6 +2540,8 @@ pub const Game = struct {
             std.math.floatMax(f32);
         self.prestige.hasUnlockedPrestige = data.prestige_unlocked or self.upgradeTree.hasEffect(.prestige_unlock);
         self.prestige.jellySpent = data.jelly_spent;
+        self.prestige.queen = data.queen;
+        if (data.draw_seed) |seed| self.prestige.drawSeed = seed;
         for (&self.prestige.shopLevels, 0..) |*lvl, i| lvl.* = data.shop_levels[i];
         self.prestige.sanitize();
         self.stats = data.stats;

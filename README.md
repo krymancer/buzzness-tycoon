@@ -66,6 +66,19 @@ In Options → General → Flower cards, choose All (default), Planting (preview
 
 Bee TV scrolls hive news and tips below the honey meter. Its weather panel shows a 15-second forecast before each daily shower, then counts down the remaining rain time. Showers last 30 seconds on a normal five-minute day. During rain, growth and pollen replenishment are 25% faster. Storage adds two honey sheds and a second storey at level 5. Honey Doubler powers a windmill, Lab Aura adds a glass tower, and your first ascension unlocks a permanent crown. Each addition reflects its own upgrade, so rebuilding after ascension leaves the crown in place. Returning bees have short golden trails at close zoom, limited to 32 carriers and disabled above 512 simulated bees. Large swarms show a representative sample of up to 256–4,096 bees depending on zoom and window size. This only affects rendering.
 
+## Royal families
+
+Open Prestige and choose Ascend to see three different families. Pick a queen, then confirm the reset. Her reign lasts until the following ascension. The Prestige footer shows her effects. Older saves start without a queen.
+
+| Family | Silver bonus | Fixed trade-off |
+| --- | --- | --- |
+| Rosália | +100% growth and pollen refill speed | -20% flight speed |
+| Voltária | +80% flight speed | -15% honey per delivery |
+| Aurélia | +60% honey per delivery | -25% growth and pollen refill speed |
+| Lunária | +300% honey at night | -30% honey by day |
+
+Each card rolls Silver (75%), Gold (23%) or Prismatic (2%). Gold multiplies the bonus by 1.5 and Prismatic triples it. In the Royal Shop, Royal Blood adds 3 percentage points to Gold per level and Prismatic Genetics adds 2 to Prismatic. Both have five levels and draw from Silver. You can back out and improve the odds before confirming. Closing the panel and loading a save preserve the draw.
+
 ## Royal Harvest
 
 After your first prestige, every five seconds of gameplay with at least one honey delivery earns two points. Keep 100 of each bee type for one bonus point and eight live SUPER flowers for another. Points persist across ascensions. Open Discoveries (B) for the current rate and lifetime total. Closed or paused games earn nothing.
@@ -117,7 +130,7 @@ the system locale, and can be changed from the title screen or pause menu.
 
 Flowers: Rose, Tulip, Dandelion, Pink Tulip, Poppy, Hyacinth, Red Tulip, and Iris. The original three keep their save IDs and artwork; the additions use a pixel-preserving Catppuccin Mocha remap. See [flower artwork workflow](docs/flower-artwork.md).
 
-For development, use a throwaway `BT_SAVE_PATH`. Set `BT_WINDOWED=1` and `BT_AUTOPLAY=1` to go straight to the meadow. `BT_LANG=pt_BR` overrides the language, `BT_PHASE=0..1` freezes the time of day, and `BT_UI_SCALE=X` sets a scale in framebuffer pixels. `BT_SHOOT=N` writes `bt_shot.png` after N frames and exits. For UI captures, use one of `BT_BOOK=wilt`, `BT_OPEN_TREE=1`, `BT_SHOP=1` or `BT_EXPANDED=1`.
+For development, use a throwaway `BT_SAVE_PATH`. Set `BT_WINDOWED=1` and `BT_AUTOPLAY=1` to go straight to the meadow. `BT_LANG=pt_BR` overrides the language, `BT_PHASE=0..1` freezes the time of day, and `BT_UI_SCALE=X` sets a scale in framebuffer pixels. `BT_SHOOT=N` writes `bt_shot.png` after N frames and exits. For UI captures, use one of `BT_BOOK=wilt`, `BT_QUEENS=1`, `BT_OPEN_TREE=1`, `BT_SHOP=1` or `BT_EXPANDED=1`.
 
 ## Screenshot
 
