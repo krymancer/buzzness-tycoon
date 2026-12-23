@@ -23,22 +23,6 @@ const paint_color = @import("../color.zig");
 const clock = @import("../clock.zig");
 const OUTLINE = @import("hud.zig").OUTLINE;
 
-// Tint only the diamond's top face; drawing the whole cube over the
-// meadow made highlighted plans look like raised blocks.
-fn tintTile(grid: *const Grid, pos: rl.Vector2, color: rl.Color) void {
-    const w = 32 * grid.scale;
-    const top = rl.Vector2.init(pos.x + w / 2, pos.y);
-    const left = rl.Vector2.init(pos.x, pos.y + w / 4);
-    const bottom = rl.Vector2.init(pos.x + w / 2, pos.y + w / 2);
-    const right = rl.Vector2.init(pos.x + w, pos.y + w / 4);
-    rl.drawTriangle(top, left, bottom, color);
-    rl.drawTriangle(top, bottom, right, color);
-    rl.drawLineEx(top, left, 1.5, color);
-    rl.drawLineEx(left, bottom, 1.5, color);
-    rl.drawLineEx(bottom, right, 1.5, color);
-    rl.drawLineEx(right, top, 1.5, color);
-}
-
 fn guestBubble(line: [:0]const u8, spot: rl.Vector2, scale: f32) void {
     const w: f32 = @floatFromInt(text.measure(line, 17));
     const screen = @import("../ui_scale.zig");
@@ -87,7 +71,7 @@ pub fn drawClusterHighlight(grid: *const Grid, id: u32) void {
         const i = cell % adjacency.MAX;
         const j = cell / adjacency.MAX;
         const pos = utils.isoToXY(@floatFromInt(i), @floatFromInt(j), grid.tileWidth, grid.tileHeight, grid.offset.x, grid.offset.y, grid.scale);
-        tintTile(grid, pos, rl.Color.init(255, 206, 90, 85));
+        grid.tintTop(pos, rl.Color.init(255, 206, 90, 85));
     }
 }
 
@@ -226,7 +210,7 @@ pub fn drawReceipt(grid: *const Grid, x: i32, y: i32, flower: Flowers, paid: boo
     const name = plant_menu.flowerName(flower);
     const line = if (paid) rl.textFormat(tr("Planted %s · -%.0f honey", "Plantou %s · -%.0f mel"), .{ name.ptr, @as(f64, flower.stats().plantCost) }) else rl.textFormat(tr("Next · %s · Free", "Próxima · %s · Grátis"), .{name.ptr});
     const pos = utils.isoToXY(@floatFromInt(x), @floatFromInt(y), grid.tileWidth, grid.tileHeight, grid.offset.x, grid.offset.y, grid.scale);
-    tintTile(grid, pos, rl.Color.init(166, 227, 161, 125));
+    grid.tintTop(pos, rl.Color.init(166, 227, 161, 125));
     const width: f32 = @floatFromInt(text.measure(line, 15) + 22);
     const left = std.math.clamp(pos.x + 16 * grid.scale - width / 2, 6, w - width - 6);
     const top = if (pos.y - 20 * grid.scale < 134) pos.y + 16 * grid.scale + 6 else pos.y - 20 * grid.scale - 28;
@@ -239,13 +223,13 @@ pub fn drawBrushCursor(grid: *const Grid, textures: *const Textures, cur: BrushC
     const C = theme.Ui;
     const pos = utils.isoToXY(@floatFromInt(cur.x), @floatFromInt(cur.y), grid.tileWidth, grid.tileHeight, grid.offset.x, grid.offset.y, grid.scale);
     if (cur.eraser or cur.remover) {
-        tintTile(grid, pos, rl.Color.init(243, 139, 168, if (cur.valid) 100 else 40));
+        grid.tintTop(pos, rl.Color.init(243, 139, 168, if (cur.valid) 100 else 40));
         labelAbove(grid, cur.x, cur.y, if (cur.remover) tr("Clear entire tile", "Limpar toda a célula") else tr("Cancel next flower", "Cancelar próxima flor"), 20, C.red, 8, screenW);
         return;
     }
     const brush = cur.brush orelse return;
     const tint: rl.Color = if (!cur.valid) rl.Color.init(243, 139, 168, 120) else if (cur.timing == .now) rl.Color.init(255, 255, 255, 170) else rl.Color.init(255, 255, 255, 110);
-    tintTile(grid, pos, rl.Color.init(249, 226, 175, if (cur.valid) 80 else 30));
+    grid.tintTop(pos, rl.Color.init(249, 226, 175, if (cur.valid) 80 else 30));
     if (cur.timing != .after_clear) {
         const tex = textures.getFlowerTexture(brush);
         const bob = 1.5 * @sin(time * 3.0) * grid.scale / 3.0;

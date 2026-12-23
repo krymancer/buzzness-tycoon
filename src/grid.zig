@@ -171,12 +171,26 @@ pub const Grid = struct {
             rl.drawTexturePro(sheet, rl.Rectangle.init(0, 0, w, -h), rl.Rectangle.init(x, y, w * self.scale, h * self.scale), rl.Vector2.init(0, 0), 0, tint);
         } else self.drawTiles(tint);
 
-        // Hover: a soft warm glow over the exact tile shape.
+        // Hover: a warm light on the top face. Tinting the whole sprite would
+        // paint its sides over the baked neighbours and look like a raised block.
         if (self.debug) if (self.getHoveredTile()) |tile| {
-            const i: usize = @intCast(tile.x);
-            const j: usize = @intCast(tile.y);
-            self.drawTile(i, j, self.tilePosition(i, j), self.scale, rl.Color.init(255, 236, 150, 120));
+            self.tintTop(self.tilePosition(@intCast(tile.x), @intCast(tile.y)), rl.Color.init(255, 236, 150, 105));
         };
+    }
+
+    /// Colour the diamond on top of the tile at `pos`, leaving its sides alone.
+    pub fn tintTop(self: *const @This(), pos: rl.Vector2, color: rl.Color) void {
+        const w = 32 * self.scale;
+        const top = rl.Vector2.init(pos.x + w / 2, pos.y);
+        const left = rl.Vector2.init(pos.x, pos.y + w / 4);
+        const bottom = rl.Vector2.init(pos.x + w / 2, pos.y + w / 2);
+        const right = rl.Vector2.init(pos.x + w, pos.y + w / 4);
+        rl.drawTriangle(top, left, bottom, color);
+        rl.drawTriangle(top, bottom, right, color);
+        rl.drawLineEx(top, left, 1.5, color);
+        rl.drawLineEx(left, bottom, 1.5, color);
+        rl.drawLineEx(bottom, right, 1.5, color);
+        rl.drawLineEx(right, top, 1.5, color);
     }
 
     fn drawTiles(self: *const @This(), tint: rl.Color) void {
