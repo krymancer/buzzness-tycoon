@@ -91,7 +91,7 @@ Skipping a vote costs nothing. The next vote starts 150 meadow seconds after the
 
 ## Meadow bonuses
 
-In Options → General → Flower cards, choose All (default), Planting (previews only), or Off (keep the price without the stats). Hover a flower to see its life, pollen supply and yield after placement bonuses. The preview excludes bee and lab multipliers. A planting brush previews the layout before planting. Gold tiles mark a connected group of three or more flowers of one kind.
+In Options → Game → Flower cards, choose All (default), Planting (previews only), or Off (keep the price without the stats). Hover a flower to see its life, pollen supply and yield after placement bonuses. The preview excludes bee and lab multipliers. A planting brush previews the layout before planting. Gold tiles mark a connected group of three or more flowers of one kind.
 
 Bee TV scrolls hive news and tips below the honey meter. Its weather panel shows a 15-second forecast before each daily shower, then counts down the remaining rain time. Showers last 30 seconds on a normal five-minute day. During rain, growth and pollen replenishment are 25% faster. Storage adds two honey sheds and a second storey at level 5. Honey Doubler powers a windmill, Lab Aura adds a glass tower, and your first ascension unlocks a permanent crown. Each addition reflects its own upgrade, so rebuilding after ascension leaves the crown in place. Returning bees have short golden trails at close zoom, limited to 32 carriers and disabled above 512 simulated bees. Large swarms show a representative sample of up to 256–4,096 bees depending on zoom and window size. This only affects rendering.
 
@@ -120,6 +120,7 @@ The new Steam rows append after the original 21. Register harvest_points and the
 
 ### Steam Deck and controllers
 
+- In the title screen, pause and Options, the **D-pad** or **left stick** moves between rows. **Left/right** changes a setting, **A** selects, **LB/RB** switches sections and **B** goes back.
 - **Start** pauses. Press **Y** in pause to read the handbook or **X** to switch HUD layouts. In the book, **LB/RB** changes chapters, **D-pad left/right** turns pages and **X** opens Discoveries. **B** retraces the way you came.
 - In the meadow, **Y** opens Research. Move between cells with the **D-pad**, zoom with **LT/RT**, pan with the **right stick** and recenter with **R3**. **A** selects under the cursor. **X** performs the action shown, which can buy a level or follow a missing requirement. **View** jumps to Prestige. **B** goes back.
 - **X** opens the flower picker on a tile. Over the toolbar or sky it opens the brush palette. Hold **A** to paint and press **B** to put the brush away. Press **A** on a wilted flower with the brush stowed to clear it.
@@ -143,10 +144,11 @@ The new Steam rows append after the original 21. Register harvest_points and the
 - **Prestige** in Research shows the route to unlocking it or opens the Royal Shop and an ascension preview. On narrow screens switch between the two panels with **Tab / LB / RB**. Ascending asks for confirmation.
 - **B** — open the Discoveries achievement book. Scroll/right stick browses it. Click a filter or use Tab / LB / RB to cycle through All, Remaining, and Found.
 - **WASD / arrows / right stick** — pan. **+/− / triggers** zoom.
-- **Esc / controller B** — close the current menu or open pause. **Start** pauses from the meadow.
+- **Esc / controller B** — close the current menu or open pause. **Start** pauses from the meadow, and closes pause from any of its screens.
+- In the title screen, pause and Options, **up/down** or **W/S** moves between rows, **left/right** or **A/D** changes a setting, **Enter** selects and **Tab** switches sections. The mouse works everywhere too.
 - **N** — mute / unmute audio.
 - **Alt+Enter** — toggle fullscreen.
-- **Cmd/Ctrl + / − / 0** — adjust/reset UI scale. Options also includes language, style, display mode, frame rate, sound, and controller settings.
+- **Cmd/Ctrl + / − / 0** — adjust/reset UI scale. Options has four sections: Game, Sound, Display and Controls.
 
 New Game replaces the current save, including Prestige progress and Royal Jelly. Discoveries, lifetime counters, handbook notes and HUD preferences carry across runs.
 

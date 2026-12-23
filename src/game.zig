@@ -307,7 +307,8 @@ pub const Game = struct {
             .upgradeTree = upgrade_tree.State.init(allocator),
             .showTree = env.get("BT_OPEN_TREE") != null,
             // Dev: BT_OPEN_OPTIONS starts with the options panel open. Set it to a
-            // tab name (general, display, controls) to pick the tab.
+            // tab name (game, sound, display, controls) to pick the tab.
+            // BT_PAUSE=1 opens just the pause menu.
             .showOptions = env.get("BT_OPEN_OPTIONS") != null,
             .showDiscoveries = env.get("BT_OPEN_DISCOVERIES") != null,
             // Dev: BT_OPEN_PLANT=x,y starts with the plant chooser open on a tile.
@@ -378,6 +379,10 @@ pub const Game = struct {
             ui.options.tab = t;
             game.showPauseMenu = game.state != .title_screen;
         };
+        if (env.get("BT_PAUSE") != null and game.state != .title_screen) {
+            game.showPauseMenu = true;
+            game.isPaused = true;
+        }
         if (env.get("BT_STYLE")) |v| if (std.meta.stringToEnum(theme.Style, v)) |s| theme.setStyle(s);
         if (env.get("BT_GUEST")) |v| if (std.meta.stringToEnum(guests.Kind, v)) |k| game.guests.arrive(k, game.gridWidth, game.gridHeight);
         if (env.get("BT_CALENDAR")) |v| game.calendar.seconds = finiteInRange(std.fmt.parseFloat(f32, v) catch 0, 0, 1199, 0);
@@ -506,7 +511,7 @@ pub const Game = struct {
 
     /// Handle input common to all game states (fullscreen, window resize)
     fn handleCommonInput(self: *@This()) void {
-        input.beginFrame(self.inMenuContext() and !self.inspecting and !self.showTree and !self.book.open);
+        input.beginFrame(self.inMenuContext() and !self.inspecting and !self.showTree and !self.book.open, self.state == .title_screen or self.showPauseMenu);
         if (self.canShowToast() and self.achievementToasts.clicked(self.width, self.footer())) {
             self.showTree = false;
             self.showPrestigeDialog = false;
@@ -593,7 +598,7 @@ pub const Game = struct {
                 self.state = .playing;
             },
             .quit => self.shouldExit = true,
-            .options => self.showOptions = true,
+            .options => self.openOptions(),
             .none => {},
         }
     }
@@ -608,6 +613,8 @@ pub const Game = struct {
             .language = locale.current(),
             .musicVolume = self.audio.musicVolume,
             .fxVolume = self.audio.fxVolume,
+            .muted = self.audio.muted,
+            .compactHud = self.compactHud,
             .uiScale = ui_scale.user(),
             .uiScaleMax = ui_scale.maxUser(),
             .cursorSnap = settings.cursorSnap,
@@ -618,18 +625,17 @@ pub const Game = struct {
         });
         switch (action) {
             .none => {},
-            .back => {
-                self.showOptions = false;
-                if (self.showPauseMenu) ui.pause_menu.focusContinue(self.width, self.height);
-            },
+            .back => self.showOptions = false,
             .window_mode => |m| settings.apply(m),
             .language => |l| locale.set(l),
             .music_volume => |v| self.audio.setMusicVolume(v),
-            .fx_volume => |v| {
-                self.audio.setFxVolume(v);
-                // Audition the new level so the slider is tunable by ear.
-                self.audio.playCollect();
+            .fx_volume => |change| {
+                self.audio.setFxVolume(change.value);
+                // One sample per change, not one per frame of a drag.
+                if (change.done) self.audio.playCollect();
             },
+            .muted => |v| if (v != self.audio.muted) self.audio.toggleMute(),
+            .compact_hud => |v| if (v != self.compactHud) self.toggleHud(),
             .ui_scale => |s| ui_scale.setUser(s),
             .cursor_snap => |v| settings.cursorSnap = v,
             .flower_cards => |v| settings.flowerCards = v,
@@ -643,8 +649,20 @@ pub const Game = struct {
         self.isDragging = false;
         self.showPauseMenu = true;
         self.isPaused = true;
-        ui.pause_menu.focusContinue(self.width, self.height);
+        ui.pause_menu.open();
         self.saveProgress() catch |err| std.debug.print("Could not save progress: {}\n", .{err});
+    }
+
+    fn unpause(self: *@This()) void {
+        self.showOptions = false;
+        self.showPauseMenu = false;
+        self.isPaused = false;
+        self.waitForWorldRelease = input.confirmDown();
+    }
+
+    fn openOptions(self: *@This()) void {
+        self.showOptions = true;
+        ui.options.open();
     }
 
     fn openBook(self: *@This(), page: handbook.Page) void {
@@ -661,7 +679,6 @@ pub const Game = struct {
     fn closeBook(self: *@This()) void {
         self.book.open = false;
         self.showPauseMenu = self.book.fromPause;
-        if (self.showPauseMenu) ui.pause_menu.focusContinue(self.width, self.height);
         self.book.fromPause = false;
         self.waitForWorldRelease = input.confirmDown();
     }
@@ -724,7 +741,7 @@ pub const Game = struct {
         }
         const pausedMenu = self.showPauseMenu and !self.showOptions;
         if (pausedMenu or !self.inMenuContext()) {
-            if (rl.isKeyPressed(.f1) or (pausedMenu and input.treePressed())) {
+            if (rl.isKeyPressed(.f1) or (pausedMenu and input.pauseBookPressed())) {
                 self.openBook(self.book.hint orelse self.book.page);
                 return;
             }
@@ -764,7 +781,6 @@ pub const Game = struct {
         if (rl.isKeyPressed(rl.KeyboardKey.escape) or input.cancelPressed()) {
             if (self.showOptions) {
                 self.showOptions = false;
-                if (self.showPauseMenu) ui.pause_menu.focusContinue(self.width, self.height);
                 return;
             } else if (self.showDiscoveries) {
                 self.closeDiscoveries();
@@ -782,8 +798,7 @@ pub const Game = struct {
                 self.dock.dismiss();
                 return;
             } else if (self.showPauseMenu) {
-                self.showPauseMenu = false;
-                self.isPaused = false;
+                self.unpause();
                 return;
             } else if (self.plantMenu.brushActive()) {
                 self.plantMenu.dropBrush();
@@ -797,14 +812,9 @@ pub const Game = struct {
         // Gamepad Start: pause toggle (only over the plain world, so it never
         // silently closes another menu).
         if (input.startPressed()) {
-            if (self.showOptions) {
-                self.showOptions = false;
-                if (self.showPauseMenu) ui.pause_menu.focusContinue(self.width, self.height);
-                return;
-            }
+            // From Options too: Start always goes straight back to the meadow.
             if (self.showPauseMenu) {
-                self.showPauseMenu = false;
-                self.isPaused = false;
+                self.unpause();
                 return;
             } else if (!self.inMenuContext()) {
                 self.pause();
@@ -1795,19 +1805,14 @@ pub const Game = struct {
             if (self.showOptions) {
                 self.drawAndHandleOptions();
             } else {
-                const action = ui.pause_menu.draw(self.width, self.height, self.compactHud);
-                input.drawMenuFocus();
+                const action = ui.pause_menu.draw(self.width, self.height);
                 switch (action) {
                     .book => self.openBook(self.book.hint orelse self.book.page),
-                    .toggle_hud => self.toggleHud(),
-                    .continue_game => {
-                        self.showPauseMenu = false;
-                        self.isPaused = false;
-                    },
+                    .continue_game => self.unpause(),
                     .exit_game => {
                         self.shouldExit = true;
                     },
-                    .options => self.showOptions = true,
+                    .options => self.openOptions(),
                     // The run stays loaded in memory, so Continue on the
                     // title resumes it; New Game wipes it as usual.
                     .title_screen => {

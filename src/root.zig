@@ -46,4 +46,7 @@ test {
     _ = @import("grid.zig");
     _ = @import("guests.zig");
     _ = @import("guest_art.zig");
+    _ = @import("ui/menu.zig");
+    _ = @import("ui/options.zig");
+    _ = @import("ui/pause_menu.zig");
 }

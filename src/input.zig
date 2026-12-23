@@ -45,6 +45,41 @@ var stepEligible: bool = true;
 var stepRepeatTimer: f32 = 0;
 var pendingStep: ?rl.Vector2 = null;
 
+/// What a list menu should do this frame. See ui/menu.zig.
+pub const MenuNav = struct { x: i32 = 0, y: i32 = 0, confirm: bool = false };
+
+/// Turns a held direction into one step, a pause, then steady steps. Starts
+/// disarmed, so panning the camera into a menu does not move its focus.
+const Repeat = struct {
+    held: i32 = 0,
+    wait: f32 = 0,
+    armed: bool = false,
+
+    fn update(self: *Repeat, direction: i32, dt: f32) i32 {
+        if (direction == 0) {
+            self.* = .{ .armed = true };
+            return 0;
+        }
+        if (!self.armed) return 0;
+        if (direction != self.held) {
+            self.held = direction;
+            self.wait = 0.35;
+            return direction;
+        }
+        self.wait -= dt;
+        if (self.wait > 0) return 0;
+        self.wait = 0.09;
+        return direction;
+    }
+};
+
+var listMode = false;
+var nav: MenuNav = .{};
+var navX: Repeat = .{};
+var navY: Repeat = .{};
+/// In a list menu the pointer hides until the mouse moves.
+var pointerHidden = false;
+
 const MAX_HOTSPOTS = 128;
 var hotspots: [MAX_HOTSPOTS]rl.Rectangle = undefined;
 var hotspotCount: usize = 0;
@@ -66,8 +101,11 @@ var prevBlockCount: usize = 0;
 /// jumps. Call once per frame before any input handling or drawing.
 /// `menu` marks modal/menu contexts: d-pad navigates instead of quick-buying,
 /// and the right stick scrolls instead of panning the camera.
-pub fn beginFrame(menu: bool) void {
+/// `list` marks menus with a focused row. They read menuNav instead of moving
+/// the virtual cursor, which stays where the player left it in the meadow.
+pub fn beginFrame(menu: bool, list: bool) void {
     menuMode = menu;
+    readMenuNav(list);
     if (menu) setStepMode(false);
     confirmConsumed = false;
     @memcpy(prevHotspots[0..hotspotCount], hotspots[0..hotspotCount]);
@@ -88,7 +126,7 @@ pub fn beginFrame(menu: bool) void {
     } else if (mouseTouched()) {
         device = .mouse;
     }
-    if (device != .gamepad) return;
+    if (device != .gamepad or listMode) return;
 
     if (cursor.x < 0) cursor = rl.Vector2.init(ui_scale.width() / 2, ui_scale.height() / 2);
     const dt = rl.getFrameTime();
@@ -135,6 +173,73 @@ pub fn beginFrame(menu: bool) void {
     }
 }
 
+fn readMenuNav(list: bool) void {
+    if (list != listMode) {
+        navX = .{};
+        navY = .{};
+        pointerHidden = false;
+    }
+    listMode = list;
+    nav = .{};
+    if (!list) return;
+    const stick = if (rl.isGamepadAvailable(PAD)) stickVector(.left_x, .left_y) else rl.Vector2.init(0, 0);
+    const dt = rl.getFrameTime();
+    // Up and down win, so a sloppy diagonal never changes a setting.
+    const tilted = @abs(stick.y) >= @abs(stick.x);
+    nav.y = navY.update(held(&.{ .up, .w }, &.{ .down, .s }, .left_face_up, .left_face_down, if (tilted) stick.y else 0), dt);
+    nav.x = navX.update(held(&.{ .left, .a }, &.{ .right, .d }, .left_face_left, .left_face_right, if (tilted) 0 else stick.x), dt);
+    if (nav.y != 0) nav.x = 0;
+    const alt = rl.isKeyDown(.left_alt) or rl.isKeyDown(.right_alt); // Alt+Enter is fullscreen.
+    nav.confirm = padPressed(.right_face_down) or (!alt and (rl.isKeyPressed(.enter) or rl.isKeyPressed(.kp_enter) or rl.isKeyPressed(.space)));
+    if (nav.x != 0 or nav.y != 0 or nav.confirm) pointerHidden = true;
+    if (mouseMoved() or rl.isMouseButtonPressed(.left)) pointerHidden = false;
+}
+
+fn held(less: []const rl.KeyboardKey, more: []const rl.KeyboardKey, padLess: rl.GamepadButton, padMore: rl.GamepadButton, axis: f32) i32 {
+    var d: i32 = 0;
+    // Pressed as well as down: a quick tap can start and end between frames.
+    for (less) |k| if (rl.isKeyDown(k) or rl.isKeyPressed(k)) {
+        d = -1;
+    };
+    for (more) |k| if (rl.isKeyDown(k) or rl.isKeyPressed(k)) {
+        d = 1;
+    };
+    if (padDown(padLess) or axis < -0.45) d = -1;
+    if (padDown(padMore) or axis > 0.45) d = 1;
+    return d;
+}
+
+pub fn menuNav() MenuNav {
+    return nav;
+}
+
+/// Left/Right for something other than the focused row, which then won't see it.
+pub fn takeMenuX() i32 {
+    defer nav.x = 0;
+    return nav.x;
+}
+
+/// Previous or next section: LB/RB, or Tab with and without Shift.
+pub fn menuTab() i32 {
+    const back = rl.isKeyDown(.left_shift) or rl.isKeyDown(.right_shift);
+    const step = shoulderCycle();
+    return if (back and rl.isKeyPressed(.tab)) -1 else step;
+}
+
+pub fn mouseMoved() bool {
+    const d = rl.getMouseDelta();
+    return d.x != 0 or d.y != 0;
+}
+
+/// The real mouse only. List menus treat a gamepad as keys.
+pub fn mouseOver(rect: rl.Rectangle) bool {
+    return device == .mouse and !pointerHidden and rl.checkCollisionPointRec(rl.getMousePosition(), rect);
+}
+
+pub fn mousePressed() bool {
+    return !confirmConsumed and rl.isMouseButtonPressed(.left);
+}
+
 /// Pointer position in logical pixels: the virtual cursor while the gamepad
 /// drives, the (already ui_scale-d) mouse otherwise.
 pub fn pointerPos() rl.Vector2 {
@@ -161,6 +266,7 @@ pub fn confirmPressed() bool {
 
 /// Mark this frame's confirm press as handled so no later widget reuses it.
 pub fn consumeConfirm() void {
+    nav.confirm = false;
     confirmConsumed = true;
 }
 
@@ -202,6 +308,11 @@ pub fn startPressed() bool {
 /// Gamepad Y or keyboard T: upgrade tree toggle.
 pub fn treePressed() bool {
     return padPressed(.right_face_up) or rl.isKeyPressed(rl.KeyboardKey.t);
+}
+
+/// Gamepad Y in the pause menu.
+pub fn pauseBookPressed() bool {
+    return padPressed(.right_face_up);
 }
 
 /// Gamepad X: plant on the hovered tile.
@@ -370,6 +481,7 @@ var cursorTex: ?rl.Texture = null;
 /// Call last in the frame, inside ui_scale scope. Uses the 16x16 pixel-art
 /// cursor sprite; falls back to a drawn triangle if it fails to load.
 pub fn drawCursor() void {
+    if (listMode and (pointerHidden or device == .gamepad)) return;
     const p = pointerPos();
     if (cursorTex == null) {
         cursorTex = assets.loadTextureFromMemory(assets.ui_cursor_png) catch null;
@@ -473,6 +585,17 @@ fn nextControl(controls: []const rl.Rectangle, origin: rl.Vector2, dx: f32, dy: 
         }
     }
     return best;
+}
+
+test "a held direction steps once, pauses, repeats and waits for release on entry" {
+    var r: Repeat = .{};
+    try std.testing.expectEqual(0, r.update(1, 0.016)); // Held since before the menu opened.
+    try std.testing.expectEqual(0, r.update(0, 0.016));
+    try std.testing.expectEqual(1, r.update(1, 0.016));
+    try std.testing.expectEqual(0, r.update(1, 0.2));
+    try std.testing.expectEqual(1, r.update(1, 0.2));
+    try std.testing.expectEqual(0, r.update(1, 0.016));
+    try std.testing.expectEqual(-1, r.update(-1, 0.016));
 }
 
 test "D-pad moves from a button margin to its neighbor and reaches wide controls" {
