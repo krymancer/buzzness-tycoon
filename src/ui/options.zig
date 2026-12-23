@@ -26,6 +26,8 @@ pub const Action = union(enum) {
     style: theme.Style,
     frame_rate: settings.FrameRate,
     light_effects: bool,
+    offer_tour: bool,
+    start_tour,
 };
 
 pub const Context = struct {
@@ -45,6 +47,9 @@ pub const Context = struct {
     style: theme.Style,
     frameRate: settings.FrameRate,
     lightEffects: bool,
+    offerTour: bool,
+    /// The tour needs a meadow, so the title screen only has the setting.
+    canTour: bool,
 };
 
 pub const Tab = enum { game, sound, display, controls };
@@ -124,11 +129,15 @@ fn game(ctx: Context, rows: *Rows, action: *Action) [:0]const u8 {
     if (menu.choice(&list, rows.take(row_height), tr("Toolbar", "Interface"), &.{ tr("Compact", "Compacta"), tr("Expanded", "Expandida") }, @intFromBool(!ctx.compactHud))) |i| action.* = .{ .compact_hud = i == 0 };
     if (menu.choice(&list, rows.take(row_height), tr("Flower cards", "Info das flores"), &.{ tr("All", "Todas"), tr("Planting", "Plantio"), tr("Off", "Não") }, @intFromEnum(ctx.flowerCards))) |i| action.* = .{ .flower_cards = @enumFromInt(i) };
     if (menu.choice(&list, rows.take(row_height), tr("Tile snap", "Ímã de célula"), &onOff(), @intFromBool(!ctx.cursorSnap))) |i| action.* = .{ .cursor_snap = i == 0 };
+    if (menu.choice(&list, rows.take(row_height), tr("New game tour", "Tour inicial"), &.{ tr("Ask me", "Perguntar"), tr("Don't ask", "Não perguntar") }, @intFromBool(!ctx.offerTour))) |i| action.* = .{ .offer_tour = i == 0 };
+    if (ctx.canTour and menu.button(&list, rows.take(row_height), tr("Take the tour now", "Fazer o tour agora"), .{})) action.* = .start_tour;
     return switch (list.focus) {
         0 => tr("Changes right away.", "Muda na hora."),
         1 => if (input.gamepadActive()) tr("X in the pause menu switches it too.", "X no menu de pausa também troca.") else tr("U switches it from the meadow.", "U troca direto do campo."),
         2 => tr("What to show when you point at a flower.", "O que mostrar ao apontar para uma flor."),
-        else => tr("Helps the controller cursor settle on a tile.", "Ajuda o cursor do controle a parar na célula."),
+        3 => tr("Helps the controller cursor settle on a tile.", "Ajuda o cursor do controle a parar na célula."),
+        4 => tr("Whether Bea offers a tour when you start a new game.", "Se a Bia oferece um tour ao começar um jogo novo."),
+        else => tr("Bea shows you the basics in this meadow.", "A Bia mostra o básico neste campo."),
     };
 }
 
@@ -200,5 +209,6 @@ fn controls(p: rl.Vector2) [:0]const u8 {
 test "every section fits above the footer" {
     const room = menu.height - 80;
     try std.testing.expect(top + style_height + 4 * (row_height + gap) <= room);
+    try std.testing.expect(top + 6 * (row_height + gap) <= room);
     try std.testing.expect(top + 24 + 15 * 22 <= room);
 }

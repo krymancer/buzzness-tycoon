@@ -10,6 +10,8 @@ test {
     _ = @import("ecs/systems/flower_growth_system.zig");
     _ = @import("ecs/systems/flower_spawning_system.zig");
     _ = @import("patterns.zig");
+    _ = @import("lesson.zig");
+    _ = @import("ui/lesson_view.zig");
     _ = @import("almanac.zig");
     _ = @import("bee_tv.zig");
     _ = @import("bee_personality.zig");

@@ -28,6 +28,12 @@ The existing card pairs the role with a personality and one contextual line. Del
 
 F1 or Start then Y opens an eight-chapter illustrated guide. LB/RB or Tab switches chapters. Left/right turns pages. X on a pad or B on a keyboard opens Discoveries. Exiting returns to the book, then to the screen that opened it. Gameplay tips link directly to relevant pages. The optional `handbook` save line stores discovered pages and previously seen hints across runs. Existing saves infer progress from the colony. Locks affect reading only.
 
+## Guided tour
+
+`lesson.zig` holds the steps and decides when each one is done. `game.zig` reports what is open and calls `paintedOne`, `cleared` and `hired`. `ui/lesson_view.zig` draws Bea's card on the meadow, a strip inside Research and the newspaper, and the question a new game opens with. Research gives up `lesson_view.strip` pixels at the bottom for it.
+
+The meadow stops while the question is open. During the tour new votes, challenges, golden flowers, guests and handbook tips wait. Every step can be skipped, so running out of honey never blocks it. The optional `tour` save line stores whether to ask on new games and the current step. Steps that need an open menu or a brush resume from the step before. Saves without the line never start a tour. `BT_TOUR=<step>` opens one for a capture.
+
 ## Planting and achievements
 
 `plant_menu.zig` is a paint tray. `State.tool` is none, a flower or the eraser, and `draw` returns what the player clicked. `game.paintGardenStroke` applies the brush: empty soil plants for honey, a living flower takes a free plan, and a withered one clears, pays and replants. With no brush, a press on a withered flower clears it at once through the shared [spent bloom mask](flower-artwork.md#spent-blooms) and keeps its plan. For 1.2 seconds after that, clicks on other tiles do not pick up a brush, so fast clearing never plants by accident. The eraser's reach comes from `garden_tools.Power`, set by its research level and filter.

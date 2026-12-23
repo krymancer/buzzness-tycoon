@@ -11,6 +11,7 @@ const guests = @import("../guests.zig");
 const guest_art = @import("../guest_art.zig");
 const calendar = @import("../almanac.zig");
 const reporters = @import("reporters.zig");
+const lesson_view = @import("lesson_view.zig");
 const patterns = @import("../patterns.zig");
 const plant_menu = @import("plant_menu.zig");
 const weather = @import("../weather.zig");
@@ -181,7 +182,9 @@ pub fn draw(game: anytype, page: *Page) Result {
     const r = &game.resources;
     const w = @min(778, game.width - 26);
     const x = @floor((game.width - w) / 2);
-    const y = @floor((game.height - 538) / 2);
+    // Bea's strip may cover the key hints at the very bottom, nothing else.
+    const strip: f32 = if (game.lessonInPaper()) lesson_view.strip else 0;
+    const y = @max(4, @floor((game.height - strip - 538) / 2));
     const l = x + 24;
     const content = w - 48;
     rl.drawRectangleRec(R(0, 0, game.width, game.height), paint_color.fade(C.crust, 0.69));
@@ -206,7 +209,9 @@ pub fn draw(game: anytype, page: *Page) Result {
         game.focusPaper = false;
     }
     for (labels, 0..) |label, i| {
-        if (widgets.segment(R(l + col * @as(f32, @floatFromInt(i)), y + 63, col - 6, 37), label, @intFromEnum(page.*) == i)) page.* = @enumFromInt(i);
+        const tab = R(l + col * @as(f32, @floatFromInt(i)), y + 63, col - 6, 37);
+        if (widgets.segment(tab, label, @intFromEnum(page.*) == i)) page.* = @enumFromInt(i);
+        if (game.lesson.step == .market and i == @intFromEnum(Page.market)) lesson_view.point(tab);
     }
     var buf: [64]u8 = undefined;
     var aux: [64]u8 = undefined;

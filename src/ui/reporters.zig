@@ -21,7 +21,7 @@ pub const Host = enum {
         };
     }
 
-    fn name(self: Host) [:0]const u8 {
+    pub fn name(self: Host) [:0]const u8 {
         return switch (self) {
             .bea => tr("Bea Buzz", "Bia Zum"),
             .bud => tr("Bud Bloom", "Flor Lima"),

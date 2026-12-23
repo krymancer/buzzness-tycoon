@@ -46,6 +46,7 @@ const ui_scale = @import("ui_scale.zig");
 const settings = @import("settings.zig");
 const input = @import("input.zig");
 const handbook = @import("handbook.zig");
+const lesson = @import("lesson.zig");
 const compact = @import("ui/compact_hud.zig");
 const handbook_view = @import("ui/handbook_view.zig");
 const widgets = @import("ui/widgets.zig");
@@ -131,6 +132,7 @@ pub const Game = struct {
     showOptions: bool,
     showDiscoveries: bool = false,
     book: handbook.State = .{},
+    lesson: lesson.State = .{},
     compactHud: bool = true,
     dock: compact.State = .{},
     unreadDiscovery: bool = false,
@@ -398,6 +400,8 @@ pub const Game = struct {
             if (std.meta.stringToEnum(handbook.Page, v)) |page| game.openBook(page);
         }
         if (env.get("BT_PAPER")) |v| game.paper = std.meta.stringToEnum(newspaper.Page, v);
+        // Dev: BT_TOUR=<step> opens the guided tour there. ask is the question.
+        if (env.get("BT_TOUR")) |v| if (std.meta.stringToEnum(lesson.Step, v)) |step| game.lesson.go(step);
         if (env.get("BT_CINEMA") != null) game.cinematic = true;
         if (useSavedWindowMode) settings.apply(settings.windowMode);
 
@@ -499,7 +503,7 @@ pub const Game = struct {
     /// True when a menu/modal owns input: d-pad navigates and the right
     /// stick scrolls instead of driving world shortcuts and the camera.
     fn inMenuContext(self: *const @This()) bool {
-        return self.inspecting or self.paper != null or self.state == .title_screen or self.showOptions or self.showPauseMenu or
+        return self.lesson.asking() or self.inspecting or self.paper != null or self.state == .title_screen or self.showOptions or self.showPauseMenu or
             self.showTree or self.showPrestigeDialog or self.showDiscoveries or self.book.open;
     }
 
@@ -514,7 +518,7 @@ pub const Game = struct {
 
     /// Handle input common to all game states (fullscreen, window resize)
     fn handleCommonInput(self: *@This()) void {
-        input.beginFrame(self.inMenuContext() and !self.inspecting and !self.showTree and !self.book.open, self.state == .title_screen or self.showPauseMenu);
+        input.beginFrame(self.inMenuContext() and !self.inspecting and !self.showTree and !self.book.open, self.state == .title_screen or self.showPauseMenu or self.lesson.asking());
         if (self.canShowToast() and self.achievementToasts.clicked(self.width, self.footer())) {
             self.showTree = false;
             self.showPrestigeDialog = false;
@@ -590,6 +594,7 @@ pub const Game = struct {
         switch (action) {
             .play => {
                 self.state = .playing;
+                if (!self.hasSavedGame) self.offerTour();
                 if (self.calendar.away >= 60) {
                     self.paper = .today;
                     self.focusPaper = true;
@@ -624,6 +629,8 @@ pub const Game = struct {
             .style = theme.style,
             .frameRate = settings.frameRate,
             .lightEffects = settings.lightEffects,
+            .offerTour = settings.offerTour,
+            .canTour = self.state == .playing,
         });
         switch (action) {
             .none => {},
@@ -644,6 +651,11 @@ pub const Game = struct {
             .style => |v| theme.setStyle(v),
             .frame_rate => |v| settings.frameRate = v,
             .light_effects => |v| settings.lightEffects = v,
+            .offer_tour => |v| settings.offerTour = v,
+            .start_tour => {
+                self.unpause();
+                self.startTour();
+            },
         }
     }
 
@@ -660,6 +672,65 @@ pub const Game = struct {
         self.showPauseMenu = false;
         self.isPaused = false;
         self.waitForWorldRelease = input.confirmDown();
+    }
+
+    /// A new game opens with Bea's question, unless the player turned it off.
+    fn offerTour(self: *@This()) void {
+        self.lesson = .{};
+        if (!settings.offerTour) return;
+        self.lesson.go(.ask);
+        ui.lesson_view.openQuestion();
+    }
+
+    fn startTour(self: *@This()) void {
+        self.introLeft = 0;
+        self.dock.dismiss();
+        self.plantMenu.dropBrush();
+        self.lesson.go(.welcome);
+        self.waitForWorldRelease = true;
+    }
+
+    pub fn lessonInPaper(self: *const @This()) bool {
+        return self.paper != null and (self.lesson.step == .market or self.lesson.step == .trade);
+    }
+
+    fn lessonAction(self: *@This(), action: ui.lesson_view.Action) void {
+        switch (action) {
+            .none => return,
+            .next => self.lesson.next(),
+            .end => self.lesson.go(.off),
+        }
+        self.isDragging = false;
+        self.waitForWorldRelease = true;
+    }
+
+    /// Bea on the meadow, with a ring around what she is talking about.
+    fn drawLesson(self: *@This()) void {
+        if (!self.lesson.active() or self.inMenuContext()) return;
+        const live = golden.active or self.broadcast.challenge.left > 0 or self.broadcast.mode != .regular;
+        // Under the honey bar and any live event. On a short window the
+        // expanded bee shop reaches up there, so the card sits beside it.
+        const at = if (!self.compactHud and self.height < 700) rl.Vector2.init(252, 134) else rl.Vector2.init(12, if (live) 118 else 68);
+        self.lessonAction(ui.lesson_view.card(&self.lesson, self.width, at, self.compactHud));
+        const tab: usize = switch (self.lesson.step) {
+            .welcome => return ui.lesson_view.point(rl.Rectangle.init(12, 12, if (self.compactHud) compact.honeyWidth(self.width) else @min(440, @max(260, self.width * 0.48 - 20)), 48)),
+            .pick => 1,
+            .hire => if (self.dock.shop) return else 0,
+            .research => 2,
+            .patterns => 3,
+            else => return,
+        };
+        if (self.compactHud and !self.plantMenu.brushActive()) ui.lesson_view.point(compact.tabBox(self.width, self.height, tab));
+    }
+
+    /// Enter, or A on the open meadow, moves on from something Bea says.
+    /// A on a withered flower still clears it.
+    fn lessonConfirmed(self: *@This()) bool {
+        if (!self.lesson.step.talk() or self.plantMenu.brushActive()) return false;
+        if (rl.isKeyPressed(.enter) and !rl.isKeyDown(.left_alt)) return true;
+        if (!input.gamepadActive() or !input.confirmPressed() or input.pointerInUi() or self.waitForWorldRelease) return false;
+        const tile = self.gardenTarget() orelse return true;
+        return !self.witheredAt(tile.x, tile.y);
     }
 
     /// A visitor's offer is on the market page. Everything else starts on Today.
@@ -709,6 +780,7 @@ pub const Game = struct {
 
     /// Handle input specific to playing state
     fn handlePlayingInput(self: *@This()) !void {
+        if (self.lesson.asking()) return;
         if (self.book.open) {
             if (input.cancelPressed() or rl.isKeyPressed(.escape) or rl.isKeyPressed(.f1) or input.startPressed()) self.closeBook();
             return;
@@ -856,6 +928,11 @@ pub const Game = struct {
         }
         const mousePos = input.pointerPos();
         const mouseInPanel = input.pointerInUi();
+        if (self.lessonConfirmed()) {
+            input.consumeConfirm();
+            self.lessonAction(.next);
+            return;
+        }
         if (self.dock.shop and !mouseInPanel and input.confirmPressed()) {
             self.dock.dismiss();
             self.waitForWorldRelease = true;
@@ -1170,6 +1247,7 @@ pub const Game = struct {
             delta += result.beeCountDelta;
         }
         if (delta > 0) {
+            self.lesson.hired();
             self.cachedBeeCount += @intCast(delta);
             self.largestPurchase = @max(self.largestPurchase, @as(u32, @intCast(delta)));
             self.celebrateMilestone(buyAction, milestoneBefore);
@@ -1242,6 +1320,7 @@ pub const Game = struct {
         const erased = garden_tools.eraseAt(&self.world, self.gridWidth, self.gridHeight, x, y, .withered) catch return false;
         if (erased != .withered) return false;
         self.payForClearing(erased.withered);
+        self.lesson.cleared();
         return true;
     }
 
@@ -1305,6 +1384,7 @@ pub const Game = struct {
             }
             return;
         };
+        if (!std.meta.eql(meadow_plan.get(x, y), @as(?components.FlowerType, flower))) self.lesson.paintedOne();
         self.book.offer(.planting);
         if (patterns.known.count() == patterns.starters.count() and meadow_plan.count() >= 4) self.book.offer(.hybrids);
         // One stroke clears a withered flower and plants the next.
@@ -1362,7 +1442,8 @@ pub const Game = struct {
         self.guestNoticed = self.guestHovered and !self.guests.greeted;
         // Visits wait while a menu is open, so nobody leaves unseen.
         if (visible) self.guests.update(dt, self.gridWidth, self.gridHeight, self.guestNoticed);
-        if (!visible or !self.guests.due()) return;
+        // Nobody new drops by during a lesson.
+        if (!visible or self.lesson.active() or !self.guests.due()) return;
         var scene: guests.Scene = .{ .season = self.calendar.season(), .night = self.sky.nightFactor() > 0.5, .wet = wet };
         for (self.world.flowerGrowths.items) |growth| {
             if (growth.state >= 4 and !growth.isRotten) scene.blooms[@intFromEnum(growth.flowerType)] +|= 1;
@@ -1413,8 +1494,17 @@ pub const Game = struct {
     }
 
     pub fn update(self: *@This()) !void {
+        if (self.lesson.active() and self.lesson.watch(.{
+            .flower = self.plantMenu.flower() != null,
+            .brush = self.plantMenu.brushActive(),
+            .tree = self.showTree,
+            .paper = self.paper != null,
+            .market = self.paper == .market,
+            .book = self.book.open,
+        }, clock.frameTime())) self.audio.playCollect();
+
         // Skip game updates when paused
-        if (self.isPaused) {
+        if (self.isPaused or self.lesson.asking()) {
             return;
         }
 
@@ -1451,9 +1541,11 @@ pub const Game = struct {
         self.wasWet = wet;
         self.updateGuests(deltaTime, visible, wet);
         const wasActive = golden.active;
-        if (visible) golden.update(deltaTime, self.gridWidth, self.gridHeight, self.broadcast.mode == .regular and challenge.left <= 0);
+        // Votes, challenges and golden flowers wait for the end of the tour.
+        const teaching = self.lesson.active();
+        if (visible and (golden.active or !teaching)) golden.update(deltaTime, self.gridWidth, self.gridHeight, self.broadcast.mode == .regular and challenge.left <= 0);
         if (!wasActive and golden.active and golden.rainbow) self.calendar.log(.rainbow);
-        self.broadcast.update(deltaTime, visible and !golden.active, @min(self.cachedBeeCount, @max(1, self.cachedFlowerCount)));
+        if (!teaching or self.broadcast.mode != .regular or challenge.left > 0) self.broadcast.update(deltaTime, visible and !golden.active, @min(self.cachedBeeCount, @max(1, self.cachedFlowerCount)));
         self.cachedHoneyFactor = self.getBeehiveHoneyFactor() * self.broadcast.honeyFactor() * self.calendar.factor() * self.guests.factor() * queens.honey(self.prestige.queen, self.sky.nightFactor());
 
         try lifespan_system.update(&self.world, deltaTime);
@@ -1629,6 +1721,7 @@ pub const Game = struct {
             if (self.paper) |*page| {
                 self.isDragging = false;
                 const action = newspaper.draw(self, page);
+                if (self.lessonInPaper()) self.lessonAction(ui.lesson_view.ribbon(&self.lesson, self.width, self.height));
                 if (action != .stay) {
                     if (action == .find) self.focusFlower();
                     self.paper = null;
@@ -1662,7 +1755,7 @@ pub const Game = struct {
             if (!self.dock.shop) self.drawGardenTools();
             self.collectBox = null;
             if (sideCtx.inputEnabled) {
-                if (!self.dock.shop and self.introLeft <= 0 and !self.plantMenu.brushActive() and !self.achievementToasts.active() and !self.grid.isPanned() and !golden.active and self.broadcast.mode == .regular and self.broadcast.challenge.left <= 0) {
+                if (!self.dock.shop and !self.lesson.active() and self.introLeft <= 0 and !self.plantMenu.brushActive() and !self.achievementToasts.active() and !self.grid.isPanned() and !golden.active and self.broadcast.mode == .regular and self.broadcast.challenge.left <= 0) {
                     if (self.resources.isAtCapacity() and self.upgradeTree.canBuy(upgrade_tree.findNode(upgrade_tree.STORAGE_ID).?, self.stats.prestigeCount)) self.book.offer(.storage);
                     if (self.calendar.migration()) self.book.offer(.seasons);
                     if (handbook_view.tip(&self.book, self.width, self.footer() - 14, if (self.compactHud) 14 else 254, clock.frameTime())) |page| self.openBook(page);
@@ -1670,6 +1763,8 @@ pub const Game = struct {
                 if (!self.dock.shop and (self.plantMenu.brushActive() or !self.achievementToasts.active()) and meadow_overlay.guidance(self.width, self.footer(), self.introLeft > 0 and !self.plantMenu.brushActive(), self.firstDelivery, self.grid.isPanned(), self.compactHud)) self.recenterHive();
                 if (golden.active) self.collectBox = meadow_overlay.collectHint(self.tileCenter(golden.x, golden.y), self.grid.scale, self.width, self.height, self.resources.isAtCapacity());
             }
+
+            self.drawLesson();
 
             // Draw HUD (reuses this frame's cached factor)
             const honeyFactor = self.cachedHoneyFactor;
@@ -1718,6 +1813,7 @@ pub const Game = struct {
                         self.cachedBeeCount = @intCast(@as(i64, @intCast(self.cachedBeeCount)) + delta);
                     }
                     if (delta > 0) {
+                        self.lesson.hired();
                         self.largestPurchase = @max(self.largestPurchase, @as(u32, @intCast(delta)));
                         self.celebrateMilestone(b.action, milestoneBefore);
                     }
@@ -1739,9 +1835,14 @@ pub const Game = struct {
         }
 
         if (self.showTree) {
+            const strip: f32 = if (self.lesson.step == .tree) ui.lesson_view.strip else 0;
+            if (strip > 0) {
+                rl.drawRectangleRec(rl.Rectangle.init(0, self.height - strip, self.width, strip), theme.Ui.mantle);
+                self.lessonAction(ui.lesson_view.ribbon(&self.lesson, self.width, self.height));
+            }
             const treeCtx = ui.TreeContext{
                 .screenWidth = self.width,
-                .screenHeight = self.height,
+                .screenHeight = self.height - strip,
                 .state = &self.upgradeTree,
                 .resources = &self.resources,
                 .textures = &self.textures,
@@ -1793,6 +1894,15 @@ pub const Game = struct {
             self.achievementToasts.update(clock.frameTime());
             self.achievementToasts.draw(self.width, self.footer());
         }
+
+        if (self.lesson.asking()) switch (ui.lesson_view.question(self.width, self.height)) {
+            .none => {},
+            .yes => self.startTour(),
+            .no => {
+                self.lesson.go(.off);
+                self.waitForWorldRelease = true;
+            },
+        };
 
         // Draw pause menu
         if (self.showPauseMenu) {
@@ -2011,6 +2121,7 @@ pub const Game = struct {
         try self.resetRun();
         self.hasSavedGame = false;
         self.introLeft = 8;
+        self.offerTour();
         self.saveProgress() catch |err| std.debug.print("Could not save new game: {}\n", .{err});
     }
 
@@ -2339,6 +2450,8 @@ pub const Game = struct {
             .style = @intFromEnum(theme.style),
             .frame_rate = @intFromEnum(settings.frameRate),
             .light_effects = settings.lightEffects,
+            .offer_tour = settings.offerTour,
+            .tour_step = @intFromEnum(self.lesson.step),
             .guests = self.guests.visits,
             .compact_hud = self.compactHud,
             .field_notes = self.book.known,
@@ -2475,6 +2588,8 @@ pub const Game = struct {
         theme.setStyle(std.enums.fromInt(theme.Style, data.style) orelse .moonlight);
         settings.frameRate = std.enums.fromInt(settings.FrameRate, data.frame_rate) orelse .display;
         settings.lightEffects = data.light_effects;
+        settings.offerTour = data.offer_tour;
+        self.lesson.restore(data.tour_step);
         self.guests = .{ .visits = data.guests };
         patterns.restore(data.species, data.recipe_hints);
         self.book.known = data.field_notes;

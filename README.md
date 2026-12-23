@@ -17,6 +17,8 @@ The meadow is meant to be relaxing to leave running:
 
 ## First jar of honey
 
+A new game asks if you want a tour. Bea Buzz walks you through planting, hiring, Research and the market in about two minutes, and waits while you try each step. Skip a step or end the tour whenever you like. Turn the question off right there or in **Options → Game**. To take the tour later, pause and choose **Options → Game → Take the tour now**.
+
 The sprouts need a little sunshine. Wait for flowers to open and watch the bees fly home with pollen. Each delivery makes honey. Hire another worker or try **Research → Instant Grow** to bloom a sprout automatically. A bent brown flower has retired. Click it to clear the tile and collect a little honey if you have room. Click as fast as you like.
 
 - **Bees** opens the shop. **Garden** opens the paint tray. Pick a flower, then click or drag across the meadow to plant it. Clicking an empty tile picks up your last flower, and clicking a living one picks up its kind.
@@ -173,7 +175,7 @@ the system locale, and can be changed from the title screen or pause menu.
 
 Flowers: Rose, Tulip, Dandelion, Pink Tulip, Poppy, Hyacinth, Red Tulip, and Iris. The original three keep their save IDs and artwork; the additions use a pixel-preserving Catppuccin Mocha remap. See [flower artwork workflow](docs/flower-artwork.md).
 
-For development, use a throwaway `BT_SAVE_PATH`. Set `BT_WINDOWED=1` and `BT_AUTOPLAY=1` to go straight to the meadow. `BT_LANG=pt_BR` overrides the language, `BT_PHASE=0..1` freezes the time of day, and `BT_UI_SCALE=X` sets a scale in framebuffer pixels. `BT_SHOOT=N` writes `bt_shot.png` after N frames and exits. For UI captures, use one of `BT_GUEST=fox`, `BT_PAPER=guests`, `BT_OPEN_OPTIONS=display`, `BT_BOOK=wilt`, `BT_QUEENS=1`, `BT_OPEN_TREE=1`, `BT_SHOP=1` or `BT_EXPANDED=1`. `BT_STYLE=moonlight|honeycomb|picnic` picks the style.
+For development, use a throwaway `BT_SAVE_PATH`. Set `BT_WINDOWED=1` and `BT_AUTOPLAY=1` to go straight to the meadow. `BT_LANG=pt_BR` overrides the language, `BT_PHASE=0..1` freezes the time of day, and `BT_UI_SCALE=X` sets a scale in framebuffer pixels. `BT_SHOOT=N` writes `bt_shot.png` after N frames and exits. For UI captures, use one of `BT_GUEST=fox`, `BT_PAPER=guests`, `BT_OPEN_OPTIONS=display`, `BT_BOOK=wilt`, `BT_QUEENS=1`, `BT_OPEN_TREE=1`, `BT_SHOP=1`, `BT_TOUR=ask` or `BT_EXPANDED=1`. `BT_STYLE=moonlight|honeycomb|picnic` picks the style.
 
 To measure a change, add `BT_PERF=1` and `BT_UNCAPPED=1` to a `BT_SHOOT=900` run. It prints average update, draw and frame times after 90 warm-up frames. `BT_SEED=N` fixes the random seed and time step so two runs start alike.
 

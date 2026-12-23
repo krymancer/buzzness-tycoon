@@ -31,6 +31,8 @@ pub var cursorSnap: bool = true;
 
 pub const FlowerCards = enum(u8) { all, planting, off };
 pub var flowerCards: FlowerCards = .all;
+/// Ask about the guided tour when a new game starts.
+pub var offerTour: bool = true;
 
 /// How often to draw. The simulation follows real time at any rate.
 pub const FrameRate = enum(u8) { display, sixty, thirty };

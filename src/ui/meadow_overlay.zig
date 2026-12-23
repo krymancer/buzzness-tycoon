@@ -226,7 +226,7 @@ pub fn drawFlower(world: *@import("../ecs/world.zig").World, textures: *const Te
 fn sproutTip(textures: *const Textures, flower: Flowers) void {
     if (patterns.isKnown(flower)) {
         flowerTip(textures, flower, rl.textFormat(tr("%s can grow here", "%s pode nascer aqui"), .{plant_menu.flowerName(flower).ptr}), tr("Leave this tile empty", "Deixe esta célula vazia"), Palette.text);
-    } else flowerTip(textures, null, tr("Something new is stirring here…", "Algo novo está brotando aqui…"), tr("Leave this tile empty", "Deixe esta célula vazia"), Palette.lavender);
+    } else flowerTip(textures, null, tr("Something new is stirring here...", "Algo novo está brotando aqui..."), tr("Leave this tile empty", "Deixe esta célula vazia"), Palette.lavender);
 }
 
 /// Sparkles over the empty tiles of a finished pattern.

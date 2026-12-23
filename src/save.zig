@@ -64,6 +64,9 @@ pub const Data = struct {
     style: u8 = 0,
     frame_rate: u8 = 0,
     light_effects: bool = false,
+    /// Ask about the guided tour on new games, and the step in progress.
+    offer_tour: bool = true,
+    tour_step: u8 = 0,
     guests: [guests.count]u8 = @splat(0),
     compact_hud: bool = true,
     field_notes: u16 = 0,
@@ -192,6 +195,7 @@ pub fn write(io: std.Io, save_path: []const u8, data: *const Data) !void {
     try writer.print("compact_hud {d}\n", .{@intFromBool(data.compact_hud)});
     try writer.print("flower_cards {d}\n", .{data.flower_cards});
     try writer.print("display {d} {d} {d}\n", .{ data.style, data.frame_rate, @intFromBool(data.light_effects) });
+    try writer.print("tour {d} {d}\n", .{ @intFromBool(data.offer_tour), data.tour_step });
     try writer.writeAll("guests");
     for (data.guests) |visits| try writer.print(" {d}", .{visits});
     try writer.writeAll("\n");
@@ -338,6 +342,9 @@ pub fn read(allocator: std.mem.Allocator, io: std.Io, save_path: []const u8) !Da
             data.style = try parse(u8, tokens.next());
             data.frame_rate = try parse(u8, tokens.next());
             data.light_effects = (try parse(u8, tokens.next())) != 0;
+        } else if (std.mem.eql(u8, key, "tour")) {
+            data.offer_tour = (try parse(u8, tokens.next())) != 0;
+            data.tour_step = try parse(u8, tokens.next());
         } else if (std.mem.eql(u8, key, "guests")) {
             // Stop at the end of the line so later builds can add guests.
             for (&data.guests) |*visits| visits.* = @min(guests.best, try parse(u8, tokens.next() orelse break));
@@ -483,6 +490,8 @@ test "save data survives an atomic round trip" {
         .frame_rate = 1,
         .light_effects = true,
         .guests = .{ 1, 2, 3, 0, 1, 0, 0, 3 },
+        .offer_tour = false,
+        .tour_step = 7,
         .compact_hud = false,
         .field_notes = 13,
         .hints_seen = 201,
@@ -546,6 +555,8 @@ test "save data survives an atomic round trip" {
     try std.testing.expectEqual(original.style, restored.style);
     try std.testing.expectEqual(original.frame_rate, restored.frame_rate);
     try std.testing.expect(restored.light_effects);
+    try std.testing.expect(!restored.offer_tour);
+    try std.testing.expectEqual(@as(u8, 7), restored.tour_step);
     try std.testing.expectEqual(original.guests, restored.guests);
     try std.testing.expect(!restored.compact_hud);
     try std.testing.expectEqual(original.field_notes, restored.field_notes);
@@ -611,6 +622,7 @@ test "flower lines without the is_super field still parse (old saves)" {
     defer restored.deinit(std.testing.allocator);
     try std.testing.expectEqual(@as(u8, 0), restored.flower_cards);
     try std.testing.expect(restored.compact_hud);
+    try std.testing.expect(restored.offer_tour and restored.tour_step == 0);
     try std.testing.expectEqual(0, restored.hints_seen | restored.field_notes);
     try std.testing.expectEqual(@as(i64, 0), restored.saved_at);
     try std.testing.expectEqual(@as(f64, 0), restored.calendar.seconds);

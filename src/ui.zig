@@ -16,6 +16,7 @@ pub const prestige_view = @import("ui/prestige_view.zig");
 pub const prompt_icons = @import("ui/prompt_icons.zig");
 pub const achievement_toast = @import("ui/achievement_toast.zig");
 pub const discoveries_view = @import("ui/discoveries_view.zig");
+pub const lesson_view = @import("ui/lesson_view.zig");
 pub const meadow_overlay = @import("ui/meadow_overlay.zig");
 
 // Re-export commonly used types for convenience

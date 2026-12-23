@@ -25,6 +25,12 @@ pub fn bar(w: f32, h: f32) rl.Rectangle {
     const width = @min(594, w - 28);
     return R(@round((w - width) / 2), h - 64, width, 50);
 }
+/// One button of the toolbar: bees, garden, research, book.
+pub fn tabBox(w: f32, h: f32, i: usize) rl.Rectangle {
+    const dock = bar(w, h);
+    const pitch = (dock.width + 6) / 4;
+    return R(dock.x + @round(pitch * @as(f32, @floatFromInt(i))), dock.y, pitch - 6, dock.height);
+}
 pub fn honeyWidth(w: f32) f32 {
     return @min(362, w - 309);
 }
@@ -73,7 +79,6 @@ pub const State = struct {
         const w = ctx.screenWidth;
         const h = ctx.screenHeight;
         const dock = bar(w, h);
-        const pitch = (dock.width + 6) / 4;
         const labels = [_][:0]const u8{ tr("Bees", "Abelhas"), tr("Garden", "Jardim"), tr("Research", "Pesquisa"), tr("Book", "Manual") };
         const colors = [_]rl.Color{ C.yellow, C.green, C.mauve, C.peach };
         var action: hud.Action = .none;
@@ -85,7 +90,7 @@ pub const State = struct {
         // The paint tray takes the dock's place while a brush is out.
         if (!painting) input.registerBlock(dock);
         if (!painting) for (tabs, 0..) |tab, i| {
-            const box = R(dock.x + @round(pitch * @as(f32, @floatFromInt(i))), dock.y, pitch - 6, dock.height);
+            const box = tabBox(w, h, i);
             const selected = self.shop and tab == .bees;
             if (button(box, selected, colors[i])) action = switch (tab) {
                 .bees => .toggle_shop,
