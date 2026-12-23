@@ -78,6 +78,9 @@ pub const State = struct {
         var action: hud.Action = .none;
         var hover: ?Tab = null;
         var hoverBox: rl.Rectangle = undefined;
+        var colony: u64 = 0;
+        for (ctx.beeTypeCounts) |count| colony += count;
+        const few = colony <= hud.FEW_BEES;
         input.registerBlock(dock);
         for (tabs, 0..) |tab, i| {
             const box = R(dock.x + @round(pitch * @as(f32, @floatFromInt(i))), dock.y, pitch - 6, dock.height);
@@ -95,10 +98,8 @@ pub const State = struct {
             var aux: [32]u8 = undefined;
             const extra: ?[:0]const u8 = switch (tab) {
                 .bees => blk: {
-                    var total: u64 = 0;
-                    for (ctx.beeTypeCounts) |count| total += count;
                     const bulk = hud.effectiveBuyQty();
-                    break :blk if (bulk > 1) hud.qtyLabel(bulk, &aux) else format.formatShort(@floatFromInt(total), &aux);
+                    break :blk if (bulk > 1) hud.qtyLabel(bulk, &aux) else format.formatShort(@floatFromInt(colony), &aux);
                 },
                 .research => if (ctx.affordable > 0) rl.textFormat("%d", .{@as(c_int, @intCast(ctx.affordable))}) else null,
                 else => null,
@@ -122,8 +123,9 @@ pub const State = struct {
             }
             if (extra) |v| {
                 const right = left + group - badge;
-                rl.drawRectangleRounded(R(right, y - 11, badge, 22), 0.25, 4, C.surface0);
-                fit(v, right + 5, y - 7, badge - 9, 14, colors[i]);
+                const alarm = few and tab == .bees;
+                rl.drawRectangleRounded(R(right, y - 11, badge, 22), 0.25, 4, if (alarm) C.red else C.surface0);
+                fit(v, right + 5, y - 7, badge - 9, 14, if (alarm) C.base else colors[i]);
             }
             fit(labels[i], left + 34, y - 8, labelWidth + 1, 17, colors[i]);
         }
@@ -140,6 +142,23 @@ pub const State = struct {
             const x = std.math.clamp(hoverBox.x + (hoverBox.width - length) / 2, 8, w - length - 8);
             rl.drawRectangleRounded(R(x, dock.y - 37, length, 31), 0.22, 4, C.mantle);
             fit(help, x + 11, dock.y - 29, length - 20, 14, C.text);
+        }
+
+        // Bees live a minute or two. Say so before the honey stops.
+        if (few and !self.shop and !painting and !ctx.busyFooter and self.hoverTime < 0.42) {
+            const n: c_int = @intCast(colony);
+            const line = if (colony == 0 and ctx.resources.honey < @import("../spawners.zig").BEE_TYPE_COSTS.get(.worker))
+                tr("No bees left · Clear withered flowers for honey", "Sem abelhas · Limpe flores murchas para ganhar mel")
+            else if (colony == 0)
+                (if (pad) tr("No bees left · Hire with D-pad up", "Sem abelhas · Compre com direcional cima") else tr("No bees left · Hire one with 1", "Sem abelhas · Compre com a tecla 1"))
+            else if (colony == 1)
+                (if (pad) tr("1 bee left · Hire with D-pad up", "Resta 1 abelha · Compre com direcional cima") else tr("1 bee left · Hire more with 1", "Resta 1 abelha · Compre com a tecla 1"))
+            else
+                rl.textFormat(if (pad) tr("%d bees left · Hire with D-pad up", "Restam %d abelhas · Compre com direcional cima") else tr("%d bees left · Hire more with 1", "Restam %d abelhas · Compre com a tecla 1"), .{n});
+            const length: f32 = @floatFromInt(text.measure(line, 15) + 26);
+            const box = R(std.math.clamp(dock.x, 8, @max(8, w - length - 8)), dock.y - 39, length, 32);
+            if (button(box, false, C.red)) action = .toggle_shop;
+            fit(line, box.x + 13, box.y + 8, length - 20, 15, C.red);
         }
 
         const pause = R(w - 56, 12, 44, 44);

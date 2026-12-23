@@ -130,7 +130,25 @@ pub fn resetCaches() void {
     pollinationTimer = 0;
 }
 
+/// Bees decide something every few steps, so fewer steps per second meant
+/// later decisions and less honey: about 20% less at 30 frames than at 1000.
+/// Slow frames take several short steps to earn the same as fast ones.
+const STEPS_PER_SECOND: f32 = 120;
+const MAX_STEPS: f32 = 4;
+
+fn stepsFor(deltaTime: f32) usize {
+    if (!(deltaTime > 0)) return 1;
+    return @intFromFloat(std.math.clamp(@round(deltaTime * STEPS_PER_SECOND), 1, MAX_STEPS));
+}
+
 pub fn update(ctx: UpdateCtx) !void {
+    const steps = stepsFor(ctx.deltaTime);
+    var part = ctx;
+    part.deltaTime = ctx.deltaTime / @as(f32, @floatFromInt(steps));
+    for (0..steps) |_| try advance(part);
+}
+
+fn advance(ctx: UpdateCtx) !void {
     const store = &ctx.world.bees;
     store.meadow = .{
         .offset = ctx.gridOffset,
@@ -386,6 +404,15 @@ fn moveTowardsWithSpeed(position: *components.Position, target: rl.Vector2, delt
     const k = @min(1.0, MOVEMENT_LEAP_FACTOR * speedMultiplier * deltaTime);
     position.x += (target.x - position.x) * k;
     position.y += (target.y - position.y) * k;
+}
+
+test "slow frames take more bee steps, within reason" {
+    try std.testing.expectEqual(@as(usize, 1), stepsFor(0));
+    try std.testing.expectEqual(@as(usize, 1), stepsFor(1.0 / 144.0));
+    try std.testing.expectEqual(@as(usize, 1), stepsFor(1.0 / 90.0));
+    try std.testing.expectEqual(@as(usize, 2), stepsFor(1.0 / 60.0));
+    try std.testing.expectEqual(@as(usize, 4), stepsFor(1.0 / 30.0));
+    try std.testing.expectEqual(@as(usize, 4), stepsFor(2));
 }
 
 test "moving toward a target never overshoots, whatever the speed stack" {

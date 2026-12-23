@@ -6,6 +6,8 @@
 - Three interface styles in Options → Display. Moonlight is the original, Honeycomb is warm and dark, and Picnic is cream paper.
 - Choose a frame rate that follows the display, 60 or 30. The game used to draw as many frames as it could. It now rests at 30 in the background.
 - The title screen, pause menu and Options now look and work alike. Move with the arrow keys, WASD, D-pad or stick, change a setting with left and right, and switch sections with Tab or LB/RB. Each row says what it does. Options has a Sound section with a mute switch, and the toolbar layout moved there from pause.
+- Bees earn the same honey at 30, 60 or 120 frames a second. Slower frame rates used to earn up to a fifth less.
+- The toolbar warns when three or fewer bees remain and says how to hire more. With no bees and no honey, it points to clearing withered flowers.
 - Light particles for older graphics hardware. The meadow, night sky, snow and rain take much less work to draw in either setting.
 - Fixed see-through toolbar buttons and bees that all had the same colour on Apple Silicon.
 - The honey counter glides up as deliveries arrive and drops at once when you spend. Toolbar labels sit centred next to their counts.

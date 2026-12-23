@@ -29,6 +29,9 @@ const actions = @import("../actions.zig");
 const Textures = @import("../textures.zig").Textures;
 const Resources = @import("../resources.zig").Resources;
 
+/// The shop and the toolbar warn at this many bees or fewer.
+pub const FEW_BEES = 3;
+
 pub const Context = struct {
     calendar: *const @import("../almanac.zig").State,
     screenWidth: f32,
@@ -230,7 +233,7 @@ fn drawBeeColumn(ctx: Context, mouse: rl.Vector2, out: *Action, ox: f32, slide: 
     input.registerBlock(panel);
     rl.drawRectangleRounded(panel, 0.08, 6, withAlpha(C.mantle, 235));
     rl.drawRectangleRoundedLinesEx(panel, 0.08, 6, 1, C.surface1);
-    const low = @as(u64, ctx.beeTypeCounts[0]) + ctx.beeTypeCounts[1] + ctx.beeTypeCounts[2] + ctx.beeTypeCounts[3] <= 3;
+    const low = @as(u64, ctx.beeTypeCounts[0]) + ctx.beeTypeCounts[1] + ctx.beeTypeCounts[2] + ctx.beeTypeCounts[3] <= FEW_BEES;
     text.draw(if (low) locale.tr("Low crew · Hire bees", "Poucas abelhas") else locale.tr("Buy bees", "Comprar abelhas"), @intFromFloat(ox + 12), @intFromFloat(oy + 12), if (low) 16 else 22, if (low) C.peach else C.yellow);
 
     var hoveredSpec: ?SlotSpec = null;
