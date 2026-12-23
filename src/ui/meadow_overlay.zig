@@ -23,22 +23,48 @@ const paint_color = @import("../color.zig");
 const clock = @import("../clock.zig");
 const OUTLINE = @import("hud.zig").OUTLINE;
 
-fn guestBubble(line: [:0]const u8, spot: rl.Vector2, scale: f32) void {
-    const w: f32 = @floatFromInt(text.measure(line, 17));
+fn guestBubble(line: [:0]const u8, detail: [:0]const u8, color: rl.Color, spot: rl.Vector2, scale: f32) void {
+    const w: f32 = @floatFromInt(@max(text.measure(line, 17), text.measure(detail, 15)) + 24);
+    const h: f32 = 54;
     const screen = @import("../ui_scale.zig");
     // Below the feet, or over the head when the dock and toasts are close.
     const below = spot.y + 7 * scale;
-    const y = if (below + 31 < screen.height() - 160) below else spot.y - 27 * scale - 31;
-    const box = rl.Rectangle.init(std.math.clamp(spot.x - w / 2 - 12, 8, @max(8, screen.width() - w - 32)), y, w + 24, 31);
-    rl.drawRectangleRounded(box, 0.35, 6, Palette.mantle);
-    rl.drawRectangleRoundedLinesEx(box, 0.35, 6, 1, Palette.pink);
-    text.draw(line, @intFromFloat(box.x + 12), @intFromFloat(box.y + 7), 17, Palette.text);
+    const y = if (below + h < screen.height() - 137) below else spot.y - 27 * scale - h;
+    const box = rl.Rectangle.init(std.math.clamp(spot.x - w / 2, 8, @max(8, screen.width() - w - 8)), y, w, h);
+    rl.drawRectangleRounded(box, 0.25, 6, Palette.mantle);
+    rl.drawRectangleRoundedLinesEx(box, 0.25, 6, 1, Palette.pink);
+    text.draw(line, @intFromFloat(box.x + (w - @as(f32, @floatFromInt(text.measure(line, 17)))) / 2), @intFromFloat(y + 8), 17, Palette.text);
+    text.draw(detail, @intFromFloat(box.x + (w - @as(f32, @floatFromInt(text.measure(detail, 15)))) / 2), @intFromFloat(y + 31), 15, color);
 }
 
-/// What a guest says, or its name while the pointer rests on it.
-pub fn drawGuestBubble(state: *const guests.State, spot: rl.Vector2, scale: f32, noticed: bool) void {
+/// Why a new guest came, who it is under the pointer, or its reply to a hello.
+pub fn drawGuestBubble(state: *const guests.State, spot: rl.Vector2, scale: f32, noticed: bool, brush: bool) void {
     const kind = state.active orelse return;
-    if (state.hello > 0) guestBubble(guests.quip(kind), spot, scale) else if (noticed) guestBubble(guests.name(kind), spot, scale);
+    const pad = input.gamepadActive();
+    if (state.hello > 0) {
+        var buffer: [32]u8 = undefined;
+        const honey: [:0]const u8 = if (state.gave > 0)
+            rl.textFormat(tr("+%s honey", "+%s de mel"), .{format.formatShort(state.gave, &buffer).ptr})
+        else
+            tr("Storage full", "Estoque cheio");
+        const detail = if (state.befriended)
+            tr("Best friend! +1% honey per delivery", "Melhor amigo! +1% de mel por entrega")
+        else if (state.hellos() >= guests.best)
+            rl.textFormat(tr("%s · Best friend", "%s · Melhor amigo"), .{honey.ptr})
+        else
+            rl.textFormat(tr("%s · Friend %d of %d", "%s · Amizade %d de %d"), .{ honey.ptr, @as(c_int, state.hellos()), @as(c_int, guests.best) });
+        return guestBubble(guests.quip(kind), detail, if (state.befriended) Palette.pink else Palette.green, spot, scale);
+    }
+    const screen = @import("../ui_scale.zig");
+    const seen = spot.x > 0 and spot.x < screen.width() and spot.y > 0 and spot.y < screen.height();
+    if (!noticed and !(state.introducing() and seen)) return;
+    const action = if (brush)
+        (if (pad) tr("Put the brush away with B first", "Guarde o pincel com B antes") else tr("Put the brush away with Esc first", "Guarde o pincel com Esc antes"))
+    else if (pad)
+        (if (noticed) tr("Press A to say hello", "Aperte A para dar um oi") else tr("Point here and press A to say hello", "Aponte aqui e aperte A para dar um oi"))
+    else
+        tr("Click to say hello", "Clique para dar um oi");
+    guestBubble(if (state.introducing()) guests.reason(kind) else guests.name(kind), action, Palette.yellow, spot, scale);
 }
 
 /// A guest, its shadow and, until the player says hello, a bobbing heart.
@@ -54,7 +80,7 @@ pub fn drawGuest(state: *const guests.State, spot: rl.Vector2, scale: f32, tint:
     if (state.hello > 0) {
         for (0..3) |i| {
             const n: f32 = @floatFromInt(i);
-            const age = 3.2 - state.hello - n * 0.22;
+            const age = guests.HELLO - state.hello - n * 0.22;
             if (age <= 0 or age > 1.6) continue;
             const size = scale * 0.7;
             guest_art.drawHeart(spot.x + (n - 1) * 8 * scale + 2 * scale * @sin(age * 5 + n) - 3.5 * size, top - age * 13 * scale, size, paint_color.fade(rl.Color.white, 1.6 - age));

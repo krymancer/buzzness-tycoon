@@ -47,7 +47,7 @@ Twenty deliveries automatically complete the seasonal contract. The first three 
 
 ## Meadow Guests
 
-Small neighbours drop by when the garden suits them. Look for the heart, point at the guest to learn its name and click it, or press **A** on a controller, to say hello. A hello pays 25 seconds of current income, at least 40 honey, limited by free storage. Three hellos make a best friend, and each best friend adds 1% to every delivery.
+Small neighbours drop by when the garden suits them. A new guest says why it came. Look for the heart and click the guest, or point at it and press **A** on a controller, to say hello. Put the planting brush away first. A hello pays 25 seconds of current income, at least 40 honey, limited by free storage. Three hellos make a best friend, and each best friend adds 1% to every delivery. The reply shows your gift and progress.
 
 | Guest | Comes for |
 | --- | --- |

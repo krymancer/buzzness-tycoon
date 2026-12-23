@@ -2,7 +2,7 @@
 
 ## 0.5.0 — The Daily Buzz (unreleased)
 
-- Meadow Guests. Eight small neighbours visit depending on your flowers, the season, the weather and the time of day. Say hello for some honey. Three hellos make a best friend, worth 1% more honey per delivery, and friendships survive ascension. The Guests page in the newspaper shows who you have met and what brings the others.
+- Meadow Guests. Eight small neighbours visit depending on your flowers, the season, the weather and the time of day. Say hello for some honey. Three hellos make a best friend, worth 1% more honey per delivery, and friendships survive ascension. New guests say why they came and how to greet them, and each reply shows the honey and your progress. The Guests page in the newspaper shows who you have met and what brings the others.
 - Three interface styles in Options → Display. Moonlight is the original, Honeycomb is warm and dark, and Picnic is cream paper.
 - Choose a frame rate that follows the display, 60 or 30. The game used to draw as many frames as it could. It now rests at 30 in the background.
 - The title screen, pause menu and Options now look and work alike. Move with the arrow keys, WASD, D-pad or stick, change a setting with left and right, and switch sections with Tab or LB/RB. Each row says what it does. Options has a Sound section with a mute switch, and the toolbar layout moved there from pause.

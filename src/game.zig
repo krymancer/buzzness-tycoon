@@ -898,6 +898,7 @@ pub const Game = struct {
                 self.isDragging = false;
                 input.consumeConfirm();
                 const stored = self.resources.addBonus(guests.gift(self.resources.honeyPerSec));
+                self.guests.gave = stored;
                 self.prestige.trackHoney(stored);
                 self.stats.lifetimeHoney += stored;
                 if (stored > 0) self.floatingTexts.spawn(self.guests.x, self.guests.y, stored) catch {};
@@ -1375,7 +1376,7 @@ pub const Game = struct {
         self.hoverTile = null;
         if (self.inMenuContext()) return;
         const greeting = !self.plantMenu.brushActive();
-        meadow_overlay.drawGuestBubble(&self.guests, self.guestSpot(), self.grid.scale, self.guestNoticed and greeting);
+        meadow_overlay.drawGuestBubble(&self.guests, self.guestSpot(), self.grid.scale, self.guestNoticed, !greeting);
         // The guest is in front, so leave the flower behind it alone.
         if (self.guestHovered and greeting) return;
         // Once the player aims again, the new preview owns this space.

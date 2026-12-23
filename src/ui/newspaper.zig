@@ -127,7 +127,7 @@ fn drawGuestBook(state: *const guests.State, l: f32, top: f32, w: f32) void {
         }
     }
     const friends = state.friends();
-    line(tr("Click a guest to say hello. They leave some honey.", "Clique na visita para dar um oi. Ela deixa um pouco de mel."), l, top + 312, w, 16, C.green);
+    line(if (input.gamepadActive()) tr("Point at a guest and press A. Three hellos make a best friend.", "Aponte para a visita e aperte A. Três ois fazem um melhor amigo.") else tr("Click a guest to say hello. Three hellos make a best friend.", "Clique na visita para dar um oi. Três ois fazem um melhor amigo."), l, top + 312, w, 16, C.green);
     line(rl.textFormat(tr("Best friends %d/8 · +%d%% honey per delivery, kept when you ascend", "Melhores amigos %d/8 · +%d%% de mel por entrega, mesmo ao ascender"), .{ @as(c_int, @intCast(friends)), @as(c_int, @intCast(friends)) }), l, top + 339, w, 15, C.subtext1);
 }
 

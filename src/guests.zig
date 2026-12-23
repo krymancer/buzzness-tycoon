@@ -18,7 +18,8 @@ pub const best: u8 = 3;
 const STAY: f32 = 45;
 const FADE: f32 = 0.8;
 const SPEED: f32 = 0.55; // tiles per second
-const HELLO: f32 = 3.2;
+/// Seconds to read a reply.
+pub const HELLO: f32 = 4.5;
 
 /// Everything a guest looks at before visiting.
 pub const Scene = struct {
@@ -93,6 +94,20 @@ pub fn hint(kind: Kind) [:0]const u8 {
     };
 }
 
+/// Why a stranger is here, so the first visit explains itself.
+pub fn reason(kind: Kind) [:0]const u8 {
+    return switch (kind) {
+        .ladybug => tr("Dot came for your roses!", "Pinta veio pelas suas rosas!"),
+        .snail => tr("Turbo came out for the rain!", "Turbo saiu para curtir a chuva!"),
+        .frog => tr("Croak came for your irises!", "Coaxo veio pelas suas íris!"),
+        .hedgehog => tr("Pins is out for an autumn walk!", "Alfinete veio passear no outono!"),
+        .bunny => tr("Clover came for your dandelions!", "Trevo veio pelos dentes-de-leão!"),
+        .robin => tr("Pip came for the winter!", "Pipo veio passar o inverno!"),
+        .mole => tr("Digby came for your full garden!", "Túnel veio pelo jardim cheio!"),
+        .fox => tr("Maple came for all your kinds of flower!", "Canela veio pela variedade de flores!"),
+    };
+}
+
 pub fn quip(kind: Kind) [:0]const u8 {
     return switch (kind) {
         .ladybug => tr("I counted my spots. Still seven.", "Contei minhas pintas. Ainda são sete."),
@@ -127,6 +142,10 @@ pub const State = struct {
     /// Counts down while the guest answers a hello.
     hello: f32 = 0,
     greeted: bool = false,
+    /// Honey that fit in storage at this hello.
+    gave: f32 = 0,
+    /// This hello was the one that made a best friend.
+    befriended: bool = false,
     nextIn: f32 = 30,
 
     /// The meadow is only surveyed when someone is ready to visit.
@@ -143,6 +162,18 @@ pub const State = struct {
         var n: u32 = 0;
         for (self.visits) |v| n += @intFromBool(v >= best);
         return n;
+    }
+
+    pub fn hellos(self: *const State) u8 {
+        return if (self.active) |kind| self.visits[@intFromEnum(kind)] else 0;
+    }
+
+    /// Whether the guest explains itself without being pointed at. It stays up
+    /// until the player has greeted somebody, then only as a new face arrives.
+    pub fn introducing(self: *const State) bool {
+        if (self.active == null or self.greeted or self.hellos() > 0) return false;
+        for (self.visits) |v| if (v > 0) return self.age < 10;
+        return true;
     }
 
     pub fn factor(self: *const State) f32 {
@@ -249,6 +280,7 @@ pub const State = struct {
         self.hello = HELLO;
         self.left = HELLO + 6;
         const v = &self.visits[@intFromEnum(kind)];
+        self.befriended = v.* + 1 == best;
         v.* = @min(best, v.* + 1);
         return kind;
     }
@@ -297,6 +329,25 @@ test "one hello per visit, three make a friend, and friendship survives a new ru
     try std.testing.expectApproxEqAbs(@as(f32, 1.01), state.factor(), 0.0001);
     state.resetRun();
     try std.testing.expect(state.active == null and state.friends() == 1);
+}
+
+test "a new guest explains itself and the third hello is the one that counts" {
+    var state: State = .{};
+    state.arrive(.bunny, 17, 17);
+    state.age = 40;
+    try std.testing.expect(state.introducing());
+    for (1..5) |n| {
+        state.arrive(.bunny, 17, 17);
+        _ = state.greet();
+        try std.testing.expectEqual(n == best, state.befriended);
+        try std.testing.expect(!state.introducing());
+    }
+    state.arrive(.bunny, 17, 17);
+    try std.testing.expect(!state.introducing());
+    state.arrive(.fox, 17, 17);
+    try std.testing.expect(state.introducing());
+    state.age = 11;
+    try std.testing.expect(!state.introducing());
 }
 
 test "guests stay on the meadow, wait when noticed and always go home" {
