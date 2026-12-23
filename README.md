@@ -144,7 +144,7 @@ The new Steam rows append after the original 21. Register harvest_points and the
 - **Prestige** in Research shows the route to unlocking it or opens the Royal Shop and an ascension preview. On narrow screens switch between the two panels with **Tab / LB / RB**. Ascending asks for confirmation.
 - **B** — open the Discoveries achievement book. Scroll/right stick browses it. Click a filter or use Tab / LB / RB to cycle through All, Remaining, and Found.
 - **WASD / arrows / right stick** — pan. **+/− / triggers** zoom.
-- **Esc / controller B** — close the current menu or open pause. **Start** pauses from the meadow, and closes pause from any of its screens.
+- **Esc / controller B** — close the current menu or open pause. **Start** pauses from the meadow, and returns there from pause or Options.
 - In the title screen, pause and Options, **up/down** or **W/S** moves between rows, **left/right** or **A/D** changes a setting, **Enter** selects and **Tab** switches sections. The mouse works everywhere too.
 - **N** — mute / unmute audio.
 - **Alt+Enter** — toggle fullscreen.

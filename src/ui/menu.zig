@@ -11,7 +11,6 @@ const rl = @import("raylib");
 const text = @import("../text.zig");
 const theme = @import("../theme.zig");
 const input = @import("../input.zig");
-const paint_color = @import("../color.zig");
 const tr = @import("../localization.zig").tr;
 
 const R = rl.Rectangle.init;
