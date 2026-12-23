@@ -8,7 +8,7 @@ The compact layout puts the honey meter at top left, Bee TV and pause at top rig
 
 Hover the meter to see storage cost and production details. Activating it buys one Storage level when affordable. The Research badge and Bee TV use the same affordability check. Honey gains are grouped to leave the hive visible. The book dot flags new Discoveries.
 
-The compact station shows the season or a live status between stories. Hover for news. Forecasts, votes and urgent events bring back the ticker automatically. Open Today with J or View to act on a vote or find a rare flower. The Colony page in The Daily Buzz lists the permanent aura multiplier and radius.
+Events with a clock (votes, boosts, challenges and golden flowers) appear in a strip under the honey meter through `action_hud.drawEvents`. Everything else lives on the Today page of The Daily Buzz: headlines, gossip and the forecast. `newspaper.offer` adds a small button beside pause while the beetle has an unsold deal or the queen an unclaimed bonus. J or View opens the paper, and so does pause. The Colony page lists the permanent aura multiplier and radius.
 
 Press I or L3 to open a stationary inspector. Previous and Next, left and right arrows, D-pad left and right, or LB/RB cycle through simulated slots. Reading one slot and drawing its marker take constant time, including when the renderer samples a large colony. The sample label distinguishes the representatives from the total colony. Close with I, L3, B, Escape or the Close button.
 
@@ -26,11 +26,13 @@ The existing card pairs the role with a personality and one contextual line. Del
 
 ## Handbook
 
-F1 or Start then Y opens a seven-chapter illustrated guide. LB/RB or Tab switches chapters. Left/right turns pages. X on a pad or B on a keyboard opens Discoveries. Exiting returns to the book, then to the screen that opened it. Gameplay tips link directly to relevant pages. The optional `handbook` save line stores discovered pages and previously seen hints across runs. Existing saves infer progress from the colony. Locks affect reading only.
+F1 or Start then Y opens an eight-chapter illustrated guide. LB/RB or Tab switches chapters. Left/right turns pages. X on a pad or B on a keyboard opens Discoveries. Exiting returns to the book, then to the screen that opened it. Gameplay tips link directly to relevant pages. The optional `handbook` save line stores discovered pages and previously seen hints across runs. Existing saves infer progress from the colony. Locks affect reading only.
 
 ## Planting and achievements
 
-The Garden palette selects a brush without spending honey. Opening `plant_menu.zig` on a tile instead remembers that target. The preview distinguishes immediate planting from a free replacement plan. With no brush active, the shared [spent bloom mask](flower-artwork.md#spent-blooms) lets a click or A clear a protruding flower while keeping its plan. The removal brush also deletes the plan.
+`plant_menu.zig` is a paint tray. `State.tool` is none, a flower or the eraser, and `draw` returns what the player clicked. `game.paintGardenStroke` applies the brush: empty soil plants for honey, a living flower takes a free plan, and a withered one clears, pays and replants. With no brush, a press on a withered flower clears it at once through the shared [spent bloom mask](flower-artwork.md#spent-blooms) and keeps its plan. For 1.2 seconds after that, clicks on other tiles do not pick up a brush, so fast clearing never plants by accident. The eraser's reach comes from `garden_tools.Power`, set by its research level and filter.
+
+`patterns.zig` holds the recipes for the six undiscovered flowers. Every half second it looks for finished patterns among planned, living flowers of the right kind, in all rotations and mirrors. Every three seconds there is a 20% chance that one gap, picked at random, sprouts an undiscovered flower. Gaps also decide what wind and gardeners seed there. Known flowers and bought hints are saved on the optional `species` line. Saves without it unlock everything.
 
 `discoveries_view.zig` is a scrollable achievement book sharing the Steam/local tracker. New flower IDs are appended after the original three, and the original Botanical Trifecta still refers to Rose, Tulip, and Dandelion.
 

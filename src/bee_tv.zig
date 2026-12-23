@@ -5,26 +5,6 @@ pub const State = struct {
     mode: Mode = .regular,
     remaining: f32 = 45,
     challenge: Challenge = .{},
-    reporter: usize = 0,
-    offset: f32 = 0,
-    opacity: f32 = 0,
-    lastLead: ?[*:0]const u8 = null,
-
-    /// The compact channel leaves the full-storage warning on the honey
-    /// meter. Only broadcasts and an intentional preview unfold the strip.
-    pub fn fade(self: *State, active: bool, dt: f32) f32 {
-        const change = if (active) dt * 6 else -dt * 4;
-        self.opacity = std.math.clamp(self.opacity + change, 0, 1);
-        if (self.opacity == 0) {
-            self.offset = 0;
-            self.lastLead = null;
-        }
-        return self.opacity;
-    }
-
-    pub fn onAir(self: *const State, flower: bool, weather: bool, notice: bool, full: bool) bool {
-        return self.mode != .regular or self.challenge.left > 0 or flower or weather or notice or full;
-    }
 
     pub fn update(self: *State, dt: f32, visible: bool, bees: usize) void {
         self.challenge.tick(dt, visible);
@@ -33,7 +13,6 @@ pub const State = struct {
         // Give the vote and any chosen boost 30 seconds off air before the challenge.
         if (self.challenge.pending and self.remaining <= 120) self.challenge.start(bees);
         if (self.remaining > 0) return;
-        self.offset = 0;
         if (self.mode == .regular) {
             self.challenge = .{};
             self.mode = .vote;
@@ -47,7 +26,6 @@ pub const State = struct {
 
     pub fn choose(self: *State, choice: Mode) void {
         if (self.mode != .vote or (choice != .honey and choice != .bloom)) return;
-        self.offset = 0;
         self.mode = choice;
         self.remaining = 20;
     }
@@ -153,29 +131,4 @@ test "hidden meadow delays challenge and a new vote clears old progress" {
     tv.update(75, true, 2);
     try std.testing.expectEqual(Mode.vote, tv.mode);
     try std.testing.expectEqual(@as(usize, 0), tv.challenge.delivered);
-}
-
-test "quiet station expands for live events and returns to standby" {
-    var tv: State = .{};
-    try std.testing.expect(!tv.onAir(false, false, false, false));
-    try std.testing.expect(tv.onAir(true, false, false, false));
-    try std.testing.expect(tv.onAir(false, true, false, false));
-    try std.testing.expect(tv.onAir(false, false, true, false));
-    try std.testing.expect(tv.onAir(false, false, false, true));
-    tv.update(45, true, 10);
-    try std.testing.expect(tv.onAir(false, false, false, false));
-    tv.update(25, true, 10);
-    try std.testing.expect(!tv.onAir(false, false, false, false));
-    tv.update(30, true, 10);
-    try std.testing.expect(tv.onAir(false, false, false, false));
-}
-
-test "a bulletin can interrupt a fade and a closed channel rewinds the ticker" {
-    var s = State{};
-    try std.testing.expectEqual(1, s.fade(true, 1));
-    try std.testing.expect(s.fade(false, 0.1) < 1);
-    try std.testing.expectEqual(1, s.fade(true, 0.2));
-    s.offset = 600;
-    try std.testing.expectEqual(0, s.fade(false, 1));
-    try std.testing.expectEqual(0, s.offset);
 }

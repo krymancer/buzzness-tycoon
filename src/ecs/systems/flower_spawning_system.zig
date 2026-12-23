@@ -7,6 +7,7 @@ const textures = @import("../../textures.zig");
 const Flowers = textures.Flowers;
 const spawners = @import("../../spawners.zig");
 const meadow_plan = @import("../../meadow_plan.zig");
+const patterns = @import("../../patterns.zig");
 
 var emptyCellTimer: f32 = 0;
 // The meadow re-seeds itself fairly briskly so bees rarely run out of targets —
@@ -26,10 +27,14 @@ pub fn update(
     gridWidth: usize,
     gridHeight: usize,
     texturesRef: anytype,
-    calendar: ?*@import("../../almanac.zig").State,
 ) !void {
     _ = gridOffset;
     _ = gridScale;
+
+    // A finished pattern brings up a flower nobody has seen yet.
+    if (patterns.tick(world, deltaTime, gridWidth, gridHeight)) |new| {
+        try spawnAt(world, @intCast(new.x), @intCast(new.y), new.flower, texturesRef);
+    }
 
     emptyCellTimer += deltaTime;
     if (emptyCellTimer >= EMPTY_CELL_CHECK_INTERVAL) {
@@ -37,7 +42,7 @@ pub fn update(
         const cells: f32 = @floatFromInt(gridWidth * gridHeight);
         const rolls: usize = @intFromFloat(@max(1.0, @ceil(cells * SPAWN_ROLLS_PER_CELL)));
         for (0..rolls) |_| {
-            try trySpawnFlowerInEmptyCell(world, gridWidth, gridHeight, texturesRef, calendar);
+            try trySpawnFlowerInEmptyCell(world, gridWidth, gridHeight, texturesRef);
         }
         // One extra roll aimed at the plan: nature fills the blueprint too,
         // just slower than gardeners.
@@ -53,6 +58,7 @@ fn spawnAt(world: *World, gridI: usize, gridJ: usize, flowerType: Flowers, textu
     try world.addFlowerGrowth(flowerEntity, components.FlowerGrowth.init(textures.flowersToFlowerType(flowerType)));
     try world.addLifespan(flowerEntity, components.Lifespan.init(spawners.newFlowerLifespan(textures.flowersToFlowerType(flowerType))));
     world.registerFlowerAtGrid(@intCast(gridI), @intCast(gridJ), flowerEntity);
+    patterns.grown(flowerType, @intCast(gridI), @intCast(gridJ));
     _ = try spawners.tryMergeSuperFlower(world, @intCast(gridI), @intCast(gridJ));
 }
 
@@ -76,24 +82,7 @@ fn trySpawnOnPlannedGap(world: *World, gridWidth: usize, gridHeight: usize, text
     try spawnAt(world, i, j, spawners.flowerTypeToFlowers(planned), texturesRef);
 }
 
-fn getRandomFlowerType() Flowers {
-    return @enumFromInt(rl.getRandomValue(0, Flowers.count - 1));
-}
-
-fn parent(world: *World, x: i32, y: i32) ?Flowers {
-    const entity = world.getFlowerAtGrid(x, y) orelse return null;
-    const growth = world.getFlowerGrowth(entity) orelse return null;
-    return if (growth.isRotten) null else growth.flowerType;
-}
-
-fn cross(left: ?Flowers, right: ?Flowers) ?Flowers {
-    const other = if (left == .tulip) right else if (right == .tulip) left else return null;
-    if (other == .rose) return .pink_tulip;
-    if (other == .poppy) return .red_tulip;
-    return null;
-}
-
-fn trySpawnFlowerInEmptyCell(world: *World, gridWidth: usize, gridHeight: usize, texturesRef: anytype, calendar: ?*@import("../../almanac.zig").State) !void {
+fn trySpawnFlowerInEmptyCell(world: *World, gridWidth: usize, gridHeight: usize, texturesRef: anytype) !void {
     const centerX: usize = (gridWidth - 1) / 2;
     const centerY: usize = (gridHeight - 1) / 2;
 
@@ -106,22 +95,11 @@ fn trySpawnFlowerInEmptyCell(world: *World, gridWidth: usize, gridHeight: usize,
 
         if (!world.hasFlowerAtGrid(@intCast(gridI), @intCast(gridJ))) {
             if (rl.getRandomValue(1, 100) <= 55) {
-                const x: i32 = @intCast(gridI);
-                const y: i32 = @intCast(gridJ);
-                const planned = meadow_plan.get(x, y);
-                const hybrid = if (planned != null) null else cross(parent(world, x - 1, y), parent(world, x + 1, y)) orelse cross(parent(world, x, y - 1), parent(world, x, y + 1));
-                try spawnAt(world, gridI, gridJ, planned orelse hybrid orelse getRandomFlowerType(), texturesRef);
-                if (hybrid != null) if (calendar) |a| a.log(.hybrid);
+                try spawnAt(world, gridI, gridJ, patterns.seed(world, @intCast(gridI), @intCast(gridJ)), texturesRef);
                 return;
             }
         }
     }
-}
-
-test "tulip hybrids accept either orientation and require a matching neighbor" {
-    try std.testing.expectEqual(Flowers.pink_tulip, cross(.rose, .tulip).?);
-    try std.testing.expectEqual(Flowers.red_tulip, cross(.tulip, .poppy).?);
-    try std.testing.expect(cross(.rose, .poppy) == null and cross(.tulip, null) == null);
 }
 
 test "queued species waits for clearing, regrows and persists until erased" {

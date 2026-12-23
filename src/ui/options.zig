@@ -170,7 +170,7 @@ fn controls(p: rl.Vector2) [:0]const u8 {
         .{ tr("Move camera", "Mover câmera"), tr("WASD / Drag", "WASD / Arrastar"), tr("Right stick", "Analógico dir.") },
         .{ "Zoom", tr("Wheel / +/-", "Roda / +/-"), "LT / RT" },
         .{ tr("Interact", "Interagir"), tr("Click", "Clique"), "A" },
-        .{ tr("Plant / brush", "Plantar / pincel"), "P / G", "X" },
+        .{ tr("Paint / eraser", "Pincel / borracha"), "G / E", "X" },
         .{ tr("Hire bees", "Comprar abelhas"), tr("1-4 / Q shop", "1-4 / Q loja"), tr("D-pad", "Direcional") },
         .{ tr("Buy quantity", "Quantidade"), "Tab", "LB / RB" },
         .{ tr("Research", "Pesquisa"), "T", "Y" },

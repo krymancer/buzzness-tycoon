@@ -2,6 +2,8 @@
 //! and one aside from the newsroom, including on the smallest logical screen.
 const book = @import("../handbook.zig");
 const tr = @import("../localization.zig").tr;
+const patterns = @import("../patterns.zig");
+const plant_menu = @import("plant_menu.zig");
 
 pub const Entry = struct {
     title: [:0]const u8,
@@ -14,7 +16,6 @@ pub fn entry(page: book.Page, pad: bool, available: bool) Entry {
     if (!available) return .{
         .title = tr("A sealed page", "Uma página lacrada"),
         .first = switch (page) {
-            .hybrids => tr("Choose a flower for a tile to open the hybrid recipes.", "Escolha uma flor para uma célula para abrir as receitas de híbridas."),
             .supers => tr("Research Super Flowers. Follow the lines from Grow Speed and Grid Ring.", "Pesquise Superflores. Siga as linhas de Velocidade de Crescer e Anel da Grade."),
             .visitors => tr("Finish the first contract with 20 deliveries or meet a seasonal visitor.", "Complete o primeiro contrato com 20 entregas ou receba uma visita da estação."),
             .jelly => tr("Unlock Prestige in Research. You will need both Aura Reach and Super Flowers.", "Libere Prestígio na Pesquisa. Você vai precisar de Alcance da Aura e Superflores."),
@@ -37,15 +38,15 @@ pub fn entry(page: book.Page, pad: bool, available: bool) Entry {
             .aside = tr("Nobody is lost. Some of us are on a very long shortcut.", "Ninguém se perdeu. É só um atalho bem comprido."),
         },
         .planting => .{
-            .title = tr("Plant now or plant next?", "Plantar agora ou depois?"),
-            .first = if (pad) tr("Press X on a tile. Plant now spends honey to grow a sprout on empty soil. Hold A to paint, B to stop.", "Use X na célula. Plantar agora gasta mel e põe um broto no solo vazio. Segure A para pintar e B para sair.") else tr("Click a tile. Plant now spends honey to grow a sprout on empty soil. Drag to paint, Esc to stop.", "Clique na célula. Plantar agora gasta mel e põe um broto no solo vazio. Arraste para pintar e use Esc para sair."),
-            .second = tr("Plant next is free. Your rose stays until cleared, then the tulip takes its turn. Short on honey? Empty soil waits for free growth too.", "Plantar depois é grátis. A rosa fica até a limpeza. Aí é a vez da tulipa. Faltou mel? O solo vazio também espera um broto grátis."),
+            .title = tr("Paint your garden", "Pinte seu jardim"),
+            .first = if (pad) tr("X opens the paint tray. LB/RB picks a flower. Hold A and move to plant for honey. B puts the brush away.", "X abre a bandeja de pincéis. LB/RB escolhe a flor. Segure A e mova para plantar com mel. B guarda o pincel.") else tr("Click an empty tile or press G for the paint tray. Pick a flower, then click or drag to plant for honey. Esc puts it away.", "Clique numa célula vazia ou aperte G para abrir a bandeja. Escolha a flor e clique ou arraste para plantar com mel. Esc guarda."),
+            .second = tr("Paint over a living flower to plan the next one for free. Short on honey? Empty soil waits for a free sprout too.", "Pinte sobre uma flor viva para planejar a próxima de graça. Faltou mel? O solo vazio também espera um broto grátis."),
             .aside = tr("The tulips have a waiting list. Very exclusive.", "As tulipas têm fila de espera. Chiquérrimas."),
         },
         .wilt => .{
             .title = tr("Brown and bowing", "Curvada e marrom"),
-            .first = if (pad) tr("A brown, bent flower is out of pollen. Put the brush away, point at it and press A to clear it for a little honey.", "Uma flor curva e marrom não dá mais pólen. Guarde o pincel, aponte para ela e aperte A para limpar e ganhar mel.") else tr("A brown, bent flower is out of pollen. Put the brush away and click the flower itself to clear it for a little honey.", "Uma flor curva e marrom não dá mais pólen. Guarde o pincel e clique na própria flor para limpar e ganhar mel."),
-            .second = tr("Hand clearing keeps the next flower. The Removal Brush cancels it too. Gardeners can learn Composting.", "A limpeza à mão mantém a próxima flor. O Pincel de Remoção cancela a próxima também. Jardineiras aprendem Compostagem."),
+            .first = if (pad) tr("A brown, bent flower is out of pollen. Point at it and press A for a little honey. Quick presses clear a whole patch.", "Uma flor curva e marrom não dá mais pólen. Aponte e aperte A para ganhar um pouco de mel. Aperte rápido para limpar várias.") else tr("A brown, bent flower is out of pollen. Click it for a little honey. Click fast to clear a whole patch.", "Uma flor curva e marrom não dá mais pólen. Clique nela para ganhar um pouco de mel. Clique rápido para limpar várias."),
+            .second = tr("Brushes clear withered flowers too, then plant the next. The Eraser in Research digs up living ones. Gardeners can learn Composting.", "Os pincéis também limpam as murchas e já plantam a próxima. A Borracha, na Pesquisa, tira as vivas. Jardineiras aprendem Compostagem."),
             .aside = tr("This flower has retired. Unfortunately, it forgot to leave.", "A flor se aposentou. Só esqueceu de ir embora."),
         },
         .clusters => .{
@@ -55,11 +56,12 @@ pub fn entry(page: book.Page, pad: bool, available: bool) Entry {
             .aside = tr("The roses call it networking. The bees call it lunch.", "As rosas chamam de parceria. As abelhas, de almoço."),
         },
         .hybrids => .{
-            .title = tr("Hybrid recipes", "Receitas de híbridas"),
-            .first = tr("Leave a gap with no plan between a tulip and a rose, in a straight row. Natural growth there gives a pink tulip.", "Deixe um espaço vazio e sem plano entre uma tulipa e uma rosa, em linha reta. Ali pode nascer uma tulipa rosa."),
-            .second = tr("Swap the rose for a poppy to grow a red tulip. Both parents must still be alive when the gap fills.", "Troque a rosa por uma papoula para obter uma tulipa vermelha. As duas flores precisam estar vivas quando o espaço se preencher."),
-            .aside = tr("Leave room for chemistry. Exactly one tile.", "Dê espaço para a química. Uma célula, pra ser exata."),
+            .title = tr("Flowers from patterns", "Flores de padrões"),
+            .first = tr("You start with roses and tulips. Paint them in the right pattern and leave the gaps empty. Something new can grow there.", "Você começa com rosas e tulipas. Pinte o padrão certo e deixe os espaços vazios. Ali pode nascer uma flor nova."),
+            .second = tr("Sparkles mean the pattern works. Wild flowers only count once you paint over them, which is free. Any direction is fine.", "Brilhos mostram que o padrão funciona. Flores silvestres só contam depois de pintadas, o que é grátis. Vale em qualquer direção."),
+            .aside = tr("The next pages have hints. We are open to bribes, in honey.", "As próximas páginas têm dicas. Aceitamos suborno em mel."),
         },
+        .dandelion, .pink_tulip, .poppy, .red_tulip, .hyacinth, .iris => pattern(page),
         .supers => .{
             .title = tr("One SUPER bloom", "Uma flor SUPER"),
             .first = tr("After researching Super Flowers, complete a 2x2 square of the same living flower to merge the four.", "Após pesquisar Superflores, complete um quadrado 2x2 de flores vivas da mesma espécie para juntar as quatro."),
@@ -110,8 +112,8 @@ pub fn entry(page: book.Page, pad: bool, available: bool) Entry {
         },
         .television => .{
             .title = tr("Bee TV on air", "TV Abelha no ar"),
-            .first = tr("Open Today in the newspaper to vote. Choose 50% more honey or double growth and pollen refill speed for 20 seconds.", "Abra Hoje no jornal para votar. Escolha mais 50% de mel ou o dobro de crescimento e reposição de pólen por 20 segundos."),
-            .second = tr("Meet the delivery challenge to get both boosts for 20 seconds. Catch up on recent headlines in the archive.", "Vença o desafio de entregas para ganhar os dois bônus por 20 segundos. Reveja as manchetes recentes no arquivo."),
+            .first = tr("Votes and rare flowers show up at the top of the screen. A vote gives 50% more honey or double growth and pollen refill for 20 seconds.", "Votações e flores raras aparecem no alto da tela. Um voto dá mais 50% de mel ou o dobro de crescimento e pólen por 20 segundos."),
+            .second = if (pad) tr("Win the delivery challenge to get both. Everything else is in the newspaper. Press View to read it.", "Vença o desafio de entregas para ganhar os dois. O resto está no jornal. Aperte View para ler.") else tr("Win the delivery challenge to get both. Everything else is in the newspaper. Press J to read it.", "Vença o desafio de entregas para ganhar os dois. O resto está no jornal. Aperte J para ler."),
             .aside = tr("Our guests work for pollen. Our microphones are flowers.", "O cachê é em pólen. Os microfones são flores."),
         },
         .research => .{
@@ -131,6 +133,32 @@ pub fn entry(page: book.Page, pad: bool, available: bool) Entry {
             .first = tr("Discoveries record colony milestones. Check a card to see the goal, and follow lifetime records across runs.", "Descobertas registram os marcos da colmeia. Consulte as metas nos cartões e acompanhe recordes de todas as partidas."),
             .second = tr("New Game replaces the current run and resets prestige. Your discoveries, lifetime records and handbook notes stay.", "Novo Jogo substitui a partida atual e zera o prestígio. Descobertas, recordes históricos e anotações do manual ficam."),
             .aside = tr("We pressed the flowers. The bees preferred portraits.", "Prensamos as flores. As abelhas preferiram retratos."),
+        },
+    };
+}
+
+/// Words beside the pattern board. The board itself says where things go.
+fn pattern(page: book.Page) Entry {
+    const flower = page.flower().?;
+    const known = patterns.isKnown(flower);
+    return .{
+        .title = if (known) plant_menu.flowerName(flower) else "???",
+        .first = if (known)
+            tr("Found! Pick it in the paint tray. The pattern still grows it for free.", "Achada! Escolha na bandeja de pincéis. O padrão ainda faz nascer de graça.")
+        else switch (patterns.hints[@intFromEnum(flower)]) {
+            0 => tr("Nobody has seen this one yet. The first hint names the flowers it needs.", "Ninguém viu esta ainda. A primeira dica diz de quais flores ela precisa."),
+            1 => tr("Those are its parents. The next hint fills in half of the pattern.", "Essas são as flores do padrão. A próxima dica mostra metade dele."),
+            2 => tr("Keep the sparkling tiles empty. The last hint shows the rest.", "Deixe as células com brilho vazias. A última dica mostra o resto."),
+            else => tr("Paint this, keep the sparkling tiles empty and give it a moment.", "Pinte assim, deixe as células com brilho vazias e espere um pouco."),
+        },
+        .second = "",
+        .aside = switch (flower) {
+            .pink_tulip => tr("The rose and the tulip deny everything.", "A rosa e a tulipa negam tudo."),
+            .poppy => tr("It arrived in a hurry and will leave in one too.", "Chegou com pressa e vai embora com pressa."),
+            .red_tulip => tr("Takes its time. Says it is worth it. It is.", "Demora. Diz que vale a pena. E vale."),
+            .hyacinth => tr("Our gardener drew this one on a napkin. Twice.", "Nossa jardineira desenhou esta num guardanapo. Duas vezes."),
+            .iris => tr("Best admired from above. We checked.", "Mais bonita vista de cima. Nós conferimos."),
+            else => tr("Two roses, a gust of wind and a lot of gossip.", "Duas rosas, um ventinho e muita fofoca."),
         },
     };
 }

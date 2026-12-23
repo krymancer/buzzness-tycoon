@@ -53,7 +53,6 @@ pub const Context = struct {
     inputEnabled: bool = true,
     compact: bool = false,
     busyFooter: bool = false,
-    previewNews: bool = false,
 };
 
 pub const Action = union(enum) {
@@ -454,166 +453,52 @@ fn drawBeeDetails(ctx: Context, spec: SlotSpec, x: f32, y: f32, out: *Action) vo
     }
 }
 
-/// Keep urgent weather fixed while the crawl moves beneath the station logo.
-pub fn drawNews(ctx: Context, phase: f32, tv: *Broadcast) bool {
-    const weather = @import("../weather.zig");
-    const Sky = @import("../sky.zig").Sky;
-    const scale = @import("../ui_scale.zig");
-    const C = theme.Ui;
-    const tr = locale.tr;
-    const width = if (ctx.compact) @min(920, ctx.screenWidth - 24) else ctx.screenWidth - statusWidth - 32;
-    if (width < 280 or ctx.screenHeight < 490) return false;
-    const wet = weather.raining(phase);
-    const snow = ctx.calendar.season() == .winter;
-    var buf: [64]u8 = undefined;
-    const countdown = if (Sky.phaseOverride == null) weather.secondsLeft(phase, Sky.dayLengthOverride orelse Sky.DAY_LENGTH) else null;
-    const chip = rl.Rectangle.init(12, 62, 252, 38);
+/// Votes, challenges and rare flowers: things to act on before the time runs
+/// out. Everything else that happens waits in the newspaper. Returns true when
+/// the player asks the camera to find the flower.
+pub fn drawEvents(ctx: Context, tv: *Broadcast) bool {
     const golden = @import("../golden_flower.zig").active;
-    const full = @import("../config.zig").honey_cap_enabled and ctx.resources.isAtCapacity();
-    const hovering = rl.checkCollisionPointRec(input.pointerPos(), chip);
-    const headlines = [_][:0]const u8{
-        tr("Bea Buzz · Queen denies having a favorite worker. Again.", "Bia Zum · Rainha nega ter operária favorita. De novo."),
-        tr("Bud Bloom · Local daisy still undecided after losing last petal", "Flor Lima · Margarida perde última pétala e segue em dúvida"),
-        tr("Polly Pollen · Bees blame rush hour on one very slow butterfly", "Poli Pólen · Abelhas culpam borboleta pelo trânsito"),
-        tr("Bea Buzz · Hive votes to keep the six-sided floor plan", "Bia Zum · Colmeia vota por manter a planta hexagonal"),
-        tr("Bud Bloom · Tulip wins best dressed without leaving bed", "Flor Lima · Tulipa ganha prêmio de estilo sem sair do canteiro"),
-        tr("Polly Pollen · Forecast calls for a light dusting of yellow", "Poli Pólen · Previsão indica uma leve camada de amarelo"),
-    };
-
-    const notice = ctx.calendar.notice > 0 and (!ctx.compact or ctx.calendar.archive[0] != .award);
-    const live = tv.onAir(golden, wet or countdown != null, notice, !ctx.compact and full);
-    const alpha = if (ctx.compact) tv.fade(live or ctx.previewNews, @import("../clock.zig").frameTime()) else 1;
-    if (alpha <= 0) {
-        tv.reporter = ctx.calendar.local() / 15 % headlines.len;
-        return false;
-    }
-    if (!ctx.compact and !live and !hovering) {
-        // Rotate the off-air host without formatting or scrolling any hidden headlines.
-        tv.reporter = ctx.calendar.local() / 15 % headlines.len;
-        tv.offset = 0;
-        input.registerBlock(chip);
-        rl.drawRectangleRounded(chip, 0.2, 4, withAlpha(C.mantle, 231));
-        reporters.onAir(@enumFromInt(tv.reporter % 3), false, false);
-        text.draw("BEE TV", 60, 73, 16, C.yellow);
-        const next = if (tv.challenge.pending) tv.remaining - 120 else tv.remaining;
-        const label = rl.textFormat(if (tv.challenge.pending) tr("Run in %ds", "Meta em %ds") else tr("Vote in %ds", "Voto em %ds"), .{@as(c_int, @intFromFloat(@ceil(@max(0, next))))});
-        text.draw(label, 123, 74, 14, C.subtext1);
-        return false;
-    }
-    const bar = rl.Rectangle.init(12, 66, width, 30);
-    input.registerBlock(bar);
-    input.registerBlock(chip);
+    if (!golden and tv.challenge.left <= 0 and tv.mode == .regular) return false;
+    const room = if (ctx.compact) ctx.screenWidth - 24 else ctx.screenWidth - statusWidth - 32;
+    const width = @min(640, room);
+    if (width < 280 or ctx.screenHeight < 490) return false;
+    const host: reporters.Host = if (golden) .bud else if (tv.challenge.left > 0) .polly else .bea;
     const focus = drawEvent(ctx, tv, width);
     if (tv.mode != .regular) drawVote(tv, width);
-    rl.drawRectangleRounded(bar, 0.24, 4, paint_color.fade(C.mantle, alpha));
-    const logo = if (width < 580) "BEE TV" else tr("BEE-REAKING NEWS", "PLANTÃO DO MEL");
-    const logoW = text.measure(logo, 16) + 65;
-    const station = rl.Rectangle.init(12, 66, @floatFromInt(logoW), 30);
-    rl.drawRectangleRounded(station, 0.24, 4, paint_color.fade(C.honey, alpha));
-    rl.drawCircle(63, 81, 5, paint_color.fade(C.mantle, alpha));
-    rl.drawCircle(63, 81, 3, paint_color.fade(C.red, alpha));
-    text.draw(logo, 73, 73, 16, paint_color.fade(C.onHoney, alpha));
-
-    const forecast = if (countdown) |secs|
-        std.fmt.bufPrintZ(&buf, "{s} {d}s", .{ if (snow) (if (wet) tr("Snow", "Neve") else tr("Snow in", "Neve em")) else if (wet) tr("Rain", "Chuva") else tr("Rain in", "Chuva em"), secs }) catch return focus
-    else if (wet) (if (snow) tr("Snow", "Neve") else tr("Rain", "Chuva")) else tr("Clear", "Sem chuva");
-    const right = @as(i32, @intFromFloat(12 + width)) - text.measure(forecast, 16) - 12;
-    text.draw(forecast, right, 73, 16, paint_color.fade(C.sky, alpha));
-    rl.drawRectangle(right - 11, 72, 2, 18, paint_color.fade(C.surface2, alpha));
-
-    const story = if (full) tr("Storage full! Spend honey to make room", "Armazém cheio! Gaste mel para liberar espaço") else if (ctx.treeState.hasEffect(.growth_boost_unlock) and ctx.resources.canUseGrowthBoost()) tr("Instant Grow is ready", "Crescimento instantâneo disponível") else if (ctx.affordable > 0) tr("Research ready! Check the prices", "Pesquisa disponível! Confira os preços") else tr("Plant three matching flowers together for a cluster bonus", "Junte três flores iguais para ganhar um bônus");
-    const voteNews = tr("Viewer vote · Double flower growth and pollen refill or earn 50% more honey for 20s", "Vote · Dobre o crescimento e a reposição de pólen ou ganhe 50% mais mel por 20s");
-    const a = ctx.calendar;
-    const news = @import("../almanac.zig").headline;
-
-    const weatherDesk = wet or countdown != null;
-    const special: ?[:0]const u8 = if (golden and @import("../golden_flower.zig").rainbow)
-        news(.rainbow)
-    else if (golden)
-        tr("Bud Bloom · Follow the glow and pick the golden flower!", "Flor Lima · Siga o brilho e colha a flor dourada!")
-    else if (tv.challenge.left > 0)
-        (if (tv.challenge.won()) tr("Polly Pollen · The hive takes gold!", "Poli Pólen · Ouro para a colmeia!") else tr("Polly Pollen · Every delivery counts!", "Poli Pólen · Cada entrega conta!"))
-    else switch (tv.mode) {
-        .regular => if (a.notice > 0 and a.archive[0] != null) news(a.archive[0].?) else if (weatherDesk) (if (snow) tr("Misty · Snow boots sold in packs of six", "Garoa · Botas de neve em pacotes de seis") else tr("Misty · Hive dry. Reporter less so.", "Garoa · Colmeia seca. Repórter nem tanto.")) else if (a.migration()) news(.migration) else null,
-        .vote => voteNews,
-        .honey => tr("Bea Buzz · Honey Rush wins the vote!", "Bia Zum · Festa do mel vence a votação!"),
-        .bloom => tr("Bea Buzz · Super Bloom wins the vote!", "Bia Zum · Superflor vence a votação!"),
-    };
-    // A new bulletin should start with its first word even mid-scroll.
-    const activeLead = if (special) |s| s.ptr else null;
-    if (tv.lastLead != activeLead) {
-        tv.lastLead = activeLead;
-        tv.offset = 0;
-    }
-    const lead = special orelse headlines[tv.reporter];
-    const quote = rl.textFormat(tr("Honey Exchange · %d honey per share · See Market", "Bolsa · %d mel por ação · Veja o jornal"), .{@as(c_int, a.market())});
-    const bulletin = if (a.notice > 0 and a.archive[0] == .award and a.achievement != null) a.achievement.? else if (weatherDesk) tr("Growth and pollen refill +25% during showers", "Crescimento e reposição de pólen +25% durante a precipitação") else if (full) story else if (a.merchant() and !a.deal) tr("Ad · Beetle Bazaar! Studio upgrades 20% off · Market", "Anúncio · Bazar! Estúdio com 20% de desconto · Bolsa") else if (a.queen() and !a.royal) news(.queen) else if (ctx.resources.honeyPerSec == 0 and a.local() > 10 and std.mem.allEqual(usize, &ctx.beeTypeCounts, 0)) tr("Investigation · Empty hive! Hire a worker", "Investigação · Colmeia vazia! Contrate uma operária") else if (a.local() / 30 % 2 == 1) quote else story;
-    const left = 22 + logoW;
-    const limit = right - 20;
-    if (limit <= left) return focus;
-
-    const first = text.measure(lead, 16) + 42;
-    const period = first + text.measure(bulletin, 16) + 42;
-    const host: reporters.Host = if (golden) .bud else if (tv.challenge.left > 0) .polly else if (tv.mode != .regular) .bea else if (weatherDesk) .misty else if (special != null) .bea else @enumFromInt(tv.reporter % 3);
-    rl.drawRectangleRounded(rl.Rectangle.init(12, 62, 42, 38), 0.22, 4, paint_color.fade(C.surface1, alpha));
-    if (alpha > 0.4) reporters.onAir(host, a.celebration > 0 or tv.challenge.won(), full);
-    if (alpha >= 0.8 and rl.checkCollisionPointRec(input.pointerPos(), rl.Rectangle.init(12, 62, 42, 38))) reporters.cast(host, width, ctx.screenHeight, golden or tv.challenge.left > 0 or tv.mode != .regular);
-    // A short story stays still when it fits. Never repeat it across a wide screen.
-    if (period <= limit - left + 42) {
-        tv.offset = 0;
-        text.draw(lead, left, 73, 16, paint_color.fade(C.text, alpha));
-        rl.drawCircle(left + first - 21, 81, 3, paint_color.fade(C.yellow, alpha));
-        text.draw(bulletin, left + first, 73, 16, paint_color.fade(if (full) C.peach else C.green, alpha));
-        return focus;
-    }
-    if (!live or !rl.checkCollisionPointRec(input.pointerPos(), bar)) tv.offset += @import("../clock.zig").frameTime() * 46;
-    if (tv.offset >= @as(f32, @floatFromInt(period))) {
-        tv.offset = 0;
-        if (special == null) tv.reporter = (tv.reporter + 1) % headlines.len;
-    }
-    scale.beginScissor(@floatFromInt(left), 66, @floatFromInt(limit - left), 30);
-    defer scale.endScissor();
-    var x = left - @as(i32, @intFromFloat(tv.offset));
-    var index = tv.reporter;
-    while (x < limit) {
-        const headline = special orelse headlines[index];
-        text.draw(headline, x, 73, 16, paint_color.fade(C.text, alpha));
-        x += text.measure(headline, 16) + 42;
-        rl.drawCircle(x - 21, 81, 3, paint_color.fade(C.yellow, alpha));
-        text.draw(bulletin, x, 73, 16, paint_color.fade(if (full) C.peach else C.green, alpha));
-        x += text.measure(bulletin, 16) + 42;
-        rl.drawCircle(x - 21, 81, 3, paint_color.fade(C.yellow, alpha));
-        index = (index + 1) % headlines.len;
-    }
+    reporters.onAir(host, tv.challenge.won(), golden and ctx.resources.isAtCapacity());
     return focus;
 }
+
+/// The strip sits under the honey bar with its reporter on the left.
+const event_y = 66;
+const event_text = 62;
 
 const Broadcast = @import("../bee_tv.zig").State;
 
 fn drawVote(tv: *Broadcast, width: f32) void {
     const C = theme.Ui;
     const tr = locale.tr;
-    const compact = width < 715;
-    const panel = rl.Rectangle.init(12, 100, width, 44);
+    const compact = width < 640;
+    const panel = rl.Rectangle.init(12, event_y, width, 44);
     input.registerBlock(panel);
     rl.drawRectangleRounded(panel, 0.2, 5, C.mantle);
     const seconds: c_int = @intFromFloat(@ceil(tv.remaining));
     const tint = if (tv.mode == .bloom) C.green else C.yellow;
     const fraction = tv.remaining / @as(f32, if (tv.mode == .vote) 25 else 20);
-    rl.drawRectangleRec(rl.Rectangle.init(18, 141, (width - 12) * fraction, 2), tint);
-    const start: i32 = 22;
+    rl.drawRectangleRec(rl.Rectangle.init(18, event_y + 41, (width - 12) * fraction, 2), tint);
+    const start: i32 = event_text;
     if (tv.mode != .vote) {
         const label = if (tv.mode == .honey) tr("Honey rush · +50% honey", "Festa do mel · +50% mel") else tr("Super bloom · 2x growth & refill", "Superflor · 2x crescimento e pólen");
         const line = rl.textFormat("%s   %ds", .{ label.ptr, seconds });
-        text.draw(line, start, 112, if (compact) 14 else 18, tint);
+        text.draw(line, start, event_y + 14, if (compact) 14 else 18, tint);
         return;
     }
     const title = if (compact) tr("Vote", "Vote") else tr("Bea Buzz · Vote closes in", "Bia Zum · Votação termina em");
-    text.draw(rl.textFormat("%s  %ds", .{ title.ptr, seconds }), start, 112, if (compact) 14 else 16, C.text);
-    const buttonW = if (compact) @min(150, (width - 94) / 2) else @as(f32, 156);
+    text.draw(rl.textFormat("%s  %ds", .{ title.ptr, seconds }), start, event_y + 14, if (compact) 14 else 16, C.text);
+    const buttonW = if (compact) @min(150, (width - 146) / 2) else @as(f32, 156);
     for ([_]@import("../bee_tv.zig").Mode{ .honey, .bloom }, 0..) |choice, i| {
         const x = 12 + width - (buttonW + 6) * @as(f32, @floatFromInt(2 - i));
-        const button = rl.Rectangle.init(x, 105, buttonW, 32);
+        const button = rl.Rectangle.init(x, event_y + 5, buttonW, 32);
         input.registerHotspot(button);
         const hovered = rl.checkCollisionPointRec(input.pointerPos(), button);
         const color = if (choice == .honey) C.yellow else C.green;
@@ -621,7 +506,7 @@ fn drawVote(tv: *Broadcast, width: f32) void {
         rl.drawRectangleRoundedLinesEx(button, 0.22, 5, 1, color);
         const label = if (choice == .honey) if (compact) tr("+50% honey", "+50% mel") else tr("+50% honey · 20s", "+50% mel · 20s") else if (compact) tr("2x bloom", "2x flor") else tr("2x bloom · 20s", "2x flores · 20s");
         const size: i32 = if (compact) 13 else 15;
-        text.draw(label, @as(i32, @intFromFloat(x + buttonW / 2)) - @divTrunc(text.measure(label, size), 2), 113, size, if (hovered) C.mantle else color);
+        text.draw(label, @as(i32, @intFromFloat(x + buttonW / 2)) - @divTrunc(text.measure(label, size), 2), event_y + 13, size, if (hovered) C.mantle else color);
         if (hovered and input.confirmPressed()) {
             input.consumeConfirm();
             tv.choose(choice);
@@ -637,14 +522,14 @@ fn drawEvent(ctx: Context, tv: *const Broadcast, width: f32) bool {
     const C = theme.Ui;
     const tr = locale.tr;
     const compact = width < 620;
-    const panel = rl.Rectangle.init(12, 100, width, 44);
+    const panel = rl.Rectangle.init(12, event_y, width, 44);
     input.registerBlock(panel);
     rl.drawRectangleRounded(panel, 0.2, 5, C.mantle);
     const tint = if (golden.active) C.yellow else if (c.won()) C.green else C.sky;
     const left = if (golden.active) golden.lifeLeft else c.left;
     const fraction = if (golden.active) left / golden.LIFETIME else if (c.won()) left / 20 else @as(f32, @floatFromInt(c.delivered)) / @as(f32, @floatFromInt(c.target));
-    rl.drawRectangleRec(rl.Rectangle.init(19, 139, width - 14, 3), C.surface1);
-    rl.drawRectangleRec(rl.Rectangle.init(19, 139, (width - 14) * fraction, 3), tint);
+    rl.drawRectangleRec(rl.Rectangle.init(19, event_y + 39, width - 14, 3), C.surface1);
+    rl.drawRectangleRec(rl.Rectangle.init(19, event_y + 39, (width - 14) * fraction, 3), tint);
     var buf: [192]u8 = undefined;
     const seconds: u32 = @intFromFloat(@ceil(left));
     const label = if (golden.active) blk: {
@@ -652,16 +537,16 @@ fn drawEvent(ctx: Context, tv: *const Broadcast, width: f32) bool {
         break :blk std.fmt.bufPrintZ(&buf, "{s}   {d}s", .{ msg, seconds }) catch return false;
     } else if (c.won()) std.fmt.bufPrintZ(&buf, "{s}   {d}s", .{ tr("Won! +50% honey · 2x bloom", "Vitória! +50% mel · 2x flor"), seconds }) catch return false else std.fmt.bufPrintZ(&buf, "{s}  {d}/{d}    {d}s   {s}", .{ if (compact) tr("Deliveries", "Entregas") else tr("Hive Challenge · Deliveries", "Desafio · Entregas"), c.delivered, c.target, seconds, if (compact) tr("Win both boosts", "Ganhe os dois bônus") else tr("Win both boosts for 20s", "Ganhe os dois bônus por 20s") }) catch return false;
     var size: i32 = 16;
-    const available: i32 = @as(i32, @intFromFloat(width)) - if (golden.active) @as(i32, 118) else 24;
+    const available: i32 = @as(i32, @intFromFloat(width)) - if (golden.active) @as(i32, 158) else 64;
     while (size > 10 and text.measure(label, size) > available) size -= 1;
-    text.draw(label, 24, 120 - @divTrunc(size, 2), size, tint);
+    text.draw(label, event_text, event_y + 20 - @divTrunc(size, 2), size, tint);
     if (!golden.active) return false;
-    const button = rl.Rectangle.init(width - 82, 105, 88, 30);
+    const button = rl.Rectangle.init(width - 82, event_y + 5, 88, 30);
     input.registerHotspot(button);
     const hovered = rl.checkCollisionPointRec(input.pointerPos(), button);
     rl.drawRectangleRounded(button, 0.2, 4, if (hovered) C.peach else C.honey);
     const find = tr("Find", "Localizar");
-    text.draw(find, @as(i32, @intFromFloat(button.x)) + 44 - @divTrunc(text.measure(find, 14), 2), 113, 14, if (hovered) C.base else C.onHoney);
+    text.draw(find, @as(i32, @intFromFloat(button.x)) + 44 - @divTrunc(text.measure(find, 14), 2), event_y + 13, 14, if (hovered) C.base else C.onHoney);
     if (hovered and input.confirmPressed()) {
         input.consumeConfirm();
         return true;

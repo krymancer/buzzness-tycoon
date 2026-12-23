@@ -189,7 +189,7 @@ pub fn headline(e: Event) [:0]const u8 {
         .award => tr("New discovery! The crowd goes mildly wild", "Nova descoberta! A plateia vibra com moderação"),
         .rainbow => tr("Rainbow flower spotted after the shower", "Flor arco-íris avistada após a chuva"),
         .guest => tr("Meadow guest · Someone small wants to say hello", "Visita no campo · Alguém pequeno quer dar um oi"),
-        .hybrid => tr("Garden scoop · A hybrid has sprouted", "Furo de reportagem · Nasceu uma flor híbrida"),
+        .hybrid => tr("Garden scoop · A new flower has sprouted", "Furo de reportagem · Nasceu uma flor nova"),
     };
 }
 

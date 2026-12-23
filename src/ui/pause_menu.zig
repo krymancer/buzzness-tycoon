@@ -6,13 +6,13 @@ const tr = @import("../localization.zig").tr;
 const input = @import("../input.zig");
 const menu = @import("menu.zig");
 
-pub const PauseMenuAction = enum { none, continue_game, exit_game, options, book, title_screen };
+pub const PauseMenuAction = enum { none, continue_game, exit_game, options, book, newspaper, title_screen };
 
-const Item = enum { resume_game, options, book, title, feedback, quit };
-const items = if (build.beta) [_]Item{ .resume_game, .options, .book, .title, .feedback, .quit } else [_]Item{ .resume_game, .options, .book, .title, .quit };
+const Item = enum { resume_game, options, book, newspaper, title, feedback, quit };
+const items = if (build.beta) [_]Item{ .resume_game, .options, .book, .newspaper, .title, .feedback, .quit } else [_]Item{ .resume_game, .options, .book, .newspaper, .title, .quit };
 const top: f32 = 104;
-const row_height: f32 = 52;
-const gap: f32 = 8;
+const row_height: f32 = 46;
+const gap: f32 = 6;
 
 var list: menu.List = .{};
 
@@ -33,12 +33,14 @@ pub fn draw(w: f32, h: f32) PauseMenuAction {
         const hint: [:0]const u8 = switch (item) {
             .resume_game => if (pad) "B" else "Esc",
             .book => if (pad) "Y" else "F1",
+            .newspaper => if (pad) "View" else "J",
             else => "",
         };
         if (menu.button(&list, rect, label(item), .{ .hint = hint })) switch (item) {
             .resume_game => action = .continue_game,
             .options => action = .options,
             .book => action = .book,
+            .newspaper => action = .newspaper,
             .title => action = .title_screen,
             .feedback => feedback(),
             .quit => action = .exit_game,
@@ -54,6 +56,7 @@ fn label(item: Item) [:0]const u8 {
         .resume_game => tr("Continue", "Continuar"),
         .options => tr("Options", "Opções"),
         .book => tr("Handbook", "Manual"),
+        .newspaper => tr("The Daily Buzz", "O Zumzum Diário"),
         .title => tr("Main menu", "Menu principal"),
         .feedback => tr("Feedback on GitHub", "Feedback no GitHub"),
         .quit => tr("Quit game", "Sair do jogo"),
@@ -65,6 +68,7 @@ fn about(item: Item) [:0]const u8 {
         .resume_game => tr("Back to the meadow.", "De volta ao campo."),
         .options => tr("Game, sound, display and controls.", "Jogo, som, imagem e controles."),
         .book => tr("Tips and notes from the Beekeeper's Handbook.", "Dicas e notas do Manual do Apicultor."),
+        .newspaper => tr("News, forecast, market and guests.", "Notícias, previsão, bolsa e visitas."),
         .title => tr("Saves first. Continue brings you back here.", "Salva antes. Continuar traz você de volta."),
         .feedback => tr("Opens a draft in your browser.", "Abre um rascunho no navegador."),
         .quit => tr("Saves and closes the game.", "Salva e fecha o jogo."),
@@ -83,6 +87,6 @@ fn feedback() void {
 }
 
 test "every pause row fits above the footer" {
-    const n: f32 = 6;
+    const n: f32 = 7;
     try std.testing.expect(top + n * (row_height + gap) - gap <= menu.height - 80);
 }

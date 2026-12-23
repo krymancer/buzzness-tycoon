@@ -126,37 +126,6 @@ pub fn draw(host: Host, x: i32, y: i32, s: i32, live: bool) void {
     }
 }
 
-pub fn cast(active: Host, width: f32, height: f32, event: bool) void {
-    const y: i32 = if (event) 149 else 104;
-    const col: i32 = @intFromFloat(@min(131, width / 4));
-    const room = height - 398 - @as(f32, @floatFromInt(y));
-    const short = room < 126 or col < 90;
-    if (room < 52) return;
-    const panel = rl.Rectangle.init(12, @floatFromInt(y), @floatFromInt(col * 4), if (short) 52 else 126);
-    input.registerBlock(panel);
-    rl.drawRectangleRounded(panel, 0.08, 4, C.mantle);
-    for ([_]Host{ .bea, .bud, .polly, .misty }, 0..) |host, i| {
-        const cx = 12 + @as(i32, @intCast(i)) * col + @divTrunc(col, 2);
-        const live = active == host;
-        if (live) rl.drawRectangleRounded(rl.Rectangle.init(@floatFromInt(cx - @divTrunc(col, 2) + 4), @floatFromInt(y + 4), @floatFromInt(col - 8), panel.height - 8), 0.1, 4, C.surface0);
-        if (short) {
-            draw(host, cx - 18, y + 8, 2, live);
-            continue;
-        }
-        draw(host, cx - 36, y + 9, 4, live);
-        const role = switch (host) {
-            .bea => tr("Anchor", "Âncora"),
-            .bud => tr("Garden", "Jardim"),
-            .polly => tr("Sports", "Esportes"),
-            .misty => tr("Weather", "Tempo"),
-        };
-        const name = host.name();
-        const size: i32 = if (col < 115) 12 else 15;
-        text.draw(name, cx - @divTrunc(text.measure(name, size), 2), y + 85, size, host.accent());
-        text.draw(role, cx - @divTrunc(text.measure(role, 12), 2), y + 104, 12, C.subtext1);
-    }
-}
-
 pub fn onAir(host: Host, happy: bool, concerned: bool) void {
     draw(host, 15, 63, 2, true);
     if (happy) {

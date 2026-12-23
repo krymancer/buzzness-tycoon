@@ -9,6 +9,7 @@ test {
     _ = @import("ui/achievement_toast.zig");
     _ = @import("ecs/systems/flower_growth_system.zig");
     _ = @import("ecs/systems/flower_spawning_system.zig");
+    _ = @import("patterns.zig");
     _ = @import("almanac.zig");
     _ = @import("bee_tv.zig");
     _ = @import("bee_personality.zig");

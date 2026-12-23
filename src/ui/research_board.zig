@@ -256,7 +256,7 @@ fn shortName(id: model.Id) [:0]const u8 {
         25 => tr("Reach", "Alcance"),
         19 => tr("Prestige", "Prestígio"),
         20 => tr("Instant grow", "Crescer"),
-        40 => tr("Removal", "Remoção"),
+        40 => tr("Eraser", "Borracha"),
         21 => tr("Supers", "Superflores"),
         else => unreachable,
     };

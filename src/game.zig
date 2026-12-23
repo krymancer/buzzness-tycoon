@@ -4,6 +4,7 @@ const std = @import("std");
 
 const garden_tools = @import("garden_tools.zig");
 const meadow_plan = @import("meadow_plan.zig");
+const patterns = @import("patterns.zig");
 const adjacency = @import("adjacency.zig");
 const meadow_overlay = @import("ui/meadow_overlay.zig");
 
@@ -134,6 +135,11 @@ pub const Game = struct {
     dock: compact.State = .{},
     unreadDiscovery: bool = false,
     plantMenu: ui.plant_menu.State,
+    /// When a withered flower was last cleared by hand.
+    clearedAt: f64 = -10,
+    /// The species just found in a pattern, while its card is up.
+    newFlower: ?patterns.Found = null,
+    newFlowerAge: f32 = 0,
     labs: labs.LabState,
     prestige: prestige_mod.PrestigeState,
     showPrestigeDialog: bool,
@@ -279,7 +285,6 @@ pub const Game = struct {
             _ = try spawners.spawnBee(&world, &grid);
         }
 
-        ui.plant_menu.planningEnabled = true;
         golden.reset();
         golden.devSpawnNow = env.get("BT_GOLDEN") != null;
         golden.afterRain = env.get("BT_RAINBOW") != null;
@@ -311,14 +316,11 @@ pub const Game = struct {
             // BT_PAUSE=1 opens just the pause menu.
             .showOptions = env.get("BT_OPEN_OPTIONS") != null,
             .showDiscoveries = env.get("BT_OPEN_DISCOVERIES") != null,
-            // Dev: BT_OPEN_PLANT=x,y starts with the plant chooser open on a tile.
+            // Dev: BT_BRUSH=<flower or eraser> starts with that brush out.
             .plantMenu = blk: {
                 var st: ui.plant_menu.State = .{};
-                if (env.get("BT_OPEN_PLANT")) |v| {
-                    var it = std.mem.splitScalar(u8, v, ',');
-                    const xs = it.next() orelse "0";
-                    const ys = it.next() orelse "0";
-                    st.openAt(std.fmt.parseInt(i32, xs, 10) catch 0, std.fmt.parseInt(i32, ys, 10) catch 0);
+                if (env.get("BT_BRUSH")) |v| {
+                    if (std.meta.stringToEnum(components.FlowerType, v)) |f| st.pick(.{ .flower = f }) else st.pick(.eraser);
                 }
                 break :blk st;
             },
@@ -498,7 +500,7 @@ pub const Game = struct {
     /// stick scrolls instead of driving world shortcuts and the camera.
     fn inMenuContext(self: *const @This()) bool {
         return self.inspecting or self.paper != null or self.state == .title_screen or self.showOptions or self.showPauseMenu or
-            self.showTree or self.showPrestigeDialog or self.showDiscoveries or self.book.open or self.plantMenu.open;
+            self.showTree or self.showPrestigeDialog or self.showDiscoveries or self.book.open;
     }
 
     fn canShowToast(self: *const @This()) bool {
@@ -506,6 +508,7 @@ pub const Game = struct {
     }
 
     fn footer(self: *const @This()) f32 {
+        if (self.plantMenu.brushActive()) return ui.plant_menu.layout(0, self.width, self.height).caption.y;
         return self.height - (if (self.compactHud) compact.dockSpace else 0);
     }
 
@@ -518,7 +521,6 @@ pub const Game = struct {
             self.showPauseMenu = false;
             self.showOptions = false;
             self.isPaused = false;
-            self.plantMenu.open = false;
             self.plantMenu.dropBrush();
             self.isDragging = false;
             self.showDiscoveries = true;
@@ -660,6 +662,13 @@ pub const Game = struct {
         self.waitForWorldRelease = input.confirmDown();
     }
 
+    /// A visitor's offer is on the market page. Everything else starts on Today.
+    fn openPaper(self: *@This()) void {
+        self.paper = if (newspaper.offer(&self.calendar) != null) .market else .today;
+        self.focusPaper = true;
+        self.isDragging = false;
+    }
+
     fn openOptions(self: *@This()) void {
         self.showOptions = true;
         ui.options.open();
@@ -750,8 +759,15 @@ pub const Game = struct {
                 return;
             }
         }
+        if ((pausedMenu or !self.inMenuContext()) and input.newspaperPressed()) {
+            if (pausedMenu) self.unpause();
+            self.openPaper();
+            input.consumeConfirm();
+            return;
+        }
         if (!self.inMenuContext()) {
             if (self.compactHud and rl.isKeyPressed(.q)) {
+                self.plantMenu.dropBrush();
                 self.dock.toggleShop();
                 self.isDragging = false;
                 return;
@@ -765,13 +781,6 @@ pub const Game = struct {
             if (input.cinematicPressed()) {
                 self.inspecting = false;
                 self.cinematic = true;
-                self.isDragging = false;
-                return;
-            }
-            if (input.newspaperPressed()) {
-                self.paper = .today;
-                input.consumeConfirm();
-                self.focusPaper = true;
                 self.isDragging = false;
                 return;
             }
@@ -790,9 +799,6 @@ pub const Game = struct {
                 return;
             } else if (self.showTree) {
                 if (!ui.tree_view.back()) self.showTree = false;
-                return;
-            } else if (self.plantMenu.open) {
-                self.plantMenu.open = false;
                 return;
             } else if (self.dock.shop) {
                 self.dock.dismiss();
@@ -840,20 +846,12 @@ pub const Game = struct {
         }
         // Block input when popup, pause menu, tree, or prestige dialog is open
         if (self.showPauseMenu or self.showTree or self.showPrestigeDialog or self.showDiscoveries) {
-            self.plantMenu.lastPaintX = -1;
-            self.plantMenu.lastPaintY = -1;
+            self.plantMenu.lift();
             self.plantMenu.waitForRelease = true;
             return;
         }
-        // The plant chooser owns the mouse while open (draw() handles it).
-        if (self.plantMenu.open) return;
-
-        if (ui.plant_menu.planningEnabled and (rl.isKeyPressed(.g) or rl.isKeyPressed(.p) or input.plantPressed())) {
-            self.isDragging = false;
-            // A HUD button, empty sky or the hive has no planting target.
-            // In that case select a brush without touching the meadow.
-            if (!rl.isKeyPressed(.g) and !input.pointerInUi()) self.tryOpenPlanterAtHover();
-            if (!self.plantMenu.open) self.plantMenu.openPalette();
+        if (rl.isKeyPressed(.g) or rl.isKeyPressed(.p) or input.plantPressed()) {
+            if (self.plantMenu.brushActive()) self.plantMenu.dropBrush() else self.takeBrush();
             return;
         }
         const mousePos = input.pointerPos();
@@ -907,37 +905,57 @@ pub const Game = struct {
             }
         }
 
-        if (ui.plant_menu.planningEnabled and self.plantMenu.brushActive()) {
+        const wheelMove = rl.getMouseWheelMove();
+        if (wheelMove != 0.0) self.grid.zoom(wheelMove * 0.3);
+
+        if (!self.plantMenu.brushActive() and rl.isKeyPressed(.e)) {
+            self.takeBrush();
+            self.plantMenu.pick(.eraser);
+            return;
+        }
+
+        if (self.plantMenu.brushActive()) {
             self.isDragging = false;
-            if (self.plantMenu.waitForRelease) {
-                if (!input.confirmDown()) self.plantMenu.waitForRelease = false;
-                return;
-            }
             if (rl.isMouseButtonPressed(.right)) {
                 self.plantMenu.dropBrush();
                 return;
             }
-            if (input.confirmPressed()) self.plantMenu.pickerPointer = null;
+            ui.plant_menu.handleKeys(&self.plantMenu, self.eraserLevel());
+            if (self.plantMenu.waitForRelease) {
+                if (!input.confirmDown()) self.plantMenu.waitForRelease = false;
+                return;
+            }
             const target = if (mouseInPanel) null else self.gardenTarget();
-            // A removed sprite can expose a second flower under a stationary
-            // pointer. Do not keep cutting through the stack on hold/release.
-            const moved = !self.plantMenu.remover or self.plantMenu.lastPaintX < 0 or
+            const drawing = self.plantMenu.lastPaintX >= 0;
+            // Removing a sprite can expose another flower under a pointer that
+            // never moved. Wait for a real move before taking the next one.
+            const moved = !drawing or !(self.plantMenu.erasing() or self.plantMenu.snapped) or
                 @abs(mousePos.x - self.lastMousePos.x) + @abs(mousePos.y - self.lastMousePos.y) >= 4;
             const released = input.confirmReleased();
-            if (moved and (input.confirmDown() or (released and self.plantMenu.lastPaintX >= 0))) {
+            if (moved and (input.confirmDown() or (released and drawing))) {
                 if (target) |tile| {
                     if (tile.x != self.plantMenu.lastPaintX or tile.y != self.plantMenu.lastPaintY) {
                         self.lastMousePos = mousePos;
+                        self.plantMenu.snapped = !std.meta.eql(tile, self.grid.getHoveredTile() orelse tile);
                         try self.paintGardenStroke(tile.x, tile.y);
                     }
                 }
             }
-            if (released or target == null) {
-                self.plantMenu.lastPaintX = -1;
-                self.plantMenu.lastPaintY = -1;
-            }
+            if (released or target == null) self.plantMenu.lift();
             try self.handleWorldShortcuts();
             return;
+        }
+
+        // Withered flowers go on the press, so clearing a patch is as fast
+        // as the player can click.
+        if (input.confirmPressed() and !mouseInPanel) {
+            if (self.gardenTarget()) |tile| {
+                if (self.clearWithered(tile.x, tile.y)) {
+                    self.isDragging = false;
+                    self.clearedAt = clock.time();
+                    return;
+                }
+            }
         }
 
         if (input.confirmPressed() and !mouseInPanel) {
@@ -966,11 +984,6 @@ pub const Game = struct {
             self.lastMousePos = mousePos;
         }
 
-        const wheelMove = rl.getMouseWheelMove();
-        if (wheelMove != 0.0) {
-            self.grid.zoom(wheelMove * 0.3);
-        }
-
         try self.handleWorldShortcuts();
     }
 
@@ -995,14 +1008,17 @@ pub const Game = struct {
             self.grid.zoom(zoom * 2.0 * rl.getFrameTime());
         }
 
-        const cycle = input.shoulderCycle();
-        if (cycle != 0) ui.action_hud.cycleBuyQty(cycle);
+        // While a brush is out these buttons belong to the tray.
+        if (!self.plantMenu.brushActive()) {
+            const cycle = input.shoulderCycle();
+            if (cycle != 0) ui.action_hud.cycleBuyQty(cycle);
 
-        // Quick buys: one bee per press, mapped by direction/number.
-        if (input.quickBuyPressed(.up)) try self.quickBuyBee(.buy_worker_bee);
-        if (input.quickBuyPressed(.left)) try self.quickBuyBee(.buy_swift_bee);
-        if (input.quickBuyPressed(.right)) try self.quickBuyBee(.buy_efficient_bee);
-        if (input.quickBuyPressed(.down)) try self.quickBuyBee(.buy_gardener_bee);
+            // Quick buys: one bee per press, mapped by direction/number.
+            if (input.quickBuyPressed(.up)) try self.quickBuyBee(.buy_worker_bee);
+            if (input.quickBuyPressed(.left)) try self.quickBuyBee(.buy_swift_bee);
+            if (input.quickBuyPressed(.right)) try self.quickBuyBee(.buy_efficient_bee);
+            if (input.quickBuyPressed(.down)) try self.quickBuyBee(.buy_gardener_bee);
+        }
 
         // Tile snap: over the grid, gentle stick flicks step tile-by-tile
         // (input.zig's step zone), a released stick settles on the tile
@@ -1187,114 +1203,78 @@ pub const Game = struct {
         }
         self.hiveClickStreak = 0;
 
-        // Rotten flower under the cursor: clear it so the cell can regrow,
-        // and pay a little honey for the chore (#72). Gardener sweeps
-        // (Composting / Cleanup Crew) get nothing: the treat is for the
-        // player's own click, and auto-clearing must never become income.
-        if (target) |tile| {
-            if (self.world.getFlowerAtGrid(tile.x, tile.y)) |flowerEntity| {
-                if (self.world.getFlowerGrowth(flowerEntity)) |growth| {
-                    if (growth.isRotten) {
-                        // A SUPER block is one entity, so one reward per block.
-                        const root = self.world.getGridPosition(flowerEntity).?.*;
-                        const shift: f32 = if (growth.isSuper) 0.5 else 0;
-                        lifespan_system.removeFlower(&self.world, flowerEntity) catch return;
-                        self.cachedFlowerCount = self.world.entityToFlowerGrowth.count();
-                        const reward = rotClearReward(self.resources.honeyPerSec);
-                        const before = self.resources.honey;
-                        self.resources.addHoney(reward);
-                        self.prestige.trackHoney(reward);
-                        self.stats.lifetimeHoney += reward;
-                        self.floatingTexts.clearFlower(root.x + shift, root.y + shift, self.resources.honey - before) catch {};
-                        self.audio.playCollect();
-                        return;
-                    }
-                }
-                if (ui.plant_menu.planningEnabled) self.tryOpenPlanterAtHover();
-                return; // Living flowers can be replanned without replacing them.
-            }
-            self.tryOpenPlanterAtHover();
-        }
+        // The clicks after a cleared flower are more clearing, not planting.
+        if (clock.time() - self.clearedAt < 1.2) return;
+        const tile = target orelse return;
+        if (!self.inMeadow(tile)) return;
+        // Pick up the flower that grows here, or the last one used.
+        if (self.world.getFlowerAtGrid(tile.x, tile.y)) |entity| {
+            const growth = self.world.getFlowerGrowth(entity) orelse return;
+            if (!patterns.isKnown(growth.flowerType)) return;
+            self.takeBrush();
+            self.plantMenu.pick(.{ .flower = growth.flowerType });
+        } else self.takeBrush();
     }
 
-    /// Open a cell-specific chooser. Occupied cells support plans,
-    /// while the hive and the sky are never valid targets.
-    fn tryOpenPlanterAtHover(self: *@This()) void {
-        const tile = self.gardenTarget() orelse return;
-        if (!ui.plant_menu.planningEnabled and self.world.hasFlowerAtGrid(tile.x, tile.y)) return;
-        const inBounds = tile.x >= 0 and tile.y >= 0 and tile.x < @as(i32, @intCast(self.gridWidth)) and tile.y < @as(i32, @intCast(self.gridHeight));
-        if (inBounds and !std.meta.eql(tile, self.hiveTile())) {
-            self.plantMenu.openAt(tile.x, tile.y);
-        }
+    fn inMeadow(self: *const @This(), tile: grid_mod.Tile) bool {
+        return tile.x >= 0 and tile.y >= 0 and tile.x < @as(i32, @intCast(self.gridWidth)) and tile.y < @as(i32, @intCast(self.gridHeight)) and
+            !std.meta.eql(tile, self.hiveTile());
     }
 
-    fn drawAndHandlePlantMenu(self: *@This()) !void {
-        const action = ui.plant_menu.draw(&self.plantMenu, .{
-            .screenWidth = self.width,
-            .screenHeight = self.height,
-            .gridOffset = self.grid.offset,
-            .gridScale = self.grid.scale,
-            .resources = &self.resources,
+    fn takeBrush(self: *@This()) void {
+        self.dock.dismiss();
+        self.isDragging = false;
+        self.plantMenu.open();
+    }
+
+    fn eraserLevel(self: *const @This()) u16 {
+        return self.upgradeTree.level(upgrade_tree.ERASER_ID);
+    }
+
+    fn witheredAt(self: *@This(), x: i32, y: i32) bool {
+        const entity = self.world.getFlowerAtGrid(x, y) orelse return false;
+        const growth = self.world.getFlowerGrowth(entity) orelse return false;
+        return growth.isRotten;
+    }
+
+    /// Clear a withered flower by hand. Its next flower stays planned.
+    fn clearWithered(self: *@This(), x: i32, y: i32) bool {
+        const erased = garden_tools.eraseAt(&self.world, self.gridWidth, self.gridHeight, x, y, .withered) catch return false;
+        if (erased != .withered) return false;
+        self.payForClearing(erased.withered);
+        return true;
+    }
+
+    /// A little honey for the chore (#72), once per SUPER block. Gardener
+    /// sweeps get nothing: auto-clearing must never become income.
+    fn payForClearing(self: *@This(), spot: garden_tools.Withered) void {
+        self.cachedFlowerCount = self.world.entityToFlowerGrowth.count();
+        const reward = rotClearReward(self.resources.honeyPerSec);
+        const before = self.resources.honey;
+        self.resources.addHoney(reward);
+        self.prestige.trackHoney(reward);
+        self.stats.lifetimeHoney += reward;
+        self.floatingTexts.clearFlower(spot.x, spot.y, self.resources.honey - before) catch {};
+        self.audio.playCollect();
+    }
+
+    fn drawTray(self: *@This()) void {
+        switch (ui.plant_menu.draw(&self.plantMenu, .{
+            .left = if (self.compactHud) 14 else 256,
+            .width = self.width,
+            .height = self.height,
+            .honey = self.resources.honey,
             .textures = &self.textures,
-            .occupied = !self.plantMenu.palette and self.world.hasFlowerAtGrid(self.plantMenu.tileX, self.plantMenu.tileY),
-            .removalUnlocked = self.upgradeTree.hasEffect(.flower_removal_unlock),
-        });
-        switch (action) {
-            .none => {},
-            .remove_flowers => {
-                if (!self.upgradeTree.hasEffect(.flower_removal_unlock)) return;
+            .eraserLevel = self.eraserLevel(),
+        })) {
+            .none, .picked => {},
+            .close => {
                 self.plantMenu.dropBrush();
-                self.plantMenu.waitForRelease = true;
-                self.plantMenu.remover = true;
-                self.plantMenu.open = false;
-                input.consumeConfirm();
-            },
-            .clear_here => {
-                meadow_plan.set(self.plantMenu.tileX, self.plantMenu.tileY, null);
-                self.plantMenu.dropBrush();
-                self.plantMenu.open = false;
                 self.waitForWorldRelease = true;
-                input.consumeConfirm();
             },
-            .erase => {
+            .recipe => |flower| {
                 self.plantMenu.dropBrush();
-                self.plantMenu.waitForRelease = true;
-                self.plantMenu.eraser = true;
-                self.plantMenu.brush = null;
-                self.plantMenu.open = false;
-            },
-            .close => self.plantMenu.open = false,
-            .plant => |flower| {
-                if (ui.plant_menu.planningEnabled) {
-                    self.plantMenu.waitForRelease = true;
-                    self.plantMenu.brush = flower;
-                    self.plantMenu.eraser = false;
-                    self.plantMenu.remover = false;
-                    if (self.plantMenu.palette) {
-                        self.plantMenu.pickerPointer = input.pointerPos();
-                        self.plantMenu.open = false;
-                        input.consumeConfirm();
-                        return;
-                    }
-                    const spends = self.resources.spendCount;
-                    try self.paintGardenCell(self.plantMenu.tileX, self.plantMenu.tileY);
-                    self.plantMenu.pickerPointer = input.pointerPos();
-                    self.plantMenu.receipt = .{ .x = self.plantMenu.tileX, .y = self.plantMenu.tileY, .flower = flower, .paid = self.resources.spendCount != spends, .until = clock.time() + 1.6 };
-                    self.plantMenu.open = false;
-                    input.consumeConfirm();
-                    return;
-                }
-                const cost = flower.stats().plantCost;
-                const x = self.plantMenu.tileX;
-                const y = self.plantMenu.tileY;
-                if (!self.world.hasFlowerAtGrid(x, y) and self.resources.spendHoney(cost)) {
-                    const honeyBefore = self.resources.honey + cost;
-                    _ = try spawners.spawnFlower(&self.world, &self.textures, flower, x, y);
-                    _ = try spawners.tryMergeSuperFlower(&self.world, x, y);
-                    self.cachedFlowerCount = self.world.entityToFlowerGrowth.count();
-                    try self.spawnSpendFeedback(honeyBefore);
-                }
-                self.plantMenu.open = false;
+                self.openBook(handbook.recipePage(flower));
             },
         }
     }
@@ -1311,26 +1291,44 @@ pub const Game = struct {
         if (x == (self.gridWidth - 1) / 2 and y == (self.gridHeight - 1) / 2) return;
         self.plantMenu.lastPaintX = x;
         self.plantMenu.lastPaintY = y;
-        if (self.plantMenu.remover) {
-            if (!self.upgradeTree.hasEffect(.flower_removal_unlock)) return;
-            if (try garden_tools.removeAt(&self.world, self.gridWidth, self.gridHeight, x, y)) self.audio.playShopBuy();
+        const flower = self.plantMenu.flower() orelse {
+            const power = self.plantMenu.power(self.eraserLevel());
+            // Anyone can clear a withered flower. Research adds the rest.
+            if (power == .plans and self.clearWithered(x, y)) return;
+            switch (try garden_tools.eraseAt(&self.world, self.gridWidth, self.gridHeight, x, y, power)) {
+                .nothing => {},
+                .withered => |spot| self.payForClearing(spot),
+                .living => {
+                    self.cachedFlowerCount = self.world.entityToFlowerGrowth.count();
+                    self.audio.playShopBuy();
+                },
+            }
             return;
-        }
-        if (self.plantMenu.eraser) {
-            meadow_plan.set(x, y, null);
-            return;
-        }
-        const flower = self.plantMenu.brush orelse return;
-        self.book.reveal(.hybrids);
+        };
         self.book.offer(.planting);
+        if (patterns.known.count() == patterns.starters.count() and meadow_plan.count() >= 4) self.book.offer(.hybrids);
+        // One stroke clears a withered flower and plants the next.
+        _ = self.clearWithered(x, y);
         meadow_plan.set(x, y, flower);
         const before = self.resources.honey;
         const cost = flower.stats().plantCost;
         if (meadow_plan.timing(self.world.hasFlowerAtGrid(x, y), before, cost) == .now and self.resources.spendHoney(cost)) {
             _ = try spawners.spawnFlower(&self.world, &self.textures, flower, x, y);
             _ = try spawners.tryMergeSuperFlower(&self.world, x, y);
-            if (!self.plantMenu.open) try self.spawnSpendFeedback(before);
+            self.cachedFlowerCount = self.world.entityToFlowerGrowth.count();
+            try self.spawnSpendFeedback(before);
         }
+    }
+
+    /// A species nobody had seen came up. Show it off and offer the brush.
+    fn drawNewFlower(self: *@This()) void {
+        const new = self.newFlower orelse return;
+        self.newFlowerAge += clock.frameTime();
+        if (meadow_overlay.drawDiscovery(&self.textures, new.flower, self.tileCenter(new.x, new.y), self.grid.scale, self.newFlowerAge, self.width)) {
+            self.takeBrush();
+            self.plantMenu.pick(.{ .flower = new.flower });
+            self.newFlower = null;
+        } else if (self.newFlowerAge > meadow_overlay.DISCOVERY_TIME) self.newFlower = null;
     }
 
     fn hiveTile(self: *const @This()) grid_mod.Tile {
@@ -1338,12 +1336,14 @@ pub const Game = struct {
     }
 
     fn gardenTarget(self: *@This()) ?grid_mod.Tile {
-        // Keep blueprint strokes and controller tile snapping precise.
-        if ((!self.plantMenu.brushActive() or self.plantMenu.remover) and
-            !(settings.cursorSnap and input.gamepadActive()))
-        {
-            if (render_system.pickFlower(&self.world, self.grid.offset, self.grid.scale, input.pointerPos(), @floatCast(clock.time()))) |tile| return tile;
-            if (!self.plantMenu.brushActive() and render_system.hitHive(input.pointerPos())) return self.hiveTile();
+        // Keep brush strokes and controller tile snapping precise.
+        if (!(settings.cursorSnap and input.gamepadActive())) {
+            const tool = &self.plantMenu;
+            if (render_system.pickFlower(&self.world, self.grid.offset, self.grid.scale, input.pointerPos(), @floatCast(clock.time()))) |tile| {
+                if (!tool.brushActive() or (tool.erasing() and self.eraserLevel() > 0) or
+                    (tool.lastPaintX < 0 and self.witheredAt(tile.x, tile.y))) return tile;
+            }
+            if (!tool.brushActive() and render_system.hitHive(input.pointerPos())) return self.hiveTile();
         }
         return self.grid.getHoveredTile();
     }
@@ -1379,38 +1379,35 @@ pub const Game = struct {
         meadow_overlay.drawGuestBubble(&self.guests, self.guestSpot(), self.grid.scale, self.guestNoticed, !greeting);
         // The guest is in front, so leave the flower behind it alone.
         if (self.guestHovered and greeting) return;
-        // Once the player aims again, the new preview owns this space.
-        if (self.plantMenu.suppressPreview(input.pointerPos())) {
-            if (self.plantMenu.receipt) |receipt| {
-                if (clock.time() < receipt.until) {
-                    meadow_overlay.drawReceipt(&self.grid, receipt.x, receipt.y, receipt.flower, receipt.paid, self.width);
-                }
-            }
-            return;
-        }
-        if (!input.pointerInUi()) {
-            if (self.gardenTarget()) |tile| {
-                meadow_overlay.drawClusterHighlight(&self.grid, adjacency.clusterIdAt(tile.x, tile.y));
-                if (self.plantMenu.brushActive()) {
-                    const cost = if (self.plantMenu.brush) |f| f.stats().plantCost else 0;
-                    meadow_overlay.drawBrushCursor(&self.grid, &self.textures, .{
-                        .brush = self.plantMenu.brush,
-                        .showCard = settings.flowerCards != .off,
-                        .eraser = self.plantMenu.eraser,
-                        .remover = self.plantMenu.remover,
-                        .x = tile.x,
-                        .y = tile.y,
-                        .valid = !(tile.x == (self.gridWidth - 1) / 2 and tile.y == (self.gridHeight - 1) / 2),
-                        .timing = meadow_plan.timing(self.world.hasFlowerAtGrid(tile.x, tile.y), self.resources.honey, cost),
-                        .cost = cost,
-                    }, self.width, @floatCast(rl.getTime()));
-                } else if (settings.flowerCards == .all) {
-                    self.hoverTile = tile;
-                    if (previous == null or !std.meta.eql(previous.?, tile)) self.hoverSince = clock.time();
-                    if (clock.time() - self.hoverSince >= 0.32) {
-                        if (meadow_overlay.drawFlower(&self.world, &self.textures, tile.x, tile.y)) self.book.offer(.wilt);
-                    }
-                }
+        if (input.pointerInUi()) return;
+        const tile = self.gardenTarget() orelse return;
+        meadow_overlay.drawClusterHighlight(&self.grid, adjacency.clusterIdAt(tile.x, tile.y));
+        if (self.plantMenu.brushActive()) {
+            const occupied = self.world.hasFlowerAtGrid(tile.x, tile.y);
+            const withered = self.witheredAt(tile.x, tile.y);
+            const cost = if (self.plantMenu.flower()) |f| f.stats().plantCost else 0;
+            const rested = self.plantMenu.restOn(tile.x, tile.y, clock.frameTime(), !input.confirmDown());
+            meadow_overlay.drawBrushCursor(&self.grid, &self.textures, .{
+                .brush = self.plantMenu.flower(),
+                .showCard = rested and settings.flowerCards != .off,
+                .x = tile.x,
+                .y = tile.y,
+                .valid = self.inMeadow(tile),
+                .hits = switch (self.plantMenu.power(self.eraserLevel())) {
+                    .plans => withered or meadow_plan.get(tile.x, tile.y) != null,
+                    .all => occupied or meadow_plan.get(tile.x, tile.y) != null,
+                    .living => occupied and !withered,
+                    .withered => withered,
+                },
+                .withered = withered,
+                .timing = meadow_plan.timing(occupied and !withered, self.resources.honey, cost),
+                .cost = cost,
+            }, self.width, @floatCast(rl.getTime()));
+        } else if (settings.flowerCards == .all or patterns.sproutAt(tile.x, tile.y) != null) {
+            self.hoverTile = tile;
+            if (previous == null or !std.meta.eql(previous.?, tile)) self.hoverSince = clock.time();
+            if (clock.time() - self.hoverSince >= 0.32) {
+                if (meadow_overlay.drawFlower(&self.world, &self.textures, tile.x, tile.y)) self.book.offer(.wilt);
             }
         }
     }
@@ -1462,11 +1459,9 @@ pub const Game = struct {
         try lifespan_system.update(&self.world, deltaTime);
         try flower_growth_system.update(&self.world, deltaTime, weather.growthFactor(self.sky.timeOfDay()) * self.broadcast.growthFactor() * queens.growth(self.prestige.queen), self.calendar.migration());
 
-        if (ui.plant_menu.planningEnabled) {
-            meadow_plan.width = self.gridWidth;
-            meadow_plan.height = self.gridHeight;
-            adjacency.refresh(&self.world, self.gridWidth, self.gridHeight);
-        }
+        meadow_plan.width = self.gridWidth;
+        meadow_plan.height = self.gridHeight;
+        adjacency.refresh(&self.world, self.gridWidth, self.gridHeight);
         var frameHoneyGain: f32 = 0;
         var deliveries: usize = 0;
         try bee_ai_system.update(.{
@@ -1487,10 +1482,12 @@ pub const Game = struct {
         });
         self.calendar.deliveries(deliveries);
         if (visible) challenge.record(deliveries);
-        try flower_spawning_system.update(&self.world, deltaTime, self.grid.offset, self.grid.scale, self.gridWidth, self.gridHeight, self.textures, &self.calendar);
-        if (self.calendar.notice > 0 and self.calendar.archive[0] == .hybrid) {
-            self.book.reveal(.hybrids);
-            self.book.offer(.hybrids);
+        try flower_spawning_system.update(&self.world, deltaTime, self.grid.offset, self.grid.scale, self.gridWidth, self.gridHeight, self.textures);
+        if (patterns.takeFound()) |new| {
+            self.calendar.log(.hybrid);
+            self.newFlower = new;
+            self.newFlowerAge = 0;
+            self.audio.playPrestige();
         }
 
         self.cachedBeeCount = @intCast(self.world.bees.total());
@@ -1555,9 +1552,10 @@ pub const Game = struct {
             self.floatingTexts.screenItems.clearRetainingCapacity();
         }
         if (self.book.open) {
-            switch (handbook_view.draw(&self.book, &self.textures, self.width, self.height, self.achievementTracker.unlockedCount(), achievements.COUNT, self.unreadDiscovery)) {
+            switch (handbook_view.draw(&self.book, &self.textures, self.width, self.height, self.resources.honey, self.achievementTracker.unlockedCount(), achievements.COUNT, self.unreadDiscovery)) {
                 .stay => {},
                 .close => self.closeBook(),
+                .hint => |flower| if (patterns.buyHint(flower, &self.resources)) self.audio.playShopBuy(),
                 .discoveries => {
                     self.book.open = false;
                     self.book.inDiscoveries = true;
@@ -1602,6 +1600,7 @@ pub const Game = struct {
 
                 const hiveCenter = self.tileCenter(tile.x, tile.y);
                 seasonal.visitors(&self.calendar, hiveCenter, self.grid.scale, self.textures.bee);
+                if (interactive) meadow_overlay.drawSprouts(&self.grid, @floatCast(clock.time()));
                 meadow_overlay.drawGuest(&self.guests, self.guestSpot(), self.grid.scale, self.sky.worldTint(), interactive and !self.inMenuContext(), self.guestNoticed and !self.plantMenu.brushActive());
                 if (interactive) self.floatingTexts.draw(self.grid.offset, self.grid.scale);
                 if (interactive and self.hiveClickStreak > 0 and clock.time() < self.hiveBuzzUntil and !self.inMenuContext()) {
@@ -1653,18 +1652,14 @@ pub const Game = struct {
                 .prestigeCostMul = self.prestige.costMul(),
                 .inputEnabled = !self.inMenuContext(),
                 .compact = self.compactHud,
-                .previewNews = self.dock.newsTime >= 0.38,
                 .busyFooter = self.achievementToasts.active() or self.introLeft > 0 or self.book.hint != null or self.grid.isPanned(),
             };
             if (sideCtx.inputEnabled) {
-                if (!self.compactHud and newspaper.launcher(self, ui.action_hud.statusWidth)) {
-                    self.focusPaper = true;
-                    self.paper = .today;
-                }
-                if (ui.action_hud.drawNews(sideCtx, phase, &self.broadcast)) self.focusFlower();
+                if (!self.compactHud and newspaper.launcher(self, ui.action_hud.statusWidth)) self.openPaper();
+                if (ui.action_hud.drawEvents(sideCtx, &self.broadcast)) self.focusFlower();
             }
 
-            if (ui.plant_menu.planningEnabled and !self.dock.shop) self.drawGardenTools();
+            if (!self.dock.shop) self.drawGardenTools();
             self.collectBox = null;
             if (sideCtx.inputEnabled) {
                 if (!self.dock.shop and self.introLeft <= 0 and !self.plantMenu.brushActive() and !self.achievementToasts.active() and !self.grid.isPanned() and !golden.active and self.broadcast.mode == .regular and self.broadcast.challenge.left <= 0) {
@@ -1672,7 +1667,7 @@ pub const Game = struct {
                     if (self.calendar.migration()) self.book.offer(.seasons);
                     if (handbook_view.tip(&self.book, self.width, self.footer() - 14, if (self.compactHud) 14 else 254, clock.frameTime())) |page| self.openBook(page);
                 }
-                if (!self.dock.shop and (self.plantMenu.brushActive() or !self.achievementToasts.active()) and meadow_overlay.guidance(self.width, self.footer(), &self.plantMenu, self.introLeft > 0, self.firstDelivery, self.grid.isPanned(), self.compactHud)) self.recenterHive();
+                if (!self.dock.shop and (self.plantMenu.brushActive() or !self.achievementToasts.active()) and meadow_overlay.guidance(self.width, self.footer(), self.introLeft > 0 and !self.plantMenu.brushActive(), self.firstDelivery, self.grid.isPanned(), self.compactHud)) self.recenterHive();
                 if (golden.active) self.collectBox = meadow_overlay.collectHint(self.tileCenter(golden.x, golden.y), self.grid.scale, self.width, self.height, self.resources.isAtCapacity());
             }
 
@@ -1684,21 +1679,17 @@ pub const Game = struct {
             }
 
             // Draw the floating action HUD (bee column, tree button, passives)
-            const sideAction = if (self.compactHud) self.dock.draw(sideCtx, &self.broadcast, self.plantMenu.brushActive(), self.unreadDiscovery) else ui.action_hud.draw(sideCtx);
+            const sideAction = if (self.compactHud) self.dock.draw(sideCtx, self.plantMenu.brushActive(), self.unreadDiscovery) else ui.action_hud.draw(sideCtx);
             switch (sideAction) {
                 .none => {},
                 .toggle_shop => self.dock.toggleShop(),
                 .open_garden => {
                     self.dock.dismiss();
                     self.isDragging = false;
-                    self.plantMenu.openPalette();
+                    self.takeBrush();
                 },
                 .open_book => self.openBook(self.book.hint orelse self.book.page),
-                .open_paper => {
-                    self.focusPaper = true;
-                    self.paper = .today;
-                    self.isDragging = false;
-                },
+                .open_paper => self.openPaper(),
                 .pause => self.pause(),
                 .open_tree => {
                     self.showTree = true;
@@ -1732,7 +1723,11 @@ pub const Game = struct {
                     }
                 },
             }
-            if (!self.inMenuContext()) self.floatingTexts.drawScreen();
+            if (!self.inMenuContext()) {
+                if (self.plantMenu.brushActive()) self.drawTray();
+                self.floatingTexts.drawScreen();
+                self.drawNewFlower();
+            }
         }
 
         if (self.showDiscoveries) {
@@ -1784,8 +1779,6 @@ pub const Game = struct {
             text.draw(rl.textFormat("sim %d", .{@as(c_int, @intCast(@min(self.world.bees.list.len, std.math.maxInt(c_int))))}), fpsX, 96, 20, rl.Color.white);
         }
 
-        if (self.plantMenu.open) try self.drawAndHandlePlantMenu();
-
         // Ascend flash: a pink wash that snaps in on prestige and fades out
         // over the fresh meadow (quadratic so it lingers briefly, then clears).
         if (self.prestigeFlash > 0) {
@@ -1814,6 +1807,10 @@ pub const Game = struct {
                         self.shouldExit = true;
                     },
                     .options => self.openOptions(),
+                    .newspaper => {
+                        self.unpause();
+                        self.openPaper();
+                    },
                     // The run stays loaded in memory, so Continue on the
                     // title resumes it; New Game wipes it as usual.
                     .title_screen => {
@@ -2010,6 +2007,7 @@ pub const Game = struct {
         self.prestige = .{ .drawSeed = @intCast(rl.getRandomValue(0, 1_000_000_000)) };
         self.calendar = .{};
         self.guests = .{};
+        patterns.reset();
         try self.resetRun();
         self.hasSavedGame = false;
         self.introLeft = 8;
@@ -2037,6 +2035,8 @@ pub const Game = struct {
         self.harvestSupers = 0;
         self.harvestCrew = @splat(0);
         meadow_plan.reset();
+        patterns.forget();
+        self.newFlower = null;
         adjacency.invalidate();
         self.plantMenu = .{};
         // Reset world: full teardown + respawn
@@ -2181,7 +2181,12 @@ pub const Game = struct {
         if (self.gridWidth + 2 > MAX_GRID_SIZE or self.gridHeight + 2 > MAX_GRID_SIZE) return;
         const oldOffset = self.grid.offset;
 
-        if (ui.plant_menu.planningEnabled) meadow_plan.shift(1, 1);
+        meadow_plan.shift(1, 1);
+        patterns.forget();
+        if (self.newFlower) |*new| {
+            new.x += 1;
+            new.y += 1;
+        }
         self.plantMenu.dropBrush();
         self.gridWidth += 2;
         self.gridHeight += 2;
@@ -2438,6 +2443,8 @@ pub const Game = struct {
                 }
             }
         }
+        data.species = patterns.mask();
+        data.recipe_hints = patterns.hints;
         return data;
     }
 
@@ -2469,6 +2476,7 @@ pub const Game = struct {
         settings.frameRate = std.enums.fromInt(settings.FrameRate, data.frame_rate) orelse .display;
         settings.lightEffects = data.light_effects;
         self.guests = .{ .visits = data.guests };
+        patterns.restore(data.species, data.recipe_hints);
         self.book.known = data.field_notes;
         self.book.seen = data.hints_seen;
         settings.flowerCards = std.enums.fromInt(settings.FlowerCards, data.flower_cards) orelse .all;
@@ -2653,10 +2661,8 @@ pub const Game = struct {
         spawners.superFlowersUnlocked = self.upgradeTree.hasEffect(.super_flower_unlock);
         if (self.prestige.hasUnlockedPrestige or self.stats.prestigeCount > 0) self.book.reveal(.jelly);
         if (spawners.superFlowersUnlocked or self.stats.superFlowersMerged > 0) self.book.reveal(.supers);
-        if (meadow_plan.count() > 0) self.book.reveal(.hybrids);
         if (self.calendar.reputation > 0) self.book.reveal(.visitors);
         for (self.calendar.archive) |event| {
-            if (event == .hybrid) self.book.reveal(.hybrids);
             if (event == .merchant or event == .queen) self.book.reveal(.visitors);
         }
         bee_ai_system.gardenerPlantChance = bee_ai_system.gardenerChanceForLevel(self.upgradeTree.level(upgrade_tree.GREEN_THUMB_ID));

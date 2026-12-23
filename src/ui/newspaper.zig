@@ -11,6 +11,10 @@ const guests = @import("../guests.zig");
 const guest_art = @import("../guest_art.zig");
 const calendar = @import("../almanac.zig");
 const reporters = @import("reporters.zig");
+const patterns = @import("../patterns.zig");
+const plant_menu = @import("plant_menu.zig");
+const weather = @import("../weather.zig");
+const Sky = @import("../sky.zig").Sky;
 const fmt = @import("../format.zig").formatShort;
 const R = rl.Rectangle.init;
 pub const Page = enum { today, market, garden, guests, stats, archive };
@@ -32,7 +36,32 @@ fn line(label: [:0]const u8, x: f32, y: f32, w: f32, size: i32, color: rl.Color)
     text.draw(label, @intFromFloat(x), @intFromFloat(y), s, color);
 }
 
+/// Something a visitor will give the player right now, or null. Only this
+/// brings the newspaper up on the meadow.
+pub fn offer(a: *const calendar.State) ?[:0]const u8 {
+    if (a.merchant() and !a.deal) return tr("Beetle Bazaar", "Bazar do Besouro");
+    if (a.queen() and !a.royal and a.order >= 20) return tr("Royal reward", "Prêmio real");
+    return null;
+}
+
+test "the newspaper only calls while a visitor has something left to give" {
+    var a = calendar.State{};
+    try std.testing.expect(offer(&a) == null);
+    a.seconds = 100;
+    try std.testing.expect(offer(&a) != null);
+    a.deal = true;
+    try std.testing.expect(offer(&a) == null);
+    a.seconds = 210;
+    try std.testing.expect(offer(&a) == null);
+    a.order = 20;
+    try std.testing.expect(offer(&a) != null);
+    a.royal = true;
+    try std.testing.expect(offer(&a) == null);
+}
+
+/// The same call for the expanded layout.
 pub fn launcher(game: anytype, statusWidth: f32) bool {
+    const call = offer(&game.calendar) orelse return false;
     const x = 20 + @min(440, @max(260, game.width * 0.48 - 20));
     const w = @min(196, game.width - x - statusWidth - 20);
     if (w < 52) return false;
@@ -41,15 +70,8 @@ pub fn launcher(game: anytype, statusWidth: f32) bool {
     input.registerHotspot(rect);
     const hot = rl.checkCollisionPointRec(input.pointerPos(), rect);
     rl.drawRectangleRounded(rect, 0.18, 4, if (hot) C.surface1 else C.mantle);
-    const a = &game.calendar;
-    line(if (w < 116) tr("News", "Jornal") else if (input.gamepadActive()) tr("News  [View]", "Jornal  [View]") else tr("Daily Buzz  [J]", "Jornal  [J]"), x + 9, 18, w - 18, 16, C.yellow);
-    const status = if (w < 116) (if (a.migration()) "+50%" else tr("Open", "Abrir")) else switch (liveAction(game.broadcast.mode == .vote, golden.active, game.resources.isAtCapacity())) {
-        .vote => tr("Vote now", "Vote agora"),
-        .flower => tr("Find flower", "Localizar flor"),
-        .full => tr("Storage full", "Armazém cheio"),
-        .none => if (a.migration()) tr("Butterflies +50%", "Borboletas +50%") else a.season().name(),
-    };
-    line(status, x + 9, 38, w - 18, 14, C.green);
+    line(if (w < 116) tr("Offer", "Oferta") else call, x + 9, 18, w - 18, 16, C.yellow);
+    line(if (input.gamepadActive()) tr("View  Open", "View  Abrir") else tr("J  Open", "J  Abrir"), x + 9, 38, w - 18, 14, C.green);
     if (hot and input.confirmPressed()) {
         input.consumeConfirm();
         return true;
@@ -64,6 +86,28 @@ fn button(a: *calendar.State, r: anytype, x: f32, y: f32, w: f32, label: [:0]con
 }
 
 pub const Result = enum { stay, close, find };
+
+/// Harmless rumours for the front page.
+fn gossip(n: u32) [:0]const u8 {
+    return switch (n % 6) {
+        0 => tr("Queen denies having a favorite worker. Again.", "Rainha nega ter operária favorita. De novo."),
+        1 => tr("Local daisy still undecided after losing last petal", "Margarida perde última pétala e segue em dúvida"),
+        2 => tr("Bees blame rush hour on one very slow butterfly", "Abelhas culpam borboleta pelo trânsito"),
+        3 => tr("Hive votes to keep the six-sided floor plan", "Colmeia vota por manter a planta hexagonal"),
+        4 => tr("Tulip wins best dressed without leaving bed", "Tulipa ganha prêmio de estilo sem sair do canteiro"),
+        else => tr("Forecast calls for a light dusting of yellow", "Previsão indica uma leve camada de amarelo"),
+    };
+}
+
+fn forecast(game: anytype) [:0]const u8 {
+    const phase = game.sky.timeOfDay();
+    const snow = game.calendar.season() == .winter;
+    if (weather.raining(phase)) return if (snow) tr("Snow now · Growth and pollen refill +25%", "Neve agora · Crescimento e pólen +25%") else tr("Rain now · Growth and pollen refill +25%", "Chuva agora · Crescimento e pólen +25%");
+    if (Sky.phaseOverride == null) if (weather.secondsLeft(phase, Sky.dayLengthOverride orelse Sky.DAY_LENGTH)) |secs| {
+        return rl.textFormat(if (snow) tr("Snow in %ds · It speeds up growth", "Neve em %ds · Acelera o crescimento") else tr("Rain in %ds · It speeds up growth", "Chuva em %ds · Acelera o crescimento"), .{@as(c_int, @intCast(secs))});
+    };
+    return tr("Clear skies · Rain speeds up growth", "Céu limpo · A chuva acelera o crescimento");
+}
 
 const Live = enum { none, vote, flower, full };
 
@@ -175,15 +219,17 @@ pub fn draw(game: anytype, page: *Page) Result {
             const headline = if (golden.active) tr("Bud Bloom · A rare bloom is calling!", "Flor Lima · Uma flor rara te espera!") else if (live == .vote) tr("Bea Buzz · The polls are open!", "Bia Zum · A votação começou!") else if (a.away >= 60) tr("The boss is back! Hide the tiny hammocks.", "A chefia voltou! Escondam as redes.") else if (a.migration()) tr("Butterflies take the scenic route", "Borboletas escolhem a rota panorâmica") else calendar.headline(a.archive[0] orelse @enumFromInt(@intFromEnum(a.season())));
             line(headline, l + 115, top + 6, content - 115, 22, C.text);
             const edition = if (a.away >= 60) rl.textFormat(tr("Away %lld min · Estimated +%s honey", "Ausência %lld min · Estimativa +%s mel"), .{ @as(c_longlong, @divTrunc(a.away, 60)), fmt(a.earned, &buf).ptr }) else rl.textFormat(tr("Season ends in %ds · Reputation %u", "Fim da estação em %ds · Reputação %u"), .{ seconds, a.reputation });
-            line(edition, l + 115, top + 45, content - 115, 17, C.subtext1);
+            line(edition, l + 115, top + 41, content - 115, 17, C.subtext1);
+            line(gossip(a.local() / 30), l + 115, top + 70, content - 115, 15, C.lavender);
             rl.drawRectangleRec(R(l, top + 103, content, 2), C.surface1);
             if (live != .none) {
                 const result = drawLive(game, live, l, top, content);
                 if (result != .stay) return result;
             } else {
-                line(tr("MEADOW REPORT", "BOLETIM DO CAMPO"), l, top + 124, content, 17, C.sky);
-                line(if (a.migration()) calendar.headline(.migration) else if (a.local() < 15) tr("Butterflies gathering at the gate", "Borboletas na entrada") else tr("Next migration starts 15s into the next season", "Próxima migração 15s após a troca de estação"), l, top + 155, content, 18, C.text);
-                line(if (a.merchant()) calendar.headline(.merchant) else if (a.queen()) calendar.headline(.queen) else tr("Beetle Bazaar at 95s · Royal visit at 205s", "Bazar aos 95s · Visita real aos 205s"), l, top + 190, content, 17, C.subtext1);
+                line(tr("MEADOW REPORT", "BOLETIM DO CAMPO"), l, top + 118, content, 17, C.sky);
+                line(forecast(game), l, top + 146, content, 17, C.text);
+                line(if (a.migration()) calendar.headline(.migration) else if (a.local() < 15) tr("Butterflies gathering at the gate", "Borboletas na entrada") else tr("Next migration starts 15s into the next season", "Próxima migração 15s após a troca de estação"), l, top + 174, content, 17, C.text);
+                line(if (a.merchant()) calendar.headline(.merchant) else if (a.queen()) calendar.headline(.queen) else tr("Beetle Bazaar at 95s · Royal visit at 205s", "Bazar aos 95s · Visita real aos 205s"), l, top + 202, content, 17, C.subtext1);
             }
             line(tr("NEIGHBORHOOD CONTRACT", "CONTRATO DA VIZINHANÇA"), l, top + 239, content, 17, C.green);
             line(rl.textFormat(tr("%d/20 deliveries · Earn one reputation each season", "%d/20 entregas · Ganhe reputação a cada estação"), .{@as(c_int, a.order)}), l, top + 268, content, 17, C.text);
@@ -218,18 +264,25 @@ pub fn draw(game: anytype, page: *Page) Result {
         },
         .garden => {
             for (0..8) |i| {
-                const f: @import("../textures.zig").Flowers = @enumFromInt(i);
+                const f = patterns.order[i];
                 const stats = f.stats();
                 const left = l + @as(f32, @floatFromInt(i % 2)) * (content + 8) / 2;
                 const row = top + @as(f32, @floatFromInt(i / 2)) * 76;
                 const cell = content / 2 - 4;
                 rl.drawRectangleRounded(R(left, row, cell, 69), 0.12, 4, C.surface0);
-                rl.drawTexturePro(game.textures.getFlowerTexture(f), R(128, 0, 32, 32), R(left + 4, row + 4, 58, 58), .{ .x = 0, .y = 0 }, 0, rl.Color.white);
-                line(@import("plant_menu.zig").flowerName(f), left + 67, row + 9, cell - 72, 17, C.yellow);
+                const known = patterns.isKnown(f);
+                if (known) plant_menu.drawBloom(&game.textures, f, left + 4, row + 4, 58, rl.Color.white) else {
+                    plant_menu.drawUnknown(&game.textures, f, left + 4, row + 4, 58);
+                    line("???", left + 67, row + 9, cell - 72, 17, C.subtext0);
+                    const r2 = patterns.recipeFor(f).?;
+                    line(rl.textFormat(tr("Grows in a %d x %d pattern", "Nasce em um padrão %d x %d"), .{ @as(c_int, @intCast(r2.width())), @as(c_int, @intCast(r2.height())) }), left + 67, row + 37, cell - 72, 14, C.text);
+                }
+                if (!known) continue;
+                line(plant_menu.flowerName(f), left + 67, row + 9, cell - 72, 17, C.yellow);
                 line(rl.textFormat(tr("%.0f honey · %.1fx pollen", "%.0f mel · %.1fx pólen"), .{ @as(f64, stats.plantCost), @as(f64, stats.pollenMul) }), left + 67, row + 37, cell - 72, 14, C.text);
             }
-            line(tr("Leave a gap between a rose and tulip for a pink tulip.", "Deixe um espaço entre rosa e tulipa para uma tulipa rosa."), l, top + 310, content, 15, C.green);
-            line(tr("Poppy + tulip can grow a red tulip. Plans take priority.", "Papoula + tulipa geram tulipa vermelha. Planos têm prioridade."), l, top + 337, content, 15, C.subtext1);
+            line(tr("Plant flowers in patterns and leave gaps to grow new kinds.", "Plante flores em padrões e deixe espaços para criar novas."), l, top + 310, content, 15, C.green);
+            line(if (input.gamepadActive()) tr("The handbook has hints. Start, then Y.", "O manual tem dicas. Start e depois Y.") else tr("The handbook has hints. Press F1.", "O manual tem dicas. Aperte F1."), l, top + 337, content, 15, C.subtext1);
         },
         .guests => drawGuestBook(&game.guests, l, top, content),
         .stats => {

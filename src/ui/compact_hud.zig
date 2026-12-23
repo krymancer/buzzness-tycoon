@@ -1,4 +1,5 @@
-//! The meadow keeps a small toolbar and a single newspaper entrance.
+//! The meadow keeps a small toolbar. The newspaper only asks for attention
+//! when a visitor has something on offer.
 //! Buying still goes through action_hud and the normal transaction handler.
 const std = @import("std");
 const paint_color = @import("../color.zig");
@@ -8,17 +9,18 @@ const text = @import("../text.zig");
 const tr = @import("../localization.zig").tr;
 const format = @import("../format.zig");
 const C = @import("../theme.zig").Ui;
-const tv = @import("../bee_tv.zig");
 const icons = @import("icons.zig");
 const art = @import("field_art.zig");
 const hud = @import("action_hud.zig");
 const reporters = @import("reporters.zig");
+const newspaper = @import("newspaper.zig");
 const R = rl.Rectangle.init;
 const V = rl.Vector2.init;
 
 const Tab = enum { bees, garden, research, manual };
 const tabs = std.enums.values(Tab);
 pub const dockSpace: f32 = 62;
+const offerWidth: f32 = 178;
 pub fn bar(w: f32, h: f32) rl.Rectangle {
     const width = @min(594, w - 28);
     return R(@round((w - width) / 2), h - 64, width, 50);
@@ -52,7 +54,6 @@ pub const State = struct {
     hover: ?Tab = null,
     hoverTime: f32 = 0,
     growTime: f32 = 0,
-    newsTime: f32 = 0,
 
     pub fn dismiss(self: *State) void {
         self.* = .{};
@@ -64,7 +65,7 @@ pub const State = struct {
         self.hoverTime = 0;
     }
 
-    pub fn draw(self: *State, ctx: hud.Context, broadcast: *const tv.State, painting: bool, unread: bool) hud.Action {
+    pub fn draw(self: *State, ctx: hud.Context, painting: bool, unread: bool) hud.Action {
         if (!ctx.inputEnabled) return .none;
         const dt = @min(0.1, rl.getFrameTime());
         const pad = input.gamepadActive();
@@ -81,10 +82,11 @@ pub const State = struct {
         var colony: u64 = 0;
         for (ctx.beeTypeCounts) |count| colony += count;
         const few = colony <= hud.FEW_BEES;
-        input.registerBlock(dock);
-        for (tabs, 0..) |tab, i| {
+        // The paint tray takes the dock's place while a brush is out.
+        if (!painting) input.registerBlock(dock);
+        if (!painting) for (tabs, 0..) |tab, i| {
             const box = R(dock.x + @round(pitch * @as(f32, @floatFromInt(i))), dock.y, pitch - 6, dock.height);
-            const selected = (self.shop and tab == .bees) or (painting and tab == .garden);
+            const selected = self.shop and tab == .bees;
             if (button(box, selected, colors[i])) action = switch (tab) {
                 .bees => .toggle_shop,
                 .garden => .open_garden,
@@ -128,13 +130,13 @@ pub const State = struct {
                 fit(v, right + 5, y - 7, badge - 9, 14, if (alarm) C.base else colors[i]);
             }
             fit(labels[i], left + 34, y - 8, labelWidth + 1, 17, colors[i]);
-        }
+        };
         self.hoverTime = if (hover != null and self.hover == hover) self.hoverTime + dt else 0;
         self.hover = hover;
         if (hover != null and self.hoverTime >= 0.42 and !self.shop and !painting and !ctx.busyFooter) {
             const help = switch (hover.?) {
                 .bees => if (pad) tr("D-pad · Hire    LB/RB · Qty", "Direcional · Comprar    LB/RB · Qtd.") else tr("Q · Shop    1-4 · Hire", "Q · Loja    1-4 · Comprar"),
-                .garden => if (pad) tr("X · Plant on tile", "X · Plantar na célula") else tr("P · Plant    G · Brushes", "P · Plantar    G · Pincéis"),
+                .garden => if (pad) tr("X · Paint flowers", "X · Pintar flores") else tr("G · Paint flowers    E · Eraser", "G · Pintar flores    E · Borracha"),
                 .research => if (pad) tr("Y · Research tree", "Y · Árvore de pesquisa") else tr("T · Research tree", "T · Árvore de pesquisa"),
                 .manual => if (pad) tr("Start then Y · Handbook", "Start e Y · Manual") else tr("F1 · Handbook    B · Discoveries", "F1 · Manual    B · Descobertas"),
             };
@@ -164,23 +166,16 @@ pub const State = struct {
         const pause = R(w - 56, 12, 44, 44);
         if (button(pause, false, C.text)) action = .pause;
         for ([_]f32{ 14, 25 }) |dx| rl.drawRectangleRec(R(pause.x + dx, 25, 6, 18), C.text);
-        const launch = R(w - 241, 12, 178, 44);
-        if (button(launch, false, C.yellow)) action = .open_paper;
-        const a = ctx.calendar;
-        const live = broadcast.mode == .vote or @import("../golden_flower.zig").active;
-        const host: reporters.Host = if (live) .bea else if (a.migration()) .polly else @enumFromInt(a.local() / 15 % 4);
-        reporters.draw(host, @intFromFloat(launch.x + 6), 16, 2, live);
-        const logo = if (pad) tr("News  [View]", "Jornal  [View]") else tr("Bee TV  [J]", "TV Abelha  [J]");
-        fit(logo, launch.x + 48, 17, 122, 15, C.yellow);
-        const next = if (broadcast.challenge.pending) broadcast.remaining - 120 else broadcast.remaining;
-        const preview = self.newsTime >= 0.38 and !live and broadcast.mode == .regular and broadcast.challenge.left <= 0;
-        const status = if (preview) rl.textFormat(if (broadcast.challenge.pending) tr("Run in %ds", "Meta em %ds") else tr("Vote in %ds", "Voto em %ds"), .{@as(c_int, @intFromFloat(@ceil(@max(0, next))))}) else if (live) tr("Live now", "Ao vivo") else if (a.migration()) tr("Pollen +50%", "Pólen +50%") else a.season().name();
-        // On narrow screens the cooldown borrows the second line instead
-        // of covering a live vote or a weather bulletin.
-        var sharedStatus = false;
-        self.newsTime = if (rl.checkCollisionPointRec(mouse, launch)) self.newsTime + dt else 0;
-        if (ctx.treeState.hasEffect(.growth_boost_unlock)) {
-            const grow = R(w - 292, 12, 44, 44);
+        const growing = ctx.treeState.hasEffect(.growth_boost_unlock);
+        if (newspaper.offer(ctx.calendar)) |line| {
+            const launch = R(w - 63 - offerWidth - (if (growing) @as(f32, 51) else 0), 12, offerWidth, 44);
+            if (button(launch, false, C.yellow)) action = .open_paper;
+            reporters.draw(if (ctx.calendar.merchant()) .bud else .bea, @intFromFloat(launch.x + 6), 16, 2, false);
+            fit(line, launch.x + 48, 17, offerWidth - 54, 15, C.yellow);
+            fit(if (pad) tr("View  Open", "View  Abrir") else tr("J  Open", "J  Abrir"), launch.x + 48, 36, offerWidth - 54, 13, C.green);
+        }
+        if (growing) {
+            const grow = R(w - 107, 12, 44, 44);
             input.registerBlock(grow);
             const ready = ctx.resources.canUseGrowthBoost();
             const center = V(grow.x + 22, 34);
@@ -193,17 +188,12 @@ pub const State = struct {
             if (self.growTime >= 0.32) {
                 const hint = if (ready) tr("Instant Grow · Ready", "Crescer · Pronto") else rl.textFormat(tr("Instant Grow · %.1fs", "Crescer · %.1fs"), .{ctx.resources.growthBoostCooldown});
                 const len: f32 = @floatFromInt(text.measure(hint, 14) + 18);
-                const tx = grow.x - len - 6;
-                if (tx > honeyWidth(w) + 12) {
-                    rl.drawRectangleRounded(R(tx, 19, len, 30), 0.25, 4, C.mantle);
-                    fit(hint, tx + 9, 27, len - 14, 14, C.green);
-                } else {
-                    sharedStatus = true;
-                    fit(hint, launch.x + 48, 36, 122, 13, C.green);
-                }
+                // Under the ring, clear of the honey bar and any offer.
+                const tx = w - len - 12;
+                rl.drawRectangleRounded(R(tx, 62, len, 30), 0.25, 4, C.mantle);
+                fit(hint, tx + 9, 70, len - 14, 14, C.green);
             }
         }
-        if (!sharedStatus) fit(status, launch.x + 48, 36, 122, 14, if (live) C.peach else C.green);
         if (self.shop) {
             self.rise = @min(1, self.rise + dt * 6);
             const slide = 12 * (1 - self.rise) * (1 - self.rise);

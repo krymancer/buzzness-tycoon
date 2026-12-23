@@ -11,6 +11,7 @@ const components = @import("ecs/components.zig");
 const Textures = @import("textures.zig").Textures;
 const Flowers = @import("textures.zig").Flowers;
 const Grid = @import("grid.zig").Grid;
+const patterns = @import("patterns.zig");
 
 /// Flower costs for planting (see components.FlowerType.stats).
 pub const FLOWER_COSTS = struct {
@@ -233,16 +234,14 @@ pub fn spawnBeehive(world: *World, textures: *const Textures, gridWidth: usize, 
     return beehiveEntity;
 }
 
-/// Spawn a random flower type at the specified grid position
+/// Spawn a wild flower of a species the player knows
 pub fn spawnRandomFlower(
     world: *World,
     textures: *const Textures,
     gridX: i32,
     gridY: i32,
 ) !u32 {
-    const flowerType: Flowers = @enumFromInt(rl.getRandomValue(0, Flowers.count - 1));
-
-    const entity = try spawnFlower(world, textures, flowerType, gridX, gridY);
+    const entity = try spawnFlower(world, textures, patterns.wild(world, gridX, gridY), gridX, gridY);
     _ = try tryMergeSuperFlower(world, gridX, gridY);
     return entity;
 }

@@ -205,7 +205,8 @@ pub const NODES = [_]Node{
 
     // Instant Grow: unlocks the click-a-flower growth boost (was always-on).
     .{ .id = 20, .name = "Instant Grow", .cost = 30, .prereqs = r_worker, .effect = .growth_boost_unlock, .col = 0, .row = 1 },
-    .{ .id = 40, .name = "Removal Brush", .cost = 250, .prereqs = r_worker, .effect = .flower_removal_unlock, .col = 1, .row = 1 },
+    // Level 1 erases any flower, level 2 adds the living / withered filter.
+    .{ .id = 40, .name = "Eraser", .cost = 250, .prereqs = r_worker, .effect = .flower_removal_unlock, .col = 1, .row = 1, .repeat = .{ .cost_growth = 4.8, .costs = &ERASER_COSTS, .max_level = 2 } },
     // Super Flowers: 2x2 same-type blocks merge into an 8x SUPER flower.
     .{ .id = 21, .name = "Super Flowers", .cost = 3500, .prereqs = &[_]Prereq{ .{ .id = 7 }, .{ .id = 10 } }, .effect = .super_flower_unlock, .col = 1, .row = 3 },
 };
@@ -220,7 +221,8 @@ pub const NODE_COUNT: usize = NODES.len - 1;
 
 pub const ROOT_ID: NodeId = 0;
 pub const STORAGE_ID: NodeId = 13;
-pub const REMOVAL_BRUSH_ID: NodeId = 40;
+pub const ERASER_ID: NodeId = 40;
+const ERASER_COSTS = [_]f32{ 250, 1200 };
 pub const AURA_ID: NodeId = 16;
 pub const PRESTIGE_ID: NodeId = 19;
 
@@ -708,14 +710,16 @@ test "prestige multiplier scales node prices but never storage" {
     try std.testing.expectEqual(storage.cost, s.nextCost(storage, 1.3));
 }
 
-test "removal brush is a one-time early unlock and survives tree level restoration" {
+test "the eraser takes two levels, opens early and keeps old purchases" {
     var state = State.init(std.testing.allocator);
     defer state.deinit();
-    const node = findNode(REMOVAL_BRUSH_ID).?;
-    try std.testing.expect(!state.hasEffect(.flower_removal_unlock));
-    try std.testing.expect(state.canBuy(node, 0));
+    const node = findNode(ERASER_ID).?;
+    try std.testing.expect(!state.hasEffect(.flower_removal_unlock) and state.canBuy(node, 0));
     try std.testing.expectEqual(@as(f32, 250), state.nextCost(node, 1));
-    try state.setLevel(REMOVAL_BRUSH_ID, 1);
-    try std.testing.expect(state.hasEffect(.flower_removal_unlock));
-    try std.testing.expect(!state.canBuy(node, 0));
+    // A save with the old one-shot brush already owns level one.
+    try state.setLevel(ERASER_ID, 1);
+    try std.testing.expect(state.hasEffect(.flower_removal_unlock) and state.canBuy(node, 0));
+    try std.testing.expectEqual(@as(f32, 1200), state.nextCost(node, 1));
+    try state.setLevel(ERASER_ID, 2);
+    try std.testing.expect(!state.canBuy(node, 0) and !state.canBuy(node, 9));
 }

@@ -2,10 +2,13 @@
 //! simulation gates. Old saves infer already discovered pages on load.
 const std = @import("std");
 const tr = @import("localization.zig").tr;
+const patterns = @import("patterns.zig");
+const Flower = @import("ecs/components.zig").FlowerType;
 
 pub const Chapter = enum {
     start,
     garden,
+    recipes,
     bees,
     honey,
     meadow,
@@ -16,6 +19,7 @@ pub const Chapter = enum {
         return switch (self) {
             .start => tr("First steps", "Primeiros passos"),
             .garden => tr("Gardening", "Jardinagem"),
+            .recipes => tr("New flowers", "Flores novas"),
             .bees => tr("The crew", "As abelhas"),
             .honey => tr("Honey & trade", "Mel e mercado"),
             .meadow => tr("The meadow", "O campo"),
@@ -38,8 +42,14 @@ pub const Page = enum {
     planting,
     wilt,
     clusters,
-    hybrids,
     supers,
+    hybrids,
+    dandelion,
+    pink_tulip,
+    poppy,
+    red_tulip,
+    hyacinth,
+    iris,
     roles,
     profiles,
     storage,
@@ -55,7 +65,8 @@ pub const Page = enum {
     pub fn chapter(self: Page) Chapter {
         return switch (self) {
             .loop, .camera => .start,
-            .planting, .wilt, .clusters, .hybrids, .supers => .garden,
+            .planting, .wilt, .clusters, .supers => .garden,
+            .hybrids, .dandelion, .pink_tulip, .poppy, .red_tulip, .hyacinth, .iris => .recipes,
             .roles, .profiles => .bees,
             .storage, .exchange, .visitors => .honey,
             .seasons, .weather, .television => .meadow,
@@ -64,9 +75,14 @@ pub const Page = enum {
         };
     }
 
+    /// The flower a pattern page is about.
+    pub fn flower(self: Page) ?Flower {
+        return if (self.chapter() == .recipes) std.meta.stringToEnum(Flower, @tagName(self)) else null;
+    }
+
+    // Bit 1 belonged to the old hybrid page. Do not reuse it.
     fn key(self: Page) u16 {
         return switch (self) {
-            .hybrids => 1,
             .supers => 2,
             .jelly => 4,
             .visitors => 8,
@@ -97,13 +113,29 @@ pub const Page = enum {
             .supers => tr("Plant four of a kind in a square for a SUPER.", "Quatro flores iguais em quadrado viram uma SUPER."),
             .research => tr("Select a locked cell to trace its path.", "Escolha um cadeado para ver o caminho."),
             .jelly => tr("Read the Royal Jelly notes before ascending.", "Leia sobre Geleia Real antes de ascender."),
-            .hybrids => tr("A new hybrid! Its recipe is in the book.", "Uma híbrida! A receita está no manual."),
+            .hybrids => tr("Flowers planted in patterns can grow new ones.", "Flores plantadas em padrões podem criar novas."),
             else => "",
         };
     }
 };
 
 pub const pages = std.enums.values(Page);
+
+/// Where the book talks about a flower. The starters share the introduction.
+pub fn recipePage(kind: Flower) Page {
+    return std.meta.stringToEnum(Page, @tagName(kind)) orelse .hybrids;
+}
+
+test "every pattern has its own page, in the order they can be found" {
+    var last: usize = @intFromEnum(Page.hybrids);
+    for (patterns.recipes) |r| {
+        const page = recipePage(r.flower);
+        try std.testing.expectEqual(r.flower, page.flower().?);
+        try std.testing.expectEqual(last + 1, @intFromEnum(page));
+        last += 1;
+    }
+    try std.testing.expect(recipePage(.rose) == .hybrids and Page.hybrids.flower() == null and Page.loop.flower() == null);
+}
 
 pub const State = struct {
     known: u16 = 0,

@@ -13,6 +13,7 @@ const lifespan_system = @import("lifespan_system.zig");
 const prestige_mod = @import("../../prestige.zig");
 const spawners = @import("../../spawners.zig");
 const meadow_plan = @import("../../meadow_plan.zig");
+const patterns = @import("../../patterns.zig");
 const adjacency = @import("../../adjacency.zig");
 const grid_mod = @import("../../grid.zig");
 const config = @import("../../config.zig");
@@ -631,15 +632,10 @@ fn handleSowTrip(ctx: UpdateCtx, beeAI: *components.BeeAI, position: *components
     beeAI.scatterTimer = @as(f32, @floatFromInt(rl.getRandomValue(4, 10))) / 10.0;
 }
 
-/// Plant a random flower on an empty cell (Seed Scouts trips and gardener
+/// Plant an empty cell with its plan, its pattern or something wild (Seed Scouts trips and gardener
 /// crossings both end here).
 fn plantFlower(world: *World, gridX: i32, gridY: i32, texturesRef: Textures) !void {
-    // A planned cell gets what the player laid out; anything else is luck.
-    const flowerType: Flowers = if (meadow_plan.get(gridX, gridY)) |planned|
-        spawners.flowerTypeToFlowers(planned)
-    else
-        @enumFromInt(rl.getRandomValue(0, Flowers.count - 1));
-
+    const flowerType = patterns.seed(world, gridX, gridY);
     const flowerTexture = texturesRef.getFlowerTexture(flowerType);
     const gridXf: f32 = @floatFromInt(gridX);
     const gridYf: f32 = @floatFromInt(gridY);
@@ -650,6 +646,7 @@ fn plantFlower(world: *World, gridX: i32, gridY: i32, texturesRef: Textures) !vo
     try world.addFlowerGrowth(flowerEntity, components.FlowerGrowth.init(textures.flowersToFlowerType(flowerType)));
     try world.addLifespan(flowerEntity, components.Lifespan.init(spawners.newFlowerLifespan(textures.flowersToFlowerType(flowerType))));
     world.registerFlowerAtGrid(gridX, gridY, flowerEntity);
+    patterns.grown(flowerType, gridX, gridY);
     _ = try spawners.tryMergeSuperFlower(world, gridX, gridY);
 }
 

@@ -17,31 +17,43 @@ The meadow is meant to be relaxing to leave running:
 
 ## First jar of honey
 
-The sprouts need a little sunshine. Wait for flowers to open and watch the bees fly home with pollen. Each delivery makes honey. Hire another worker or try **Research → Instant Grow** to bloom a sprout automatically. A bent brown flower has retired. Click its stem or flower head with the brush put away to clear the tile and collect a little honey if you have room.
+The sprouts need a little sunshine. Wait for flowers to open and watch the bees fly home with pollen. Each delivery makes honey. Hire another worker or try **Research → Instant Grow** to bloom a sprout automatically. A bent brown flower has retired. Click it to clear the tile and collect a little honey if you have room. Click as fast as you like.
 
-- **Bees** opens the shop. **Garden** lets you pick a brush for free. Point at a tile to see what will happen.
-- **Plant now** spends the displayed honey to start a sprout on empty soil. **Plant next** reserves a flower for free. A living rose keeps producing pollen until it wilts. Clear it by hand and the tulip you picked can grow in its place. If you are short on honey, empty soil also waits for free growth.
-- Put away the brush and hover with the mouse or controller to see the next bloom in the flower card. **Cancel next flower** leaves the current flower intact. **Clear entire tile** removes both.
+- **Bees** opens the shop. **Garden** opens the paint tray. Pick a flower, then click or drag across the meadow to plant it. Clicking an empty tile picks up your last flower, and clicking a living one picks up its kind.
+- On empty soil, planting costs the honey shown and starts a sprout. Over a living flower it is free and saves what grows there next. Over a wilted one it clears the tile, pays you for the chore and replants. If you are short on honey, empty soil waits for free growth.
+- The **Eraser** sits at the end of the tray. Without research it clears wilted flowers and plans. Level 1 in **Research** erases any flower. Level 2 lets you choose all, living or withered.
 - **Research** opens the honeycomb. Select a goal to see the paths leading to it and which levels are missing. The progress meter shows either the honey you need or the storage capacity the price requires.
-- **Book** opens the illustrated Beekeeper's Handbook. The seven chapters cover the first delivery, gardening, the crew, trading, seasons, research and Discoveries. Sealed pages explain how to open them. Temporary hints link to their own pages.
+- **Book** opens the illustrated Beekeeper's Handbook. The eight chapters cover the first delivery, gardening, new flowers, the crew, trading, seasons, research and Discoveries. Sealed pages explain how to open them. Temporary hints link to their own pages.
 - The compact toolbar is the default. **U** switches to the expanded shop and status panels. The game remembers the layout. The little dot on the book marks a new Discovery.
+
+## New flowers
+
+A new meadow knows only roses and tulips. The other six grow from patterns. Paint the right flowers in the right places, leave the gaps empty, and a sparkling gap may sprout something new. It then joins the paint tray for good.
+
+- Patterns run from 2 x 2 to 8 x 8 tiles and work in any direction. Later flowers need the earlier ones.
+- Flowers that seeded themselves count once you paint over them, which is free.
+- The handbook has a page for each flower. It starts as **???** with the size of the pattern. Pay honey for up to three hints, and the last one shows the whole pattern.
+- A finished pattern keeps growing its flower for free.
+- Discoveries and hints survive ascension and reset with New Game. Meadows saved before this update keep all eight flowers.
+
+![A pattern page with two hints](docs/daily-buzz/pattern-page.png)
 
 ## The Daily Buzz
 
-Open the newspaper with **J** or the **Bee TV** button at the top of the meadow. **Esc** or **J** closes it. The colony and the calendar continue while you read. **F6** starts a slow camera tour. Press **Space** to hold or resume the shot and **F6** again to return to your original view. Press **I** once to open a fixed bee card. Use **Previous** and **Next** or the left and right arrow keys to browse. **I** or **Esc** closes the card. Nicknames follow simulation slots and can change as bees come and go.
+Open the newspaper with **J**, from the pause menu, or with **View** on a controller. **Esc** or **J** closes it. The colony and the calendar continue while you read. **F6** starts a slow camera tour. Press **Space** to hold or resume the shot and **F6** again to return to your original view. Press **I** once to open a fixed bee card. Use **Previous** and **Next** or the left and right arrow keys to browse. **I** or **Esc** closes the card. Nicknames follow simulation slots and can change as bees come and go.
 
 Spring petals, summer sunshine, autumn leaves and winter snow rotate every five minutes of simulation. Each season has a little routine.
 
 | Seconds into the season | What's happening |
 | --- | --- |
 | 15–65 | Butterflies cross the meadow. Spent pollen refills 50% faster, stacking with showers and Super Bloom. |
-| 95–155 | The traveling beetle gives 20% off studio upgrades and sells a 15% honey bonus for 25 honey. |
+| 95–155 | The traveling beetle, announced beside the pause button, gives 20% off studio upgrades and sells a 15% honey bonus for 25 honey. |
 | 205–265 | Show the queen your completed neighborhood contract in Market for an extra reputation point and 10% more honey. |
 
 Twenty deliveries automatically complete the seasonal contract. The first three reputation points add cottages. Each of three studio levels adds 5% to deliveries. Studio and visitor bonuses add together, then multiply other boosts. Visitor bonuses expire at the end of the season. Ascending keeps reputation and resets the market, studio and calendar.
 
 - **Market** trades one optional stock in honey. Quotes follow a repeating cycle every 30 seconds. Hold up to ten shares, with no debt. Selling needs enough free storage and never counts as bee income.
-- **Flowers** illustrates eight varieties. Leave one unplanned cell between a tulip and a rose or poppy along either grid axis. Natural reseeding there yields a pink or red tulip respectively.
+- **Flowers** shows the eight kinds. The ones you have not found yet show only the size of their pattern.
 - **Colony** shows lifetime production and the last 60 seconds of income. **Archive** saves the eight most recent bulletins.
 - **Today** welcomes returning players after a minute away. A hive with bees earns an estimate of 10% of the last saved honey rate for up to one hour, limited by storage. No offline bee deaths or missed deadlines. The calendar resumes where you left it.
 
@@ -76,7 +88,7 @@ Small neighbours drop by when the garden suits them. A new guest says why it cam
 
 ## Bee TV
 
-Bea Buzz, Bud Bloom, Polly Pollen and weather reporter Misty report on the hive. Between stories, the compact HUD shows the season. Rest the pointer over Bee TV to preview the ticker and the next vote or delivery challenge. Forecasts, events and bulletins bring back the news strip automatically. Hover over the ticker to pause the headlines. Hover over the animated portrait or station logo to see the cast. Bea hosts viewer votes, Bud covers golden flowers, and Polly calls the Hive Challenge. After 45 seconds in the meadow, a viewer vote interrupts the broadcast. Pick one bonus within 25 seconds using the mouse or controller cursor.
+Bea Buzz, Bud Bloom, Polly Pollen and weather reporter Misty run the station. The meadow stays clear until something is on the clock: a vote, a boost, a challenge or a golden flower. Headlines, gossip and the forecast wait in the newspaper under **Today**. Bea hosts viewer votes, Bud covers golden flowers, and Polly calls the Hive Challenge. After 45 seconds in the meadow, a viewer vote opens at the top of the meadow. Pick one bonus within 25 seconds using the mouse or controller cursor.
 
 - **Honey Rush** gives 50% more honey per delivery for 20 seconds.
 - **Super Bloom** doubles growth and pollen refill for 20 seconds, stacking with rain.
@@ -93,7 +105,7 @@ Skipping a vote costs nothing. The next vote starts 150 meadow seconds after the
 
 In Options → Game → Flower cards, choose All (default), Planting (previews only), or Off (keep the price without the stats). Hover a flower to see its life, pollen supply and yield after placement bonuses. The preview excludes bee and lab multipliers. A planting brush previews the layout before planting. Gold tiles mark a connected group of three or more flowers of one kind.
 
-Bee TV scrolls hive news and tips below the honey meter. Its weather panel shows a 15-second forecast before each daily shower, then counts down the remaining rain time. Showers last 30 seconds on a normal five-minute day. During rain, growth and pollen replenishment are 25% faster. Storage adds two honey sheds and a second storey at level 5. Honey Doubler powers a windmill, Lab Aura adds a glass tower, and your first ascension unlocks a permanent crown. Each addition reflects its own upgrade, so rebuilding after ascension leaves the crown in place. Returning bees have short golden trails at close zoom, limited to 32 carriers and disabled above 512 simulated bees. Large swarms show a representative sample of up to 256–4,096 bees depending on zoom and window size. This only affects rendering.
+The **Today** page forecasts the next shower and counts down the rain. Showers last 30 seconds on a normal five-minute day. During rain, growth and pollen replenishment are 25% faster. Storage adds two honey sheds and a second storey at level 5. Honey Doubler powers a windmill, Lab Aura adds a glass tower, and your first ascension unlocks a permanent crown. Each addition reflects its own upgrade, so rebuilding after ascension leaves the crown in place. Returning bees have short golden trails at close zoom, limited to 32 carriers and disabled above 512 simulated bees. Large swarms show a representative sample of up to 256–4,096 bees depending on zoom and window size. This only affects rendering.
 
 ## Royal families
 
@@ -123,22 +135,22 @@ The new Steam rows append after the original 21. Register harvest_points and the
 - In the title screen, pause and Options, the **D-pad** or **left stick** moves between rows. **Left/right** changes a setting, **A** selects, **LB/RB** switches sections and **B** goes back.
 - **Start** pauses. Press **Y** in pause to read the handbook or **X** to switch HUD layouts. In the book, **LB/RB** changes chapters, **D-pad left/right** turns pages and **X** opens Discoveries. **B** retraces the way you came.
 - In the meadow, **Y** opens Research. Move between cells with the **D-pad**, zoom with **LT/RT**, pan with the **right stick** and recenter with **R3**. **A** selects under the cursor. **X** performs the action shown, which can buy a level or follow a missing requirement. **View** jumps to Prestige. **B** goes back.
-- **X** opens the flower picker on a tile. Over the toolbar or sky it opens the brush palette. Hold **A** to paint and press **B** to put the brush away. Press **A** on a wilted flower with the brush stowed to clear it.
+- **X** opens or closes the paint tray. **LB/RB** changes the flower, and holding **A** paints. With the eraser at level 2, **D-pad left/right** changes the filter. **B** puts the brush away. With no brush, press **A** on a wilted flower to clear it.
 - **View / Select** opens or closes The Daily Buzz. **LB / RB** cycle tabs, **D-pad** moves focus, **A** selects and **B** closes the paper. While reading, the D-pad moves through controls without hiring bees.
 - **L3** toggles bee inspection. Use **LB/RB** or **D-pad left/right** to browse bees. **B** or **L3** exits. **R3** toggles cinematic mode. **Y** holds or resumes the camera. **B** or **A** also restores the HUD.
 - Prefer to avoid stick clicks? Open **Daily Buzz → Colony** and select **Inspect bees** or **Cinematic** with **A**.
 - **View → Today** pauses the active vote or flower timer and focuses the event. For a vote, choose with **left/right** and press **A**. For a rare flower, press **A** to center the camera and cursor, release, then press **A** again to collect. If storage is full, use **RB** to open Market, spend honey, then **LB** to return.
-- Use the **left stick** or Deck right trackpad to point at Bee TV votes, the station logo or **Find**. Select with **A** or click the trackpad. The Bee TV button opens the paper.
+- Use the **left stick** or Deck right trackpad to point at votes or **Find**. Select with **A** or click the trackpad.
 
 ### Other shortcuts
 
 - **F1** opens the handbook. **Tab** changes chapters. Left and right turn pages. **B** opens Discoveries and **Esc** returns to the same page.
-- **Q** toggles the compact bee shop. **G** opens the garden palette. **P** opens the picker on the tile under the cursor.
-- **Mouse** — drag the meadow to pan, scroll to zoom, click an empty tile to plant or a wilted flower to clear it. Clearing by hand keeps the next flower. The Removal Brush cancels it too.
+- **Q** toggles the compact bee shop. **G** or **P** opens the paint tray. **1–8** pick a flower and **E** takes the eraser. Press **E** again to change its filter.
+- **Mouse** — drag the meadow to pan and scroll to zoom. Click a wilted flower to clear it, or an empty tile to start painting. Clearing by hand keeps the next flower. The eraser cancels it.
 - **H / Home** — recenter the hive at your current zoom. A button appears after panning or using Find.
-- **Esc / controller B** — put away the active planting brush. Reopen the tile picker to change or cancel the next flower.
-- **1–4 / D-pad** — hire Worker (up), Swift (left), Efficient (right) or Gardener (down) bees.
-- **Tab / LB / RB** — cycle the purchase quantity. Shift-click buys at least ten.
+- **Esc / controller B / right-click** — put the brush away.
+- **1–4 / D-pad** — with no brush in hand, hire Worker (up), Swift (left), Efficient (right) or Gardener (down) bees.
+- **Tab / LB / RB** — cycle the purchase quantity, or the flower while painting. Shift-click buys at least ten.
 - **T / Y** opens Research. On the Tree tab, click a cell or move with arrows, drag to pan, use the wheel or **+/−** to zoom and **Home** to recenter. Select a requirement to follow it. **Enter / X** performs the displayed action. **Esc / B** retraces your steps. **T / Y** closes the tree directly.
 - **Tab / LB / RB** switches research tabs. **Next up** keeps rows in place as prices change and appends new unlocks. Reopen the tab to sort by price. Scroll or use up/down to browse the list.
 - **Prestige** in Research shows the route to unlocking it or opens the Royal Shop and an ascension preview. On narrow screens switch between the two panels with **Tab / LB / RB**. Ascending asks for confirmation.

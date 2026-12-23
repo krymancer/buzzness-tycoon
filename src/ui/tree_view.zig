@@ -534,6 +534,12 @@ fn nodeStatus(ctx: TreeContext, node: *const upgrade_tree.Node, lvl: u16, buf: [
             if (maxed) return std.fmt.bufPrintZ(buf, "{s}: {d}%  ·  {s}", .{ now, lifespan_system.rotChanceForLevel(lvl), capHint(node) }) catch null;
             return std.fmt.bufPrintZ(buf, "{s}: {d}%  ·  {s}: {d}%", .{ now, lifespan_system.rotChanceForLevel(lvl), nxt, lifespan_system.rotChanceForLevel(lvl + 1) }) catch null;
         },
+        .flower_removal_unlock => {
+            const steps = [_][:0]const u8{ locale.tr("cancels plans", "cancela planos"), locale.tr("erases any flower", "tira qualquer flor"), locale.tr("erases what you pick", "tira o que você escolher") };
+            const cur = steps[@min(lvl, 2)];
+            if (maxed) return std.fmt.bufPrintZ(buf, "{s}: {s}", .{ now, cur }) catch null;
+            return std.fmt.bufPrintZ(buf, "{s}: {s}  ·  {s}: {s}", .{ now, cur, nxt, steps[@min(lvl + 1, 2)] }) catch null;
+        },
         .night_penalty_sub => {
             var b1: [24]u8 = undefined;
             var b2: [24]u8 = undefined;

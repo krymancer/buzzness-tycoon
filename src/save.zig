@@ -111,6 +111,10 @@ pub const Data = struct {
     flowers: std.ArrayList(Flower) = .empty,
     /// Planting plan cells (absent in older saves).
     plans: std.ArrayList(PlanCell) = .empty,
+    /// Flowers the player can plant (one bit each) and hints bought. Saves from
+    /// before patterns could plant everything, and still can.
+    species: u8 = 0xff,
+    recipe_hints: [@import("ecs/components.zig").FlowerType.count]u8 = @splat(0),
     /// Lifetime counters (`stat <api> <value>` lines) and unlocked
     /// achievements (`achievement <api>` lines). Both are profile-level:
     /// they survive prestige and New Game. Absent in older saves.
@@ -190,6 +194,9 @@ pub fn write(io: std.Io, save_path: []const u8, data: *const Data) !void {
     try writer.print("display {d} {d} {d}\n", .{ data.style, data.frame_rate, @intFromBool(data.light_effects) });
     try writer.writeAll("guests");
     for (data.guests) |visits| try writer.print(" {d}", .{visits});
+    try writer.writeAll("\n");
+    try writer.print("species {d}", .{data.species});
+    for (data.recipe_hints) |n| try writer.print(" {d}", .{n});
     try writer.writeAll("\n");
     try writer.print("cursor_snap {d}\n", .{@intFromBool(data.cursor_snap)});
     try writer.print("resources {d} {d} {d} {d} {d} {d} {d}\n", .{
@@ -334,6 +341,9 @@ pub fn read(allocator: std.mem.Allocator, io: std.Io, save_path: []const u8) !Da
         } else if (std.mem.eql(u8, key, "guests")) {
             // Stop at the end of the line so later builds can add guests.
             for (&data.guests) |*visits| visits.* = @min(guests.best, try parse(u8, tokens.next() orelse break));
+        } else if (std.mem.eql(u8, key, "species")) {
+            data.species = try parse(u8, tokens.next());
+            for (&data.recipe_hints) |*n| n.* = try parse(u8, tokens.next() orelse break);
         } else if (std.mem.eql(u8, key, "cursor_snap")) {
             data.cursor_snap = (try parse(u8, tokens.next())) != 0;
         } else if (std.mem.eql(u8, key, "resources")) {

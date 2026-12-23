@@ -111,7 +111,7 @@ pub fn main(init: std.process.Init) !void {
             .nightFactor = 0.0,
             .frameHoneyGain = &frameHoney,
         });
-        try flower_spawning_system.update(&world, DT, offset, scale, gridSize, gridSize, textures, null);
+        try flower_spawning_system.update(&world, DT, offset, scale, gridSize, gridSize, textures);
         try world.processDestroyQueue();
         honey += frameHoney;
     }

@@ -7,6 +7,7 @@ const book = @import("../handbook.zig");
 const Textures = @import("../textures.zig").Textures;
 const Flowers = @import("../textures.zig").Flowers;
 const icons = @import("icons.zig");
+const text = @import("../text.zig");
 const reporters = @import("reporters.zig");
 const C = @import("../theme.zig").CatppuccinMocha.Color;
 const clock = @import("../clock.zig");
@@ -24,6 +25,11 @@ fn bee(tex: *const Textures, x: f32, y: f32, s: f32, color: rl.Color) void {
 
 fn flower(tex: *const Textures, kind: Flowers, x: f32, y: f32, s: f32) void {
     sprite(tex.getFlowerTexture(kind), R(128, 0, 32, 32), x, y, s, rl.Color.white);
+}
+
+/// The outline of a flower nobody has seen.
+pub fn shadow(tex: *const Textures, kind: Flowers, x: f32, y: f32, s: f32) void {
+    sprite(tex.getFlowerTexture(kind), R(128, 0, 32, 32), x, y, s, ink);
 }
 
 pub fn tinyBook(x: f32, y: f32, s: f32) void {
@@ -53,6 +59,11 @@ pub fn tab(tex: *const Textures, chapter: book.Chapter, x: f32, y: f32, s: f32) 
     switch (chapter) {
         .start => sprite(tex.beehive, R(0, 0, 48, 48), x, y - 3 * s, 49 * s, rl.Color.white),
         .garden => flower(tex, .rose, x, y, 34 * s),
+        .recipes => {
+            shadow(tex, .poppy, x, y, 34 * s);
+            const mark = 14 * s;
+            text.draw("?", @intFromFloat(x - mark / 4), @intFromFloat(y - mark / 2), @intFromFloat(mark), C.yellow);
+        },
         .bees => bee(tex, x, y, 35 * s, rl.Color.white),
         .honey => icons.drawHoneyDropOutlined(x, y + 4 * s, 9 * s, C.yellow, ink),
         .meadow => butterfly(x, y, 1.35 * s, C.sky),
@@ -64,7 +75,7 @@ pub fn tab(tex: *const Textures, chapter: book.Chapter, x: f32, y: f32, s: f32) 
 pub fn host(chapter: book.Chapter) reporters.Host {
     return switch (chapter) {
         .meadow => .misty,
-        .garden => .bud,
+        .garden, .recipes => .bud,
         .bees, .honey => .polly,
         else => .bea,
     };
@@ -89,7 +100,7 @@ pub fn illustrate(tex: *const Textures, page: book.Page, r: rl.Rectangle, availa
     const color = switch (page.chapter()) {
         .meadow, .start => blue,
         .research, .discoveries, .honey => pink,
-        .garden, .bees => green,
+        .garden, .recipes, .bees => green,
     };
     rl.drawRectangleRounded(r, 0.14, 4, color);
     for (0..12) |i| {
@@ -121,14 +132,14 @@ pub fn illustrate(tex: *const Textures, page: book.Page, r: rl.Rectangle, availa
                 sprite(tex.beehive, R(0, 0, 48, 48), right, y - 9 * s, 98 * s, rl.Color.white);
             }
         },
-        .clusters, .hybrids, .supers => {
+        .clusters, .hybrids, .supers, .dandelion, .pink_tulip, .poppy, .red_tulip, .hyacinth, .iris => {
             if (page == .supers) {
                 for (0..4) |i| flower(tex, .rose, left + @as(f32, @floatFromInt(i % 2)) * 33 * s, y + (@as(f32, @floatFromInt(i / 2)) - 0.5) * 34 * s, 39 * s);
                 icons.drawArrow(x, y, 11 * s, .right, ink);
                 flower(tex, .rose, right - 12 * s, y, 88 * s);
             } else {
                 flower(tex, .rose, left, y, 78 * s);
-                flower(tex, if (page == .hybrids) .pink_tulip else .rose, x, y, 78 * s);
+                if (page == .hybrids) shadow(tex, .pink_tulip, x, y, 78 * s) else flower(tex, .rose, x, y, 78 * s);
                 flower(tex, if (page == .hybrids) .tulip else .rose, right, y, 78 * s);
                 if (page == .hybrids) {
                     icons.drawArrow(x - gap * 0.5, y, 8 * s, .right, ink);
