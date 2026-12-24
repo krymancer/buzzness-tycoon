@@ -7,8 +7,9 @@
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
-# Windowed dev size (BT_W/BT_H switch to an undecorated pinned window).
-dev_env := "BT_WINDOWED=1 BT_AUTOPLAY=1"
+# Windowed dev size (BT_W/BT_H switch to an undecorated pinned window), with
+# frame metrics logged to logs/.
+dev_env := "BT_WINDOWED=1 BT_AUTOPLAY=1 BT_METRICS=1"
 # Store-asset size, clean HUD.
 shot_env := "BT_WINDOWED=1 BT_W=1920 BT_H=1080 BT_HIDE_DEBUG=1 BT_AUTOPLAY=1"
 
