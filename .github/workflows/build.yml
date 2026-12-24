@@ -30,7 +30,7 @@ jobs:
           path: |
             ~/zig
             ~/.cache/zig
-          key: zig-${{ env.ZIG_VERSION }}-${{ github.job }}-${{ hashFiles('build.zig.zon') }}
+          key: zig-${{ env.ZIG_VERSION }}-${{ github.job }}-x11-${{ hashFiles('build.zig.zon') }}
           restore-keys: |
             zig-${{ env.ZIG_VERSION }}-${{ github.job }}-
 
@@ -45,10 +45,23 @@ jobs:
           echo "ZIG_GLOBAL_CACHE_DIR=$HOME/.cache/zig" >> "$GITHUB_ENV"
           echo "ZIG_LOCAL_CACHE_DIR=$HOME/.cache/zig/local" >> "$GITHUB_ENV"
 
-      - name: Install dependencies
+      # raylib needs six link stubs and their headers. Installing them with apt
+      # takes ~20s, so keep a copy in the cache above and only run apt on a miss.
+      - name: Install X11 and OpenGL headers
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libgl1-mesa-dev libglu1-mesa-dev xorg-dev
+          dev="$HOME/.cache/zig/x11-dev"
+          if [ ! -f "$dev/complete" ]; then
+            sudo apt-get update
+            sudo apt-get install -y libgl1-mesa-dev libglu1-mesa-dev xorg-dev
+            mkdir -p "$dev/include" "$dev/lib/x86_64-linux-gnu"
+            cp -rL /usr/include/X11 /usr/include/GL /usr/include/KHR "$dev/include/"
+            for lib in GL X11 Xrandr Xinerama Xi Xcursor; do
+              cp -L "/usr/lib/x86_64-linux-gnu/lib$lib.so" "$dev/lib/x86_64-linux-gnu/"
+            done
+            touch "$dev/complete"
+          else
+            sudo cp -r "$dev/include" "$dev/lib" /usr/
+          fi
 
       - name: Build
         # -Dcpu=baseline: without it Zig targets the CI runner's CPU (AVX-512),
