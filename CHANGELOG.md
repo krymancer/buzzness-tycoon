@@ -3,7 +3,7 @@
 ## 0.5.0 — The Daily Buzz (unreleased)
 
 - New games offer a short tour. Bea Buzz explains honey, planting, hiring, Research and the market one step at a time, with mouse, keyboard or controller. Skip a step, end it at any point, or quit and pick it up later. Options → Game turns the question off and can start the tour in any meadow.
-- Paint your garden. Pick a flower from the tray and click or drag to plant it. The old popup is gone. Clicking an empty tile picks up your last flower, and clicking a living flower picks up its kind.
+- Paint your garden. Pick a flower from the tray and click or drag to plant it. The old popup is gone. Brushes only come from the Garden button, G or X, so clicking around the meadow never starts planting. The expanded toolbar has a Garden button too.
 - Click wilted flowers as fast as you like to clear them, or paint straight over them to clear and replant in one stroke.
 - The Removal Brush is now the Eraser, with two levels. The first erases any flower. The second lets you choose all, living or withered. It clears wilted flowers before you buy it.
 - New games start with roses and tulips. Discover the other six flowers by painting patterns and leaving the gaps empty. The handbook shows ??? and the size of each pattern, and sells up to three hints for honey. Meadows saved before this update keep all eight flowers.

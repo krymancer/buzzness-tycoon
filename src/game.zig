@@ -137,8 +137,8 @@ pub const Game = struct {
     dock: compact.State = .{},
     unreadDiscovery: bool = false,
     plantMenu: ui.plant_menu.State,
-    /// When a withered flower was last cleared by hand.
-    clearedAt: f64 = -10,
+    /// The withered flower Bea is pointing at.
+    lessonFlower: ?grid_mod.Tile = null,
     /// The species just found in a pattern, while its card is up.
     newFlower: ?patterns.Found = null,
     newFlowerAge: f32 = 0,
@@ -710,27 +710,91 @@ pub const Game = struct {
         const live = golden.active or self.broadcast.challenge.left > 0 or self.broadcast.mode != .regular;
         // Under the honey bar and any live event. On a short window the
         // expanded bee shop reaches up there, so the card sits beside it.
-        const at = if (!self.compactHud and self.height < 700) rl.Vector2.init(252, 134) else rl.Vector2.init(12, if (live) 118 else 68);
-        self.lessonAction(ui.lesson_view.card(&self.lesson, self.width, at, self.compactHud));
+        const at = if (!self.compactHud and self.height < 740) rl.Vector2.init(252, 134) else rl.Vector2.init(12, if (live) 118 else 68);
+        self.lessonAction(ui.lesson_view.card(&self.lesson, self.width, at));
         const tab: usize = switch (self.lesson.step) {
             .welcome => return ui.lesson_view.point(rl.Rectangle.init(12, 12, if (self.compactHud) compact.honeyWidth(self.width) else @min(440, @max(260, self.width * 0.48 - 20)), 48)),
             .pick => 1,
             .hire => if (self.dock.shop) return else 0,
             .research => 2,
             .patterns => 3,
+            .withered => {
+                const tile = self.lessonFlower orelse return;
+                const spot = self.tileCenter(tile.x, tile.y);
+                const s = self.grid.scale;
+                return ui.lesson_view.point(rl.Rectangle.init(spot.x - 15 * s, spot.y - 26 * s, 30 * s, 34 * s));
+            },
             else => return,
         };
-        if (self.compactHud and !self.plantMenu.brushActive()) ui.lesson_view.point(compact.tabBox(self.width, self.height, tab));
+        if (self.compactHud) {
+            if (!self.plantMenu.brushActive()) ui.lesson_view.point(compact.tabBox(self.width, self.height, tab));
+        } else if (tab == 1) ui.lesson_view.point(ui.action_hud.gardenBox(self.height)) else if (tab == 2) ui.lesson_view.point(ui.action_hud.treeBox(self.height));
+    }
+
+    /// Whether the player can see and click this spot past Bea's card and the
+    /// toolbars.
+    fn inOpenMeadow(self: *const @This(), p: rl.Vector2) bool {
+        const left: f32 = if (self.compactHud) 30 else 270;
+        if (p.x < left or p.x > self.width - 30 or p.y < 100 or p.y > self.height - 100) return false;
+        return p.y > 330 or p.x > (if (self.compactHud) @as(f32, 480) else 710);
+    }
+
+    /// Bea needs a withered flower to talk about, and a new meadow rarely has
+    /// one. Use the closest in view, or let an open flower wither. It leaves
+    /// what the player planted alone when it can.
+    fn stageWithered(self: *@This()) !void {
+        if (self.lesson.step != .withered) {
+            self.lessonFlower = null;
+            return;
+        }
+        if (self.lessonFlower) |tile| if (self.witheredAt(tile.x, tile.y)) return;
+        self.lessonFlower = null;
+        const middle = rl.Vector2.init(self.width / 2, self.height / 2);
+        var best: ?u32 = null;
+        var bestScore = std.math.inf(f32);
+        var flowers = self.world.iterateFlowers();
+        while (flowers.next()) |entity| {
+            const growth = self.world.getFlowerGrowth(entity) orelse continue;
+            const pos = self.world.getGridPosition(entity) orelse continue;
+            if (growth.isSuper) continue;
+            const x: i32 = @intFromFloat(@floor(pos.x));
+            const y: i32 = @intFromFloat(@floor(pos.y));
+            const spot = self.tileCenter(x, y);
+            var score = std.math.hypot(spot.x - middle.x, spot.y - middle.y);
+            if (!self.inOpenMeadow(spot)) score += 1e6;
+            // Clear of the hive, so the ring points at one thing.
+            if (@max(@abs(x - self.hiveTile().x), @abs(y - self.hiveTile().y)) < 3) score += 5e3;
+            if (!growth.isRotten) {
+                score += 1e4;
+                if (meadow_plan.get(x, y) != null) score += 1e5;
+                if (growth.state < 4) score += 2e4;
+            }
+            if (score >= bestScore) continue;
+            bestScore = score;
+            best = entity;
+            self.lessonFlower = .{ .x = x, .y = y };
+        }
+        if (best == null) {
+            // Not a single flower: put one next to the hive.
+            const hive = self.hiveTile();
+            const spot: grid_mod.Tile = .{ .x = hive.x + 2, .y = hive.y + 1 };
+            if (self.world.hasFlowerAtGrid(spot.x, spot.y)) return;
+            best = try spawners.spawnFlower(&self.world, &self.textures, .rose, spot.x, spot.y);
+            self.cachedFlowerCount = self.world.entityToFlowerGrowth.count();
+            self.lessonFlower = spot;
+        }
+        const growth = self.world.getFlowerGrowth(best.?) orelse return;
+        const life = self.world.getLifespan(best.?) orelse return;
+        if (growth.isRotten) return;
+        growth.state = 4;
+        lifespan_system.rotFlower(&self.world, best.?, growth, life);
     }
 
     /// Enter, or A on the open meadow, moves on from something Bea says.
-    /// A on a withered flower still clears it.
     fn lessonConfirmed(self: *@This()) bool {
         if (!self.lesson.step.talk() or self.plantMenu.brushActive()) return false;
         if (rl.isKeyPressed(.enter) and !rl.isKeyDown(.left_alt)) return true;
-        if (!input.gamepadActive() or !input.confirmPressed() or input.pointerInUi() or self.waitForWorldRelease) return false;
-        const tile = self.gardenTarget() orelse return true;
-        return !self.witheredAt(tile.x, tile.y);
+        return input.gamepadActive() and input.confirmPressed() and !input.pointerInUi() and !self.waitForWorldRelease;
     }
 
     /// A visitor's offer is on the market page. Everything else starts on Today.
@@ -1029,7 +1093,6 @@ pub const Game = struct {
             if (self.gardenTarget()) |tile| {
                 if (self.clearWithered(tile.x, tile.y)) {
                     self.isDragging = false;
-                    self.clearedAt = clock.time();
                     return;
                 }
             }
@@ -1279,19 +1342,8 @@ pub const Game = struct {
             }
             return;
         }
+        // Tiles do nothing on their own. Brushes come from Garden, G or X.
         self.hiveClickStreak = 0;
-
-        // The clicks after a cleared flower are more clearing, not planting.
-        if (clock.time() - self.clearedAt < 1.2) return;
-        const tile = target orelse return;
-        if (!self.inMeadow(tile)) return;
-        // Pick up the flower that grows here, or the last one used.
-        if (self.world.getFlowerAtGrid(tile.x, tile.y)) |entity| {
-            const growth = self.world.getFlowerGrowth(entity) orelse return;
-            if (!patterns.isKnown(growth.flowerType)) return;
-            self.takeBrush();
-            self.plantMenu.pick(.{ .flower = growth.flowerType });
-        } else self.takeBrush();
     }
 
     fn inMeadow(self: *const @This(), tile: grid_mod.Tile) bool {
@@ -1502,6 +1554,7 @@ pub const Game = struct {
             .market = self.paper == .market,
             .book = self.book.open,
         }, clock.frameTime())) self.audio.playCollect();
+        if (!self.inMenuContext()) try self.stageWithered();
 
         // Skip game updates when paused
         if (self.isPaused or self.lesson.asking()) {
@@ -1781,7 +1834,9 @@ pub const Game = struct {
                 .open_garden => {
                     self.dock.dismiss();
                     self.isDragging = false;
-                    self.takeBrush();
+                    // The expanded column keeps its button while painting.
+                    if (self.plantMenu.brushActive()) self.plantMenu.dropBrush() else self.takeBrush();
+                    self.waitForWorldRelease = true;
                 },
                 .open_book => self.openBook(self.book.hint orelse self.book.page),
                 .open_paper => self.openPaper(),

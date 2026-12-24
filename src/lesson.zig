@@ -38,7 +38,7 @@ pub const Step = enum(u8) {
 
     /// Steps that only need reading.
     pub fn talk(self: Step) bool {
-        return self == .welcome or self == .withered or self == .patterns;
+        return self == .welcome or self == .patterns;
     }
 };
 

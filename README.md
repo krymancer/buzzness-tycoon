@@ -21,7 +21,7 @@ A new game asks if you want a tour. Bea Buzz walks you through planting, hiring,
 
 The sprouts need a little sunshine. Wait for flowers to open and watch the bees fly home with pollen. Each delivery makes honey. Hire another worker or try **Research → Instant Grow** to bloom a sprout automatically. A bent brown flower has retired. Click it to clear the tile and collect a little honey if you have room. Click as fast as you like.
 
-- **Bees** opens the shop. **Garden** opens the paint tray. Pick a flower, then click or drag across the meadow to plant it. Clicking an empty tile picks up your last flower, and clicking a living one picks up its kind.
+- **Bees** opens the shop. **Garden** opens the paint tray with your last flower. Pick another if you like, then click or drag across the meadow to plant. Without a brush, clicking a tile only clears a withered flower.
 - On empty soil, planting costs the honey shown and starts a sprout. Over a living flower it is free and saves what grows there next. Over a wilted one it clears the tile, pays you for the chore and replants. If you are short on honey, empty soil waits for free growth.
 - The **Eraser** sits at the end of the tray. Without research it clears wilted flowers and plans. Level 1 in **Research** erases any flower. Level 2 lets you choose all, living or withered.
 - **Research** opens the honeycomb. Select a goal to see the paths leading to it and which levels are missing. The progress meter shows either the honey you need or the storage capacity the price requires.
@@ -148,7 +148,7 @@ The new Steam rows append after the original 21. Register harvest_points and the
 
 - **F1** opens the handbook. **Tab** changes chapters. Left and right turn pages. **B** opens Discoveries and **Esc** returns to the same page.
 - **Q** toggles the compact bee shop. **G** or **P** opens the paint tray. **1–8** pick a flower and **E** takes the eraser. Press **E** again to change its filter.
-- **Mouse** — drag the meadow to pan and scroll to zoom. Click a wilted flower to clear it, or an empty tile to start painting. Clearing by hand keeps the next flower. The eraser cancels it.
+- **Mouse** — drag the meadow to pan and scroll to zoom. Click a wilted flower to clear it. Clearing by hand keeps the next flower. The eraser cancels it.
 - **H / Home** — recenter the hive at your current zoom. A button appears after panning or using Find.
 - **Esc / controller B / right-click** — put the brush away.
 - **1–4 / D-pad** — with no brush in hand, hire Worker (up), Swift (left), Efficient (right) or Gardener (down) bees.

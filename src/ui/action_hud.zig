@@ -4,7 +4,7 @@
 //! - Bottom-left: boxed vertical bee purchases. Each
 //!   row preserves its d-pad direction; the quantity button shows and
 //!   cycles the buy quantity (x1/x10/x25, also LB/RB).
-//! - Below the bees: boxed upgrade-tree button (Y / T).
+//! - Below the bees: the paint tray (X / G) and the upgrade tree (Y / T).
 //! - Top-right: Instant Grow, Prestige and Discoveries.
 //!
 //! Every element registers an input block region so clicks on it never fall
@@ -19,6 +19,7 @@ const theme = @import("../theme.zig");
 const format = @import("../format.zig");
 const locale = @import("../localization.zig");
 const icons = @import("icons.zig");
+const art = @import("field_art.zig");
 const prompt_icons = @import("prompt_icons.zig");
 const input = @import("../input.zig");
 const spawners = @import("../spawners.zig");
@@ -183,6 +184,7 @@ const SlotSpec = struct {
 pub fn draw(ctx: Context) Action {
     var action = drawShop(ctx, MARGIN, 0);
     const mouse = input.pointerPos();
+    drawGardenButton(ctx, mouse, &action);
     drawTreeButton(ctx, mouse, &action);
     drawPassives(ctx, mouse, &action);
     return action;
@@ -197,17 +199,22 @@ pub fn drawShop(ctx: Context, left: f32, slide: f32) Action {
     return action;
 }
 
-fn shopHeight(rows: usize, screenH: f32) f32 {
+/// Room under the shop: the toolbar, or the Garden and Research buttons.
+fn shopFoot(compact: bool) f32 {
+    return MARGIN + 62 + (if (compact) @as(f32, 0) else GARDEN_H + 8);
+}
+
+fn shopHeight(rows: usize, screenH: f32, compact: bool) f32 {
     const count: f32 = @floatFromInt(rows);
-    return std.math.clamp(screenH - MARGIN - 62 - 152, 96 + 48 * count, 96 + 56 * count);
+    return std.math.clamp(screenH - shopFoot(compact) - 152, 96 + 48 * count, 96 + 56 * count);
 }
 
 test "shop grows with available roles and clears the live vote" {
-    try std.testing.expectEqual(@as(f32, 152), shopHeight(1, 800));
+    try std.testing.expectEqual(@as(f32, 152), shopHeight(1, 800, false));
     for (1..5) |rows| {
-        for ([_]f32{ 520, 600, 800 }) |h| {
-            try std.testing.expect(h - MARGIN - 62 - shopHeight(rows, h) >= 144);
-        }
+        for ([_]f32{ 600, 800 }) |h| for ([_]bool{ false, true }) |compact| {
+            try std.testing.expect(h - shopFoot(compact) - shopHeight(rows, h, compact) >= 144);
+        };
     }
 }
 
@@ -225,9 +232,9 @@ fn drawBeeColumn(ctx: Context, mouse: rl.Vector2, out: *Action, ox: f32, slide: 
     const names = [_][:0]const u8{ locale.tr("Worker", "Operária"), locale.tr("Swift", "Veloz"), locale.tr("Efficient", "Eficiente"), locale.tr("Gardener", "Jardineira") };
     var rows: usize = 0;
     for (specs) |spec| rows += @intFromBool(spec.unlocked);
-    const panelH = shopHeight(rows, ctx.screenHeight);
+    const panelH = shopHeight(rows, ctx.screenHeight, ctx.compact);
     const pitch = (panelH - 96) / @as(f32, @floatFromInt(rows));
-    const oy = ctx.screenHeight - MARGIN - 62 - panelH + slide;
+    const oy = ctx.screenHeight - shopFoot(ctx.compact) - panelH + slide;
     const panel = rl.Rectangle.init(ox, oy, 228, panelH);
     input.registerBlock(panel);
     rl.drawRectangleRounded(panel, 0.08, 6, withAlpha(C.mantle, 235));
@@ -288,9 +295,38 @@ fn drawBeeColumn(ctx: Context, mouse: rl.Vector2, out: *Action, ox: f32, slide: 
     } else hoverSlot = null;
 }
 
+const GARDEN_H: f32 = 42;
+
+/// Where the expanded column keeps its buttons, for the guided tour.
+pub fn gardenBox(screenH: f32) rl.Rectangle {
+    return rl.Rectangle.init(MARGIN, screenH - MARGIN - 60 - GARDEN_H, 228, GARDEN_H);
+}
+pub fn treeBox(screenH: f32) rl.Rectangle {
+    return rl.Rectangle.init(MARGIN, screenH - MARGIN - 52, 228, 52);
+}
+
+fn drawGardenButton(ctx: Context, mouse: rl.Vector2, out: *Action) void {
+    const C = theme.Ui;
+    const rect = gardenBox(ctx.screenHeight);
+    input.registerBlock(rect);
+    if (ctx.inputEnabled) input.registerHotspot(rect);
+    const hovered = ctx.inputEnabled and rl.checkCollisionPointRec(mouse, rect);
+    rl.drawRectangleRounded(rect, 0.15, 6, if (hovered) C.surface1 else C.mantle);
+    rl.drawRectangleRoundedLinesEx(rect, 0.15, 6, 1, if (hovered) C.green else C.surface1);
+    if (input.gamepadActive()) prompt_icons.draw(.pad_x, rect.x + 8, rect.y + 7, 28) else {
+        art.tab(ctx.textures, .garden, rect.x + 22, rect.y + 21, 1);
+        text.draw("G", @intFromFloat(rect.x + rect.width - 24), @intFromFloat(rect.y + 13), 16, C.subtext0);
+    }
+    text.draw(locale.tr("Garden", "Jardim"), @intFromFloat(rect.x + 42), @intFromFloat(rect.y + 12), 20, C.green);
+    if (hovered and input.confirmPressed()) {
+        input.consumeConfirm();
+        out.* = .open_garden;
+    }
+}
+
 fn drawTreeButton(ctx: Context, mouse: rl.Vector2, out: *Action) void {
     const C = theme.Ui;
-    const rect = rl.Rectangle.init(MARGIN, ctx.screenHeight - MARGIN - 52, 228, 52);
+    const rect = treeBox(ctx.screenHeight);
     input.registerBlock(rect);
     if (ctx.inputEnabled) input.registerHotspot(rect);
     const hovered = ctx.inputEnabled and rl.checkCollisionPointRec(mouse, rect);

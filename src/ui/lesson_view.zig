@@ -27,23 +27,20 @@ pub const Action = enum { none, next, end };
 
 /// {key} stands for the button on the device in use, {cost} for the price of
 /// a worker, which goes up with every ascension.
-fn line(step: lesson.Step, pad: bool, compact: bool) [:0]const u8 {
+fn line(step: lesson.Step, pad: bool) [:0]const u8 {
     return switch (step) {
         .off, .ask => "",
         .welcome => tr("Bees carry pollen from open flowers to the hive. Each delivery turns into honey, shown at the top left.", "As abelhas coletam pólen das flores abertas e levam para a colmeia. Cada entrega vira mel, marcado no alto à esquerda."),
-        .pick => if (compact)
-            tr("Press {key} to take out the flower brush so you can plant. The Garden button does the same.", "Aperte {key} para pegar o pincel de flores e começar a plantar. O botão Jardim faz a mesma coisa.")
-        else
-            tr("Press {key} to take out the flower brush so you can plant.", "Aperte {key} para pegar o pincel de flores e começar a plantar."),
+        .pick => tr("Press {key} to take out the flower brush so you can plant. The Garden button does the same.", "Aperte {key} para pegar o pincel de flores e começar a plantar. O botão Jardim faz a mesma coisa."),
         .paint => if (pad)
             tr("Hold A over empty tiles to plant three flowers. A rose costs 10 honey, giving the bees more pollen.", "Segure A sobre espaços vazios para plantar três flores. Cada rosa custa 10 de mel e dá mais pólen às abelhas.")
         else
             tr("Click or drag over empty tiles to plant three flowers. A rose costs 10 honey, giving the bees more pollen.", "Clique ou arraste em espaços vazios para plantar três flores. Cada rosa custa 10 de mel e dá mais pólen às abelhas."),
         .putaway => tr("Press {key} to put the brush away. Then you can move around the meadow and use everything else.", "Aperte {key} para guardar o pincel. Assim você volta a circular pelo campo e usar todo o resto."),
         .withered => if (pad)
-            tr("Flowers don't last. Point at a withered brown one and press A to clear it, free the tile and get a little honey.", "Flores não duram. Aponte para uma flor murcha e marrom e aperte A para limpar, liberar o espaço e ganhar um pouco de mel.")
+            tr("Flowers don't last. Point at the withered brown one and press A to clear it, free the tile and get a little honey.", "Flores não duram. Aponte para a flor murcha e marrom e aperte A para limpar, liberar o espaço e ganhar um pouco de mel.")
         else
-            tr("Flowers don't last forever. Click a withered brown one to clear it, free the tile and get a little honey.", "Flores não duram para sempre. Clique numa flor murcha e marrom para limpar, liberar o espaço e ganhar um pouco de mel."),
+            tr("Flowers don't last forever. Click the withered brown one to clear it, free the tile and get a little honey.", "Flores não duram para sempre. Clique na flor murcha e marrom para limpar, liberar o espaço e ganhar um pouco de mel."),
         .hire => tr("Bees live one or two minutes, so hiring never really stops. Press {key} to hire a worker for {cost} honey.", "Abelhas vivem só um ou dois minutos, então precisa repor sempre. Aperte {key} para contratar uma operária por {cost} de mel."),
         .research => tr("Press {key} to open Research. That's where honey buys upgrades for the meadow.", "Aperte {key} para abrir a Pesquisa. É lá que você usa mel para comprar melhorias para o campo."),
         .tree => tr("Storage holds more honey; Honey Doubler doubles what each delivery earns. Look around, then close with {key}.", "O Armazém guarda mais mel e o Duplicador de Mel dobra o ganho de cada entrega. Dê uma olhada e feche com {key}."),
@@ -73,11 +70,11 @@ fn fill(template: []const u8, mark: []const u8, value: []const u8, buf: []u8) []
 
 const Said = struct { key: [384]u8 = undefined, cost: [384]u8 = undefined };
 
-fn say(step: lesson.Step, compact: bool, buf: *Said) []const u8 {
+fn say(step: lesson.Step, buf: *Said) []const u8 {
     const pad = input.gamepadActive();
     var price: [32]u8 = undefined;
     const cost = format.formatShort(spawners.BEE_TYPE_COSTS.get(.worker), &price);
-    return fill(fill(line(step, pad, compact), "{key}", button(step, pad), &buf.key), "{cost}", cost, &buf.cost);
+    return fill(fill(line(step, pad), "{key}", button(step, pad), &buf.key), "{cost}", cost, &buf.cost);
 }
 
 test "the button name lands in the sentence" {
@@ -89,19 +86,19 @@ test "the button name lands in the sentence" {
 test "every step has something to say and names its button on both devices" {
     for (std.enums.values(lesson.Step)) |step| {
         if (step == .off or step == .ask) continue;
-        for ([_]bool{ false, true }) |pad| for ([_]bool{ false, true }) |compact| {
-            const said = line(step, pad, compact);
+        for ([_]bool{ false, true }) |pad| {
+            const said = line(step, pad);
             try std.testing.expect(said.len > 0 and said.len < 180);
             try std.testing.expectEqual(std.mem.indexOf(u8, said, "{key}") != null, button(step, pad).len > 0);
-        };
+        }
     }
 }
 
 /// On the meadow, with its top left corner at `at`.
-pub fn card(state: *const lesson.State, screenW: f32, at: rl.Vector2, compact: bool) Action {
+pub fn card(state: *const lesson.State, screenW: f32, at: rl.Vector2) Action {
     const w = @min(430, screenW - at.x - 12);
     var buf: Said = .{};
-    const said = say(state.step, compact, &buf);
+    const said = say(state.step, &buf);
     const room = w - portrait - 38;
     const words = text.wrappedHeight(said, room, size);
     const box = R(at.x, at.y, w, @max(portrait + 30, 34 + words + 44));
@@ -122,7 +119,7 @@ pub fn ribbon(state: *const lesson.State, screenW: f32, screenH: f32) Action {
     const w = @min(778, screenW - 26);
     const box = R(@round((screenW - w) / 2), screenH - strip_height - 6, w, strip_height);
     var buf: Said = .{};
-    const said = say(state.step, true, &buf);
+    const said = say(state.step, &buf);
     const room = w - portrait - 38 - 128;
     var s = size;
     while (s > 13 and text.wrappedHeight(said, room, s) > 60) s -= 1;

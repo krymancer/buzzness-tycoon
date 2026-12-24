@@ -39,7 +39,7 @@ pub fn entry(page: book.Page, pad: bool, available: bool) Entry {
         },
         .planting => .{
             .title = tr("Paint your garden", "Pinte seu jardim"),
-            .first = if (pad) tr("X opens the paint tray. LB/RB picks a flower. Hold A and move to plant for honey. B puts the brush away.", "X abre a bandeja de pincéis. LB/RB escolhe a flor. Segure A e mova para plantar com mel. B guarda o pincel.") else tr("Click an empty tile or press G for the paint tray. Pick a flower, then click or drag to plant for honey. Esc puts it away.", "Clique numa célula vazia ou aperte G para abrir a bandeja. Escolha a flor e clique ou arraste para plantar com mel. Esc guarda."),
+            .first = if (pad) tr("X opens the paint tray. LB/RB picks a flower. Hold A and move to plant for honey. B puts the brush away.", "X abre a bandeja de pincéis. LB/RB escolhe a flor. Segure A e mova para plantar com mel. B guarda o pincel.") else tr("Press G or choose Garden for the paint tray. Pick a flower, then click or drag to plant for honey. Esc puts it away.", "Aperte G ou escolha Jardim para abrir a bandeja. Escolha a flor e clique ou arraste para plantar com mel. Esc guarda."),
             .second = tr("Paint over a living flower to plan the next one for free. Short on honey? Empty soil waits for a free sprout too.", "Pinte sobre uma flor viva para planejar a próxima de graça. Faltou mel? O solo vazio também espera um broto grátis."),
             .aside = tr("The tulips have a waiting list. Very exclusive.", "As tulipas têm fila de espera. Chiquérrimas."),
         },
