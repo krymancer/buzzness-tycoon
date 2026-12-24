@@ -64,6 +64,8 @@ pub const Game = struct {
     const INITIAL_GRID_HEIGHT = 17;
     const FLOWER_SPAWN_CHANCE = 30;
     const PRESTIGE_FLASH_TIME: f32 = 1.1;
+    /// Seconds of play between background autosaves.
+    const AUTOSAVE_INTERVAL: f32 = 10.0;
     /// How far outside the meadow (in tiles) saved bee cells may sit; bees
     /// that wandered further are folded back to this rim on save/load.
     const BEE_CELL_MARGIN: i32 = 8;
@@ -1045,7 +1047,7 @@ pub const Game = struct {
         const deltaTime = clock.frameTime();
 
         self.autosaveTimer += deltaTime;
-        if (self.autosaveTimer >= 10.0 and !self.saveQueue.busy()) {
+        if (self.autosaveTimer >= AUTOSAVE_INTERVAL and !self.saveQueue.busy()) {
             self.autosaveProgress() catch |err| std.debug.print("Could not autosave progress: {}\n", .{err});
             self.autosaveTimer = 0;
             steam.pushStats(&self.stats);
@@ -1609,8 +1611,9 @@ pub const Game = struct {
         for (unlocked) |id| self.onAchievementUnlocked(id);
         if (unlocked.len > 0) {
             steam.pushStats(&self.stats);
-            // Rare and account-level: persist now rather than on the next autosave.
-            self.saveProgress() catch |err| std.debug.print("Could not save achievements: {}\n", .{err});
+            // Make the background autosave due now: the next unpaused frame
+            // captures it, or the first one after a running write finishes.
+            self.autosaveTimer = AUTOSAVE_INTERVAL;
         }
     }
 
@@ -1756,7 +1759,8 @@ pub const Game = struct {
     }
 
     fn autosaveProgress(self: *@This()) !void {
-        try self.saveQueue.finish(self.allocator, self.io);
+        // A failed older write must not cost this one its turn.
+        self.saveQueue.finish(self.allocator, self.io) catch |err| std.debug.print("Earlier autosave failed: {}\n", .{err});
         const data = try self.captureProgress();
         try self.saveQueue.submit(self.allocator, self.io, self.savePath, data);
     }
