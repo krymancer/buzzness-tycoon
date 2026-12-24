@@ -8,6 +8,11 @@ on:
   release:
     types: [ created ]
 
+# A newer push to a PR replaces its running build. Main and release runs get their own group, so they always finish.
+concurrency:
+  group: build-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: write
 
