@@ -1,5 +1,6 @@
 const std = @import("std");
 const rl = @import("raylib");
+const build_options = @import("build_options");
 
 fn isLeapYear(year: u64) bool {
     return (year % 4 == 0 and year % 100 != 0) or (year % 400 == 0);
@@ -14,7 +15,17 @@ pub const Metrics = struct {
     const LOG_INTERVAL_SECONDS: f64 = 1.0;
     const SPIKE_THRESHOLD_MS: f32 = 33.0;
 
-    pub fn init(io: std.Io) @This() {
+    /// Dev: BT_METRICS=1 writes the CSV, BT_METRICS=0 never does. When unset
+    /// it follows the debug readout (BT_SHOW_DEBUG / -Dshow_debug), so players
+    /// don't collect log files.
+    fn enabled(env: *std.process.Environ.Map) bool {
+        if (env.get("BT_METRICS")) |v| return !std.mem.eql(u8, v, "0");
+        return env.get("BT_SHOW_DEBUG") != null or build_options.show_debug;
+    }
+
+    pub fn init(io: std.Io, env: *std.process.Environ.Map) @This() {
+        if (!enabled(env)) return .{ .io = io, .file = null, .frameCounter = 0, .lastLogTime = 0 };
+
         // Zig 0.16 threads an `Io` through file operations (the std I/O refactor).
         std.Io.Dir.cwd().createDirPath(io, "logs") catch |err| {
             if (err != error.PathAlreadyExists) {
@@ -101,3 +112,16 @@ pub const Metrics = struct {
         }
     }
 };
+
+test "metrics are opt-in" {
+    var env = std.process.Environ.Map.init(std.testing.allocator);
+    defer env.deinit();
+
+    try std.testing.expectEqual(build_options.show_debug, Metrics.enabled(&env));
+    try env.put("BT_SHOW_DEBUG", "1");
+    try std.testing.expect(Metrics.enabled(&env));
+    try env.put("BT_METRICS", "0");
+    try std.testing.expect(!Metrics.enabled(&env));
+    try env.put("BT_METRICS", "1");
+    try std.testing.expect(Metrics.enabled(&env));
+}

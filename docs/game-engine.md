@@ -130,7 +130,8 @@ Their sprite scale is derived from the grid zoom at draw time.)
 
 8. **Metrics Logging**
    - Logs FPS, frame time, bee count, and flower count
-   - Outputs to console when performance drops or periodically
+   - Off by default; `BT_METRICS=1`, `BT_SHOW_DEBUG` or `-Dshow_debug` turns it on
+   - Writes `logs/metrics_<timestamp>.csv` once per second and on every frame of 33 ms or longer
 
 ### Render Phase (`draw`)
 

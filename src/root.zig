@@ -11,6 +11,7 @@ test {
     _ = @import("spawners.zig");
     _ = @import("bees.zig");
     _ = @import("format.zig");
+    _ = @import("metrics.zig");
     _ = @import("resources.zig");
     _ = @import("upgrade_tree.zig");
     _ = @import("ecs/systems/bee_ai_system.zig");
