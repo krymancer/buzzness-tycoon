@@ -81,15 +81,57 @@ fn flowerListValid(world: *World, gridOffset: rl.Vector2, gridScale: f32) bool {
         flowerListW == cachedScreenWidth and flowerListH == cachedScreenHeight;
 }
 
+// Depth keys are whole numbers: gridX + gridY, plus 1 for a SUPER flower. The
+// far corner of the largest meadow is 2 * (MAX_WIDTH - 1), so one more fits.
+const DEPTH_KEYS: usize = 2 * grid_mod.MAX_WIDTH;
+var flowerDest: [MAX_FLOWERS]u16 = undefined;
+
+/// Stable counting sort by depth: same order as std.mem.sort, which it falls
+/// back to if a key is ever fractional or outside the meadow.
+fn sortFlowers(list: []FlowerRenderData) void {
+    var next: [DEPTH_KEYS]u16 = @splat(0);
+    for (list) |flower| {
+        const key = flower.sortKey;
+        // Written so that NaN takes the fallback too.
+        if (!(key >= 0 and key < DEPTH_KEYS and @trunc(key) == key)) {
+            std.mem.sort(FlowerRenderData, list, {}, compareFlowers);
+            return;
+        }
+        next[@intFromFloat(key)] += 1;
+    }
+    var start: u16 = 0;
+    for (&next) |*slot| {
+        const count = slot.*;
+        slot.* = start;
+        start += count;
+    }
+    const dest = flowerDest[0..list.len];
+    for (list, dest) |flower, *to| {
+        const slot = &next[@intFromFloat(flower.sortKey)];
+        to.* = slot.*;
+        slot.* += 1;
+    }
+    // Move each flower to its slot in place, instead of through a second list.
+    for (0..list.len) |i| {
+        while (dest[i] != i) {
+            const to = dest[i];
+            std.mem.swap(FlowerRenderData, &list[i], &list[to]);
+            std.mem.swap(u16, &dest[i], &dest[to]);
+        }
+    }
+}
+
 fn rebuildFlowerList(world: *World, gridOffset: rl.Vector2, gridScale: f32) void {
     flowerCount = 0;
     // Frustum margin generous enough for a swaying SUPER flower's sprite.
     const flowerMargin: f32 = 96.0 * gridScale;
 
-    var flowerIter = world.iterateFlowers();
-    while (flowerIter.next()) |entity| {
+    // Same order as world.iterateFlowers(), but the entry already holds the slot.
+    var flowerIter = world.entityToFlowerGrowth.iterator();
+    while (flowerIter.next()) |entry| {
+        const entity = entry.key_ptr.*;
+        const growthIdx = entry.value_ptr.*;
         const gridPos = world.getGridPosition(entity) orelse continue;
-        const growthIdx = world.entityToFlowerGrowth.get(entity) orelse continue;
         const spriteIdx = world.entityToSprite.get(entity) orelse continue;
         const tilePos = utils.isoToXY(gridPos.x, gridPos.y, 32, 32, gridOffset.x, gridOffset.y, gridScale);
         if (tilePos.x < -flowerMargin or tilePos.x > cachedScreenWidth + flowerMargin or
@@ -113,13 +155,76 @@ fn rebuildFlowerList(world: *World, gridOffset: rl.Vector2, gridScale: f32) void
         };
         flowerCount += 1;
     }
-    std.mem.sort(FlowerRenderData, flowerList[0..flowerCount], {}, compareFlowers);
+    sortFlowers(flowerList[0..flowerCount]);
 
     flowerListGen = world.flowerGen;
     flowerListOffset = gridOffset;
     flowerListScale = gridScale;
     flowerListW = cachedScreenWidth;
     flowerListH = cachedScreenHeight;
+}
+
+test "flower depth order matches a stable sort, including unexpected keys" {
+    const components = @import("../components.zig");
+    var world = World.init(std.testing.allocator);
+    defer world.deinit();
+    defer resetCaches();
+    const oldW = cachedScreenWidth;
+    const oldH = cachedScreenHeight;
+    defer {
+        cachedScreenWidth = oldW;
+        cachedScreenHeight = oldH;
+    }
+    cachedScreenWidth = 1e6;
+    cachedScreenHeight = 1e6;
+    const offset = rl.Vector2.init(5e5, 0);
+
+    // The largest meadow, both corners included: far more flowers than keys.
+    var prng = std.Random.DefaultPrng.init(1);
+    const random = prng.random();
+    const last = grid_mod.MAX_WIDTH - 1;
+    for (0..grid_mod.MAX_WIDTH) |x| for (0..grid_mod.MAX_WIDTH) |y| {
+        const corner = (x == 0 and y == 0) or (x == last and y == last);
+        if (!corner and random.uintLessThan(u8, 10) < 6) continue;
+        const entity = try world.createEntity();
+        try world.addGridPosition(entity, components.GridPosition.init(@floatFromInt(x), @floatFromInt(y)));
+        try world.addSprite(entity, components.Sprite.init(std.mem.zeroes(rl.Texture), 32, 32, 2));
+        var growth = components.FlowerGrowth.init(.rose);
+        growth.isSuper = corner or random.uintLessThan(u8, 5) == 0;
+        try world.addFlowerGrowth(entity, growth);
+    };
+
+    // Whole keys use the counting sort; the rest must fall back safely.
+    const middle = world.gridPositions.items.len / 2;
+    for ([_]?f32{ null, 0.5, -3, 1000, -std.math.inf(f32), std.math.inf(f32) }) |odd| {
+        if (odd) |x| world.gridPositions.items[middle] = components.GridPosition.init(x, 0);
+        const Row = struct {
+            entity: u32,
+            key: f32,
+
+            fn before(_: void, l: @This(), r: @This()) bool {
+                return l.key < r.key;
+            }
+        };
+        var expected: std.ArrayList(Row) = .empty;
+        defer expected.deinit(std.testing.allocator);
+        var it = world.iterateFlowers();
+        while (it.next()) |entity| {
+            const pos = world.getGridPosition(entity).?;
+            if (!std.math.isFinite(pos.x)) continue; // Culled as off screen.
+            const extra: f32 = if (world.getFlowerGrowth(entity).?.isSuper) 1 else 0;
+            try expected.append(std.testing.allocator, .{ .entity = entity, .key = pos.x + pos.y + extra });
+        }
+        std.mem.sort(Row, expected.items, {}, Row.before);
+        rebuildFlowerList(&world, offset, 1);
+        try std.testing.expectEqual(expected.items.len, flowerCount);
+        for (expected.items, flowerList[0..flowerCount]) |want, got| {
+            try std.testing.expectEqual(want.entity, got.entity);
+            try std.testing.expectEqual(want.key, got.sortKey);
+            try std.testing.expectEqual(world.entityToFlowerGrowth.get(want.entity).?, got.growthIdx);
+            try std.testing.expectEqual(world.entityToSprite.get(want.entity).?, got.spriteIdx);
+        }
+    }
 }
 
 var cachedScreenWidth: f32 = 0;
