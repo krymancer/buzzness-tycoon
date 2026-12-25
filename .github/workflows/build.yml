@@ -116,7 +116,9 @@ jobs:
           path: zig-out/bin/buzzness-tycoon.exe
 
   build-macos:
-    runs-on: macos-latest
+    # PRs waited 5 to 15 minutes for a macOS runner, so they cross-compile on
+    # Linux with raylib's pinned frameworks. Main and releases build natively.
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || 'macos-latest' }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -127,14 +129,16 @@ jobs:
           path: |
             ~/zig
             ~/.cache/zig
-          key: zig-${{ env.ZIG_VERSION }}-${{ github.job }}-${{ hashFiles('build.zig.zon') }}
+          key: zig-${{ env.ZIG_VERSION }}-${{ github.job }}-${{ runner.os }}-${{ hashFiles('build.zig.zon') }}
           restore-keys: |
-            zig-${{ env.ZIG_VERSION }}-${{ github.job }}-
+            zig-${{ env.ZIG_VERSION }}-${{ github.job }}-${{ runner.os }}-
 
       - name: Setup Zig
+        env:
+          ZIG_HOST: ${{ runner.os == 'Linux' && 'x86_64-linux' || 'aarch64-macos' }}
         run: |
           if [ ! -x "$HOME/zig/zig" ]; then
-            curl -fsSL "https://ziglang.org/download/$ZIG_VERSION/zig-aarch64-macos-$ZIG_VERSION.tar.xz" -o "$RUNNER_TEMP/zig.tar.xz"
+            curl -fsSL "https://ziglang.org/download/$ZIG_VERSION/zig-$ZIG_HOST-$ZIG_VERSION.tar.xz" -o "$RUNNER_TEMP/zig.tar.xz"
             mkdir -p "$HOME/zig"
             tar -xJf "$RUNNER_TEMP/zig.tar.xz" -C "$HOME/zig" --strip-components=1
           fi
@@ -142,14 +146,47 @@ jobs:
           echo "ZIG_GLOBAL_CACHE_DIR=$HOME/.cache/zig" >> "$GITHUB_ENV"
           echo "ZIG_LOCAL_CACHE_DIR=$HOME/.cache/zig/local" >> "$GITHUB_ENV"
 
-      - name: Build
-        run: zig build -Doptimize=ReleaseFast -Dversion=${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
+      - name: Build for Apple Silicon
+        run: |
+          zig build ${{ runner.os == 'Linux' && '-Dtarget=aarch64-macos' || '' }} -Doptimize=ReleaseFast -Dversion=${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
+          file zig-out/bin/buzzness-tycoon | grep -E 'Mach-O.*arm64'
 
       - name: Upload macOS binary
         uses: actions/upload-artifact@v7
         with:
           name: buzzness-tycoon-macos
           path: zig-out/bin/buzzness-tycoon
+
+  # PRs can only read caches saved on main, where build-macos runs natively.
+  # Save the Linux-hosted cache here too, so a new PR does not start cold.
+  cache-macos-cross-build:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Cache Zig
+        id: cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/zig
+            ~/.cache/zig
+          # Must match the key build-macos uses on Linux.
+          key: zig-${{ env.ZIG_VERSION }}-build-macos-Linux-${{ hashFiles('build.zig.zon') }}
+          lookup-only: true
+
+      - name: Build for Apple Silicon
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          ZIG_GLOBAL_CACHE_DIR: /home/runner/.cache/zig
+          ZIG_LOCAL_CACHE_DIR: /home/runner/.cache/zig/local
+        run: |
+          curl -fsSL "https://ziglang.org/download/$ZIG_VERSION/zig-x86_64-linux-$ZIG_VERSION.tar.xz" -o "$RUNNER_TEMP/zig.tar.xz"
+          mkdir -p "$HOME/zig"
+          tar -xJf "$RUNNER_TEMP/zig.tar.xz" -C "$HOME/zig" --strip-components=1
+          "$HOME/zig/zig" build -Dtarget=aarch64-macos -Doptimize=ReleaseFast -Dversion=dev
 
   release:
     if: github.event_name == 'release'
