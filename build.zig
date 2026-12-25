@@ -7,11 +7,26 @@ pub fn build(b: *std.Build) void {
     const raylib_dep = b.dependency("raylib_zig", .{
         .target = target,
         .optimize = optimize,
+        // Turn off raylib's built-in F12 screenshot: it stalls the frame and
+        // drops screenshot000.png in the working directory, and F12 is also
+        // Steam's screenshot key. takeScreenshot() still works.
+        .config = @as([]const u8, "-DSUPPORT_SCREEN_CAPTURE=0"),
     });
 
     const raylib = raylib_dep.module("raylib"); // main raylib module
     const raygui = raylib_dep.module("raygui"); // raygui module
     const raylib_artifact = raylib_dep.artifact("raylib"); // raylib C library
+
+    // Cross builds inherit raylib's framework names, but the static library's
+    // search paths stop at its C compiler. Reuse its pinned SDK at final link.
+    if (target.result.os.tag == .macos and !target.query.isNativeOs()) {
+        const c_module = raylib_artifact.root_module;
+        for (c_module.include_dirs.items) |dir| switch (dir) {
+            .framework_path_system => |path| raylib.addSystemFrameworkPath(path),
+            else => {},
+        };
+        for (c_module.lib_paths.items) |path| raylib.addLibraryPath(path);
+    }
 
     // Add a module for the sprites
     const sprites_module = b.addModule("sprites", .{
