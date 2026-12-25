@@ -262,7 +262,7 @@ pub const Game = struct {
 
             .resources = Resources.init(),
             .hud = ui.Hud.init(),
-            .metrics = Metrics.init(io),
+            .metrics = Metrics.init(io, env),
             .floatingTexts = floating_text.Manager.init(allocator),
             .upgradeTree = upgrade_tree.State.init(allocator),
             // Dev: BT_OPEN_TREE starts with the upgrade tree open (screenshots);

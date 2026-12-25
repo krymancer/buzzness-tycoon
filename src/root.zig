@@ -3,6 +3,7 @@ test {
     _ = @import("meadow_art.zig");
     _ = @import("audio.zig").Audio;
     _ = @import("ecs/systems/render_system.zig");
+    _ = @import("textures.zig");
     _ = @import("localization.zig");
     _ = @import("ui/discoveries_view.zig");
     _ = @import("save.zig");
@@ -11,6 +12,7 @@ test {
     _ = @import("spawners.zig");
     _ = @import("bees.zig");
     _ = @import("format.zig");
+    _ = @import("metrics.zig");
     _ = @import("resources.zig");
     _ = @import("upgrade_tree.zig");
     _ = @import("ecs/systems/bee_ai_system.zig");
