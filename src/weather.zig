@@ -1,19 +1,20 @@
 const rl = @import("raylib");
 const std = @import("std");
-const locale = @import("localization.zig");
-const text = @import("text.zig");
+
+const start: f32 = 0.38;
+const end: f32 = 0.48;
 
 pub fn raining(phase: f32) bool {
-    return phase >= 0.38 and phase < 0.48;
+    return phase >= start and phase < end;
 }
 pub fn growthFactor(phase: f32) f32 {
     return if (raining(phase)) 1.25 else 1;
 }
 
-pub fn draw(w: f32, h: f32, time: f32) void {
+pub fn draw(w: f32, h: f32, time: f32, detail: usize) void {
     rl.drawRectangleRec(rl.Rectangle.init(0, 0, w, h), rl.Color.init(43, 65, 112, 40));
     const drops: usize = @intFromFloat(std.math.clamp(w * h / 5500, 100, 280));
-    for (0..drops) |i| {
+    for (0..drops / detail) |i| {
         const n: f32 = @floatFromInt(i);
         const y = @mod(n * 197 + time * (220 + @mod(n, 4) * 30), h + 16);
         const x = @mod(n * 317 - y * 0.25, w);
@@ -26,15 +27,25 @@ pub fn draw(w: f32, h: f32, time: f32) void {
     }
 }
 
-pub fn badge() void {
-    const c = @import("theme.zig").CatppuccinMocha.Color;
-    const line = locale.tr("Rain   +25% growth & pollen refill", "Chuva   +25% crescimento e reposição de pólen");
-    rl.drawRectangleRounded(rl.Rectangle.init(12, 66, @floatFromInt(text.measure(line, 14) + 20), 28), 0.25, 4, c.mantle);
-    text.draw(line, 22, 73, 14, c.sky);
+pub fn secondsLeft(phase: f32, day: f32) ?u32 {
+    const wet = raining(phase);
+    const distance = if (wet) end - phase else if (phase < start) start - phase else (1 - phase) + start;
+    const seconds = distance * day;
+    if (!wet and seconds > 15) return null;
+    return @intFromFloat(@max(1, @ceil(seconds)));
 }
 
 test "showers accelerate both growth phases during one tenth of the day" {
     try std.testing.expectEqual(@as(f32, 1), growthFactor(0.37));
     try std.testing.expectEqual(@as(f32, 1.25), growthFactor(0.38));
     try std.testing.expectEqual(@as(f32, 1), growthFactor(0.48));
+}
+
+test "forecast appears shortly before rain and counts down to clearing" {
+    try std.testing.expect(secondsLeft(0.30, 300) == null);
+    try std.testing.expectEqual(@as(u32, 12), secondsLeft(0.34, 300).?);
+    try std.testing.expectEqual(@as(u32, 30), secondsLeft(start, 300).?);
+    try std.testing.expectEqual(@as(u32, 1), secondsLeft(0.479, 300).?);
+    try std.testing.expect(secondsLeft(end, 300) == null);
+    try std.testing.expectEqual(@as(u32, 10), secondsLeft(0.9, 20).?);
 }

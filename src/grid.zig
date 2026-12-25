@@ -9,11 +9,18 @@ const input = @import("input.zig");
 /// per-cell scratch tables in the bee and render systems).
 pub const MAX_WIDTH: usize = 127;
 
+pub const Tile = struct { x: i32, y: i32 };
+
 pub const Grid = struct {
     width: usize,
     height: usize,
 
     tileTexture: rl.Texture,
+    /// The whole meadow at one texel per art pixel. Tiles only change when
+    /// the grid grows, so a frame draws one quad instead of one per tile.
+    baked: ?rl.RenderTexture2D = null,
+    bakedWidth: usize = 0,
+    bakedHeight: usize = 0,
     tileWidth: f32,
     tileHeight: f32,
 
@@ -95,7 +102,16 @@ pub const Grid = struct {
     }
 
     pub fn updateOffset(self: *@This()) void {
-        self.offset = utils.calculateCenteredGridOffset(self.width, self.height, self.tileWidth, self.tileHeight, self.scale, self.viewportWidth, self.viewportHeight);
+        self.offset = self.centeredOffset();
+    }
+
+    pub fn isPanned(self: *const @This()) bool {
+        const center = self.centeredOffset();
+        return @abs(center.x - self.offset.x) > 4 or @abs(center.y - self.offset.y) > 4;
+    }
+
+    fn centeredOffset(self: *const @This()) rl.Vector2 {
+        return utils.calculateCenteredGridOffset(self.width, self.height, self.tileWidth, self.tileHeight, self.scale, self.viewportWidth, self.viewportHeight);
     }
 
     pub fn updateViewport(self: *@This(), viewportWidth: f32, viewportHeight: f32) void {
@@ -120,39 +136,88 @@ pub const Grid = struct {
     }
 
     pub fn deinit(self: @This()) void {
+        if (self.baked) |target| rl.unloadRenderTexture(target);
         rl.unloadTexture(self.tileTexture);
     }
 
+    /// Repaint the baked meadow after the grid changes size. Call outside any
+    /// camera: a render target replaces the current projection.
+    pub fn bake(self: *@This()) void {
+        if (self.baked != null and self.bakedWidth == self.width and self.bakedHeight == self.height) return;
+        if (self.baked) |old| rl.unloadRenderTexture(old);
+        self.baked = null;
+        const size = bakedSize(self.width, self.height);
+        const target = rl.loadRenderTexture(size.w, size.h) catch return; // Falls back to tiles.
+        rl.setTextureFilter(target.texture, .point);
+        rl.beginTextureMode(target);
+        rl.clearBackground(rl.Color.blank);
+        const left: f32 = @floatFromInt(self.height * 16);
+        for (0..self.width) |i| for (0..self.height) |j| {
+            const pos = utils.isoToXY(@floatFromInt(i), @floatFromInt(j), 32, 32, left, 0, 1);
+            self.drawTile(i, j, pos, 1, rl.Color.white);
+        };
+        rl.endTextureMode();
+        self.baked = target;
+        self.bakedWidth = self.width;
+        self.bakedHeight = self.height;
+    }
+
+    fn bakedSize(width: usize, height: usize) struct { w: i32, h: i32 } {
+        const n: i32 = @intCast(width + height);
+        return .{ .w = n * 16, .h = (n - 2) * 8 + 32 };
+    }
+
+    fn drawTile(self: *const @This(), i: usize, j: usize, pos: rl.Vector2, scale: f32, tint: rl.Color) void {
+        const src = rl.Rectangle.init(@floatFromInt(32 * art.tileIndex(i, j)), 0, 32, 32);
+        rl.drawTexturePro(self.tileTexture, src, rl.Rectangle.init(pos.x, pos.y, 32 * scale, 32 * scale), rl.Vector2.init(0, 0), 0, tint);
+    }
+
+    fn tilePosition(self: *const @This(), i: usize, j: usize) rl.Vector2 {
+        return utils.isoToXY(@floatFromInt(i), @floatFromInt(j), self.tileWidth, self.tileHeight, self.offset.x, self.offset.y, self.scale);
+    }
+
     pub fn draw(self: @This(), tint: rl.Color) void {
+        if (self.baked != null and self.bakedWidth == self.width and self.bakedHeight == self.height) {
+            const sheet = self.baked.?.texture;
+            const w: f32 = @floatFromInt(sheet.width);
+            const h: f32 = @floatFromInt(sheet.height);
+            const x = self.tilePosition(0, self.height - 1).x;
+            const y = self.tilePosition(0, 0).y;
+            // Render targets are stored bottom up.
+            rl.drawTexturePro(sheet, rl.Rectangle.init(0, 0, w, -h), rl.Rectangle.init(x, y, w * self.scale, h * self.scale), rl.Vector2.init(0, 0), 0, tint);
+        } else self.drawTiles(tint);
+
+        // Hover: a warm light on the top face. Tinting the whole sprite would
+        // paint its sides over the baked neighbours and look like a raised block.
+        if (self.debug) if (self.getHoveredTile()) |tile| {
+            self.tintTop(self.tilePosition(@intCast(tile.x), @intCast(tile.y)), rl.Color.init(255, 236, 150, 105));
+        };
+    }
+
+    /// Colour the diamond on top of the tile at `pos`, leaving its sides alone.
+    pub fn tintTop(self: *const @This(), pos: rl.Vector2, color: rl.Color) void {
+        const w = 32 * self.scale;
+        const top = rl.Vector2.init(pos.x + w / 2, pos.y);
+        const left = rl.Vector2.init(pos.x, pos.y + w / 4);
+        const bottom = rl.Vector2.init(pos.x + w / 2, pos.y + w / 2);
+        const right = rl.Vector2.init(pos.x + w, pos.y + w / 4);
+        rl.drawTriangle(top, left, bottom, color);
+        rl.drawTriangle(top, bottom, right, color);
+        rl.drawLineEx(top, left, 1.5, color);
+        rl.drawLineEx(left, bottom, 1.5, color);
+        rl.drawLineEx(bottom, right, 1.5, color);
+        rl.drawLineEx(right, top, 1.5, color);
+    }
+
+    fn drawTiles(self: *const @This(), tint: rl.Color) void {
         const screenWidth: f32 = ui_scale.width();
         const screenHeight: f32 = ui_scale.height();
         const margin: f32 = 64 * self.scale;
-
-        const hovered = if (self.debug) self.getHoveredTile() else null;
-
-        for (0..self.width) |i| {
-            for (0..self.height) |j| {
-                const x: f32 = @floatFromInt(i);
-                const y: f32 = @floatFromInt(j);
-                const position = utils.isoToXY(x, y, self.tileWidth, self.tileHeight, self.offset.x, self.offset.y, self.scale);
-
-                if (position.x < -margin or position.x > screenWidth + margin or
-                    position.y < -margin or position.y > screenHeight + margin)
-                {
-                    continue;
-                }
-
-                const isHovered = if (hovered) |h| (h.x == @as(i32, @intCast(i)) and h.y == @as(i32, @intCast(j))) else false;
-                const src = rl.Rectangle.init(@floatFromInt(32 * art.tileIndex(i, j)), 0, 32, 32);
-                const dst = rl.Rectangle.init(position.x, position.y, 32 * self.scale, 32 * self.scale);
-                rl.drawTexturePro(self.tileTexture, src, dst, rl.Vector2.init(0, 0), 0, tint);
-                // Hover: a soft warm glow over the exact tile shape (a second
-                // translucent pass), instead of harshly recolouring the cube.
-                if (isHovered) {
-                    rl.drawTexturePro(self.tileTexture, src, dst, rl.Vector2.init(0, 0), 0, rl.Color.init(255, 236, 150, 120));
-                }
-            }
-        }
+        for (0..self.width) |i| for (0..self.height) |j| {
+            const pos = self.tilePosition(i, j);
+            if (pos.x < -margin or pos.x > screenWidth + margin or pos.y < -margin or pos.y > screenHeight + margin) continue;
+            self.drawTile(i, j, pos, self.scale, tint);
+        };
     }
 
     pub fn isMouseHovering(self: @This(), x: f32, y: f32) bool {
@@ -167,7 +232,7 @@ pub const Grid = struct {
     /// cell (the diamonds tile the plane with no gaps), so it's both the
     /// necessary and sufficient test — see the regression test in utils.zig
     /// that pins the transform to the drawn diamonds.
-    pub fn getHoveredTile(self: @This()) ?struct { x: i32, y: i32 } {
+    pub fn getHoveredTile(self: @This()) ?Tile {
         const mouse = input.pointerPos();
         const iso = utils.xyToIso(mouse.x, mouse.y, self.tileWidth, self.tileHeight, self.offset.x, self.offset.y, self.scale);
         const gi: i32 = @intFromFloat(@floor(iso.x));
@@ -176,3 +241,37 @@ pub const Grid = struct {
         return .{ .x = gi, .y = gj };
     }
 };
+
+test "recentering after Find restores the meadow at the current zoom" {
+    var grid = std.mem.zeroes(Grid);
+    grid.width = 17;
+    grid.height = 17;
+    grid.viewportWidth = 1280;
+    grid.viewportHeight = 800;
+    grid.tileWidth = 32;
+    grid.tileHeight = 32;
+    grid.scale = 1.8;
+    grid.updateOffset();
+    const center = grid.offset;
+    try std.testing.expect(!grid.isPanned());
+    grid.offset.x += 190;
+    grid.offset.y -= 110;
+    try std.testing.expect(grid.isPanned());
+    grid.updateOffset();
+    try std.testing.expectEqual(center, grid.offset);
+    try std.testing.expectEqual(@as(f32, 1.8), grid.scale);
+}
+
+test "baked terrain covers every tile and fits common texture limits" {
+    for ([_]usize{ 17, 41, MAX_WIDTH }) |n| {
+        const size = Grid.bakedSize(n, n);
+        const left: f32 = @floatFromInt(n * 16);
+        for ([_]usize{ 0, n - 1 }) |i| for ([_]usize{ 0, n - 1 }) |j| {
+            const pos = utils.isoToXY(@floatFromInt(i), @floatFromInt(j), 32, 32, left, 0, 1);
+            try std.testing.expect(pos.x >= 0 and pos.y >= 0);
+            try std.testing.expect(pos.x + 32 <= @as(f32, @floatFromInt(size.w)));
+            try std.testing.expect(pos.y + 32 <= @as(f32, @floatFromInt(size.h)));
+        };
+        try std.testing.expect(size.w <= 4096 and size.h <= 4096);
+    }
+}

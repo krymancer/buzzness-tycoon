@@ -1,12 +1,4 @@
-//! Full-screen upgrade tree. It replaces the meadow while open (the meadow
-//! keeps simulating underneath) rather than floating over a dimmed copy of
-//! it, so the whole window is layout room. Nodes sit on a (col, row) lattice laid out by
-//! dependency depth (see upgrade_tree.NODES); prerequisites are drawn as
-//! orthogonal elbows — down out of the parent, across the gap between
-//! rows, down into the child — so no link ever runs diagonally behind an
-//! unrelated node. Nodes carry two rows: name, then cost / "affordable in"
-//! countdown / level, with a progress strip for repeatables.
-
+//! Branch browser with live prices, requirements and links to dependent upgrades.
 const rl = @import("raylib");
 const text = @import("../text.zig");
 const std = @import("std");
@@ -20,8 +12,6 @@ const upgrade_tree = @import("../upgrade_tree.zig");
 const Resources = @import("../resources.zig").Resources;
 const Textures = @import("../textures.zig").Textures;
 const locale = @import("../localization.zig");
-const ui_scale = @import("../ui_scale.zig");
-const clock = @import("../clock.zig");
 const labs = @import("../labs.zig");
 const spawners = @import("../spawners.zig");
 const bee_ai_system = @import("../ecs/systems/bee_ai_system.zig");
@@ -31,107 +21,9 @@ const flower_growth_system = @import("../ecs/systems/flower_growth_system.zig");
 pub const TreeAction = union(enum) {
     none,
     close,
+    prestige,
     purchase: upgrade_tree.NodeId,
 };
-
-const NODE_W: f32 = 240;
-const NODE_H: f32 = 60;
-const COL_SPACING: f32 = 260;
-const ROW_SPACING: f32 = 84;
-// Layout extents (cols -4..4, rows 0..6) at scale 1.
-const MIN_COL: f32 = -4;
-const MAX_COL: f32 = 4;
-const MAX_ROW: f32 = 6;
-const TREE_W: f32 = (MAX_COL - MIN_COL) * COL_SPACING + NODE_W;
-const TREE_H: f32 = MAX_ROW * ROW_SPACING + NODE_H;
-// The tree is a map: drag (or right stick / WASD) to pan, wheel (or
-// triggers / +-) to zoom about the cursor, "Fit" or Home to reset. It never
-// opens at a readable scale; Fit provides an optional overview.
-const ZOOM_MIN: f32 = 0.45;
-const ZOOM_MAX: f32 = 2.2;
-/// Fit leaves this much of the content area as margin around the tree.
-const FIT_MARGIN: f32 = 0.92;
-/// Panning can't push the tree further than this many px from the edge, so
-/// it can always be dragged back.
-const KEEP_VISIBLE: f32 = 140;
-
-var zoom: f32 = 1;
-// Tree-centre offset from the content centre, logical px.
-var panX: f32 = 0;
-var panY: f32 = 0;
-var viewFitted: bool = false;
-var selectedId: upgrade_tree.NodeId = 20;
-var pendingFocus: ?upgrade_tree.NodeId = null;
-var pressedNode: ?upgrade_tree.NodeId = null;
-var lastClickNode: ?upgrade_tree.NodeId = null;
-var lastClickTime: f64 = 0;
-var dragging: bool = false;
-var dragMoved: f32 = 0;
-var lastMouse: rl.Vector2 = .{ .x = 0, .y = 0 };
-
-/// End a gesture when reopening; retain the player's view and selection.
-pub fn resetView() void {
-    lastClickNode = null;
-    dragging = false;
-    pressedNode = null;
-}
-
-pub fn focusNode(id: upgrade_tree.NodeId) void {
-    lastClickNode = null;
-    selectedId = id;
-    pendingFocus = id;
-    dragging = false;
-}
-
-/// Dev: BT_TREE_ZOOM=<factor> opens the tree at that zoom instead of the
-/// fit (screenshots of the zoomed-in map). Set by game.zig at startup.
-pub var devOpenZoom: ?f32 = null;
-
-fn fitView(contentW: f32, contentH: f32) void {
-    zoom = std.math.clamp(@min(contentW / TREE_W, contentH / TREE_H) * FIT_MARGIN, ZOOM_MIN, ZOOM_MAX);
-    if (devOpenZoom) |z| {
-        zoom = std.math.clamp(z, ZOOM_MIN, ZOOM_MAX);
-        devOpenZoom = null;
-    }
-    panX = 0;
-    panY = 0;
-    viewFitted = true;
-}
-
-/// Change the zoom while keeping the tree point under `anchor` (screen px)
-/// where it is, so wheel-zoom feels anchored to the cursor.
-fn zoomAt(anchor: rl.Vector2, newZoom: f32, cx: f32, cy: f32) void {
-    const z1 = std.math.clamp(newZoom, ZOOM_MIN, ZOOM_MAX);
-    if (z1 == zoom) return;
-    const tl0 = rl.Vector2.init(cx + panX - TREE_W * zoom / 2, cy + panY - TREE_H * zoom / 2);
-    const ux = (anchor.x - tl0.x) / zoom;
-    const uy = (anchor.y - tl0.y) / zoom;
-    const tl1 = rl.Vector2.init(anchor.x - ux * z1, anchor.y - uy * z1);
-    zoom = z1;
-    panX = tl1.x + TREE_W * z1 / 2 - cx;
-    panY = tl1.y + TREE_H * z1 / 2 - cy;
-}
-
-/// Purchase glow per node id: the node swells with a green ring that fades.
-const FLASH_TIME: f32 = 0.5;
-var nodeFlash: [64]f32 = @splat(0);
-
-pub fn flashNode(id: upgrade_tree.NodeId) void {
-    if (id < nodeFlash.len) nodeFlash[id] = FLASH_TIME;
-}
-
-fn withAlpha(c: rl.Color, a: u8) rl.Color {
-    return rl.Color.init(c.r, c.g, c.b, a);
-}
-
-fn lerpColor(a: rl.Color, b: rl.Color, t: f32) rl.Color {
-    const lerp = struct {
-        fn f(x: u8, y: u8, k: f32) u8 {
-            return @intFromFloat(@as(f32, @floatFromInt(x)) + (@as(f32, @floatFromInt(y)) - @as(f32, @floatFromInt(x))) * k);
-        }
-    }.f;
-    return rl.Color.init(lerp(a.r, b.r, t), lerp(a.g, b.g, t), lerp(a.b, b.b, t), 255);
-}
 
 pub const TreeContext = struct {
     screenWidth: f32,
@@ -143,489 +35,431 @@ pub const TreeContext = struct {
     prestigeCostMul: f32,
     /// stats.prestigeCount — raises repeatable level caps.
     ascensions: u32,
+    hasPrestige: bool,
 };
 
-const NodeStyle = struct {
-    fill: rl.Color,
-    border: rl.Color,
-    borderThick: f32,
-    nameColor: rl.Color,
-    costColor: rl.Color,
-    showOwned: bool = false,
-};
+const model = @import("../upgrade_browser.zig");
+const tr = locale.tr;
+const R = rl.Rectangle.init;
+const Palette = theme.Ui;
+const research = @import("research_board.zig");
+var browser: model.Browser = .{ .here = .{ .branch = .map } };
+var board = research.Board{};
+var flash: ?model.Id = null;
+var flashTime: f32 = 0;
+var focusRow = true;
+var scroll: Scroll = .{};
+var firstRow: usize = 0;
 
-fn styleFor(purchased: bool, maxed: bool, unlocked: bool, afford: bool) NodeStyle {
-    const C = theme.CatppuccinMocha.Color;
-    if (maxed) return .{
-        .fill = C.surface0,
-        .border = C.green,
-        .borderThick = 3,
-        .nameColor = C.green,
-        .costColor = C.green,
-        .showOwned = true,
-    };
-    if (!unlocked) return .{
-        .fill = C.crust,
-        .border = C.surface1,
-        .borderThick = 1,
-        .nameColor = C.overlay0,
-        .costColor = C.overlay0,
-    };
-    // Owned repeatable nodes keep a teal tint so "leveled" reads at a glance.
-    if (afford) return .{
-        .fill = C.surface0,
-        .border = if (purchased) C.teal else C.blue,
-        .borderThick = 3,
-        .nameColor = C.text,
-        .costColor = C.yellow,
-    };
-    // Reachable but too pricey: dimmed, not red — red reads as an error,
-    // and the countdown next to the price already says "not yet".
-    return .{
-        .fill = C.surface0,
-        .border = if (purchased) C.green else C.surface2,
-        .borderThick = 2,
-        .nameColor = C.subtext1,
-        .costColor = C.overlay1,
-    };
-}
+const Scroll = struct {
+    distance: f32 = 0,
+    lastEvent: f64 = -1,
+    lastStep: f64 = -1,
 
-/// Node top-left from the tree's top-left corner `tl` at scale `s`.
-fn nodePos(node: *const upgrade_tree.Node, tl: rl.Vector2, s: f32) rl.Vector2 {
-    const x = tl.x + (@as(f32, @floatFromInt(node.col)) - MIN_COL) * COL_SPACING * s;
-    const y = tl.y + @as(f32, @floatFromInt(node.row)) * ROW_SPACING * s;
-    return rl.Vector2.init(x, y);
-}
-
-fn fs(size: i32, s: f32) i32 {
-    return @max(9, @as(i32, @intFromFloat(@round(@as(f32, @floatFromInt(size)) * s))));
-}
-
-/// Orthogonal connector from a parent's bottom edge to a child's top edge:
-/// up to three segments (down, across, down). Same-column links are one
-/// straight drop; the trunk under the root passes behind its own children.
-const Path = struct {
-    pts: [4]rl.Vector2,
-    n: usize,
-
-    fn length(self: *const @This()) f32 {
-        var total: f32 = 0;
-        for (1..self.n) |i| {
-            total += @abs(self.pts[i].x - self.pts[i - 1].x) + @abs(self.pts[i].y - self.pts[i - 1].y);
-        }
-        return total;
-    }
-
-    /// Point at a fraction of the path's length (motes travel along it).
-    fn at(self: *const @This(), frac: f32) rl.Vector2 {
-        var remaining = self.length() * std.math.clamp(frac, 0, 1);
-        for (1..self.n) |i| {
-            const a = self.pts[i - 1];
-            const b = self.pts[i];
-            const seg = @abs(b.x - a.x) + @abs(b.y - a.y);
-            if (remaining <= seg or i == self.n - 1) {
-                const t = if (seg > 0) remaining / seg else 0;
-                return rl.Vector2.init(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
-            }
-            remaining -= seg;
-        }
-        return self.pts[self.n - 1];
-    }
-
-    fn draw(self: *const @This(), thick: f32, color: rl.Color) void {
-        for (1..self.n) |i| {
-            rl.drawLineEx(self.pts[i - 1], self.pts[i], thick, color);
-            // Round the joints so the elbows don't show notched corners.
-            if (i < self.n - 1) rl.drawCircleV(self.pts[i], thick / 2, color);
-        }
+    fn move(self: *Scroll, index: usize, count: usize, delta: f32, now: f64) usize {
+        if (delta == 0) return index;
+        // Accumulate fractional trackpad motion, but never queue an inertial
+        // burst for later frames. A single mouse detent still moves one row.
+        if (now - self.lastEvent > 0.2 or self.distance * delta < 0) self.distance = 0;
+        self.lastEvent = now;
+        if (now - self.lastStep < 0.14) return index;
+        self.distance += delta;
+        if (@abs(self.distance) < 1) return index;
+        self.distance = 0;
+        self.lastStep = now;
+        return if (delta > 0) index -| 1 else @min(index + 1, count - 1);
     }
 };
 
-fn routeFor(parent: *const upgrade_tree.Node, child: *const upgrade_tree.Node, tl: rl.Vector2, s: f32) Path {
-    const nodeW = NODE_W * s;
-    const nodeH = NODE_H * s;
-    const p = nodePos(parent, tl, s);
-    const c = nodePos(child, tl, s);
-    const from = rl.Vector2.init(p.x + nodeW / 2, p.y + nodeH);
-    const to = rl.Vector2.init(c.x + nodeW / 2, c.y);
-    if (child.row <= parent.row) {
-        // Not expected by the layout; fall back to a centre-to-centre line.
-        return .{ .pts = .{ rl.Vector2.init(p.x + nodeW / 2, p.y + nodeH / 2), rl.Vector2.init(c.x + nodeW / 2, c.y + nodeH / 2), undefined, undefined }, .n = 2 };
+test "wheel accumulates fine motion, limits a fling and stops at either end" {
+    var wheel: Scroll = .{};
+    try std.testing.expectEqual(1, wheel.move(1, 5, -0.25, 0));
+    try std.testing.expectEqual(2, wheel.move(1, 5, -0.75, 0.02));
+    try std.testing.expectEqual(2, wheel.move(2, 5, -30, 0.04));
+    try std.testing.expectEqual(3, wheel.move(2, 5, -30, 0.18));
+    try std.testing.expectEqual(3, wheel.move(3, 5, 0, 0.35));
+    try std.testing.expectEqual(4, wheel.move(4, 5, -1, 0.5));
+    try std.testing.expectEqual(0, wheel.move(0, 5, 1, 1));
+    try std.testing.expectEqual(2, wheel.move(3, 5, 1, 1.2));
+}
+
+pub fn resetView() void {
+    browser = .{ .here = .{ .branch = .map } };
+    board = .{};
+    open();
+}
+
+pub fn open() void {
+    input.setStepMode(false);
+    board.drag = null;
+    browser.depth = 0;
+    browser.orderLen = 0;
+    scroll = .{};
+    firstRow = 0;
+    focusRow = true;
+    flash = null;
+}
+pub fn back() bool {
+    focusRow = true;
+    return browser.back();
+}
+pub fn flashNode(id: model.Id) void {
+    flash = id;
+    flashTime = 1.6;
+}
+
+fn label(value: [:0]const u8, x: f32, y: f32, w: f32, size: i32, tint: rl.Color) void {
+    var font = size;
+    while (font > 11 and text.measure(value, font) > @as(i32, @intFromFloat(w))) font -= 1;
+    text.draw(value, @intFromFloat(x), @intFromFloat(y), font, tint);
+}
+fn name(node: *const upgrade_tree.Node, buf: []u8) [:0]const u8 {
+    return std.fmt.bufPrintZ(buf, "{s}", .{locale.nodeName(node.id, node.name)}) catch "?";
+}
+fn stateLabel(status: model.Status) [:0]const u8 {
+    return switch (status) {
+        .ready => tr("Ready", "Disponível"),
+        .saving => tr("Saving", "Juntando mel"),
+        .storage => tr("Storage needed", "Falta espaço"),
+        .locked => tr("Locked", "Bloqueado"),
+        .owned => tr("Owned", "Adquirido"),
+        .maxed => tr("Max level", "Nível máximo"),
+    };
+}
+fn stateColor(status: model.Status) rl.Color {
+    return switch (status) {
+        .ready => Palette.green,
+        .saving => Palette.yellow,
+        .storage => Palette.peach,
+        .locked => Palette.flamingo,
+        .owned, .maxed => Palette.sky,
+    };
+}
+fn shift(index: usize, len: usize, d: i32) usize {
+    return @intCast(@mod(@as(i32, @intCast(index)) + d, @as(i32, @intCast(len))));
+}
+
+fn drawOffer(ctx: TreeContext, entry: model.Offer, rect: rl.Rectangle, selected: bool) bool {
+    const C = Palette;
+    const hot = rl.checkCollisionPointRec(input.pointerPos(), rect);
+    const color = stateColor(entry.status);
+    const node = entry.node;
+    rl.drawRectangleRounded(rect, 0.15, 5, if (selected) C.surface1 else if (hot) C.surface0 else C.base);
+    if (selected or hot) rl.drawRectangleRoundedLinesEx(rect, 0.15, 5, 2, if (selected) C.mauve else C.overlay1);
+    const mid = rect.y + rect.height / 2;
+    research.drawNodeIcon(ctx.textures, node, rect.x + 24, mid, 1.65, entry.status != .locked);
+    const x = rect.x + 47;
+    const w = rect.width - 60;
+    var buf: [96]u8 = undefined;
+    const repeat = node.repeat != null;
+    label(name(node, &buf), x, mid - 22, w - if (repeat) @as(f32, 75) else 0, 19, C.text);
+    if (node.repeat) |r| {
+        const cap = r.capAt(ctx.ascensions);
+        const levels = rl.textFormat("%d/%d", .{ @as(c_int, entry.level), @as(c_int, cap) });
+        label(levels, x + w - 70, mid - 20, 70, 15, C.subtext1);
+        const progress = @min(1, @as(f32, @floatFromInt(entry.level)) / @as(f32, @floatFromInt(cap)));
+        rl.drawRectangleRec(R(x, mid + 22, w, 3), C.surface2);
+        if (progress > 0) rl.drawRectangleRec(R(x, mid + 22, w * progress, 3), C.mauve);
     }
-    if (parent.col == child.col) {
-        return .{ .pts = .{ from, to, undefined, undefined }, .n = 2 };
+    label(stateLabel(entry.status), x, mid + 1, w * 0.56, 15, color);
+    if (!entry.done()) {
+        const price = format.formatShort(entry.cost, &buf);
+        const priceW: f32 = @floatFromInt(text.measure(price, 15));
+        icons.drawHoneyDrop(x + w - priceW - 12, mid + 10, 5, C.honey);
+        label(price, x + w - priceW, mid + 1, priceW, 15, C.yellow);
     }
-    // Across the gap right below the parent's row.
-    const gapY = from.y + (ROW_SPACING - NODE_H) * s / 2;
-    return .{ .pts = .{ from, rl.Vector2.init(from.x, gapY), rl.Vector2.init(to.x, gapY), to }, .n = 4 };
+    input.registerHotspot(rect);
+    if (hot and input.confirmPressed()) {
+        input.consumeConfirm();
+        return true;
+    }
+    return false;
 }
 
 pub fn draw(ctx: TreeContext) TreeAction {
-    const C = theme.CatppuccinMocha.Color;
-    const dt = rl.getFrameTime();
-    for (&nodeFlash) |*f| f.* = @max(0, f.* - dt);
-    const W = ctx.screenWidth;
-    const H = ctx.screenHeight;
-    const mouse = input.pointerPos();
-    input.registerBlock(rl.Rectangle.init(0, 0, W, H));
-    rl.drawRectangle(0, 0, @intFromFloat(W), @intFromFloat(H), C.mantle);
-    text.draw(locale.tr("Upgrade Tree", "Árvore de Melhorias"), 18, 12, 28, C.mauve);
-    var hb: [32]u8 = undefined;
-    const honey = format.formatShort(ctx.resources.honey, &hb);
-    const summary = rl.textFormat(locale.tr("%s honey · %d/%d owned", "%s mel · %d/%d obtidos"), .{ honey.ptr, @as(c_int, @intCast(ctx.state.ownedCount())), @as(c_int, @intCast(upgrade_tree.NODE_COUNT)) });
-    text.draw(summary, @intFromFloat(W - @as(f32, @floatFromInt(text.measure(summary, 17))) - 18), 19, 17, C.yellow);
+    const C = Palette;
+    const w = ctx.screenWidth;
+    const h = ctx.screenHeight;
+    const catalog: model.Catalog = .{ .state = ctx.state, .resources = ctx.resources, .ascensions = ctx.ascensions, .multiplier = ctx.prestigeCostMul };
+    const pad = input.gamepadActive();
+    flashTime = @max(0, flashTime - rl.getFrameTime());
+    input.registerBlock(R(0, 0, w, h));
+    rl.drawRectangleRec(R(0, 0, w, h), C.mantle);
+    label(tr("Research", "Pesquisa"), 20, 17, 160, 28, C.mauve);
+    var buf: [64]u8 = undefined;
+    const amount = format.formatShort(ctx.resources.honey, &buf);
+    const ready = ctx.state.affordableCount(ctx.resources.honey, ctx.prestigeCostMul, ctx.ascensions);
+    const readyLabel = tr("ready", if (ready == 1) "disponível" else "disponíveis");
+    const summary = if (w < 800)
+        rl.textFormat(tr("%s honey · %d %s", "%s mel · %d %s"), .{ amount.ptr, @as(c_int, @intCast(ready)), readyLabel.ptr })
+    else
+        rl.textFormat(tr("%s honey    ·    %d %s    ·    %d/%d owned", "%s mel    ·    %d %s    ·    %d/%d obtidas"), .{ amount.ptr, @as(c_int, @intCast(ready)), readyLabel.ptr, @as(c_int, @intCast(ctx.state.ownedCount())), @as(c_int, upgrade_tree.NODE_COUNT) });
+    label(summary, 183, 22, w - 455, 17, C.yellow);
+    const prestige = widgets.buttonEx(R(w - 259, 12, 128, 38), tr("Prestige", "Prestígio"), .{ .fontSize = 16, .face = if (ctx.hasPrestige) C.mauve else C.surface0, .textColor = if (ctx.hasPrestige) C.crust else C.mauve }) or input.newspaperPressed();
+    if (prestige) {
+        if (ctx.hasPrestige) return .prestige;
+        if (browser.here.branch != .map) browser.tab(.map);
+        follow(upgrade_tree.PRESTIGE_ID);
+    }
+    if (widgets.buttonEx(R(w - 123, 12, 105, 38), tr("Close", "Fechar"), .{ .fontSize = 16, .face = C.surface1, .textColor = C.text })) return .close;
+    const tabs = [_][:0]const u8{ tr("Tree", "Árvore"), tr("Next up", "Próximas"), tr("Bees", "Abelhas"), tr("Honey", "Mel"), tr("Meadow", "Campo"), tr("Colony", "Colônia"), tr("Labs", "Labs") };
+    const cycle = input.shoulderCycle();
+    if (cycle != 0) {
+        browser.tab(model.branches[shift(@intFromEnum(browser.here.branch), tabs.len, cycle)]);
+        focusRow = true;
+    }
+    const tabW = (w - 30) / tabs.len;
+    for (tabs, model.branches, 0..) |title, b, i| {
+        if (widgets.segment(R(18 + tabW * @as(f32, @floatFromInt(i)), 62, tabW - 6, 38), title, browser.here.branch == b)) {
+            browser.tab(b);
+            focusRow = true;
+        }
+    }
 
-    // Named shortcuts pan to a branch without hiding dependencies.
-    const branches = [_][:0]const u8{ locale.tr("Bees", "Abelhas"), locale.tr("Honey", "Mel"), locale.tr("Meadow", "Campina"), locale.tr("Colony", "Colônia"), locale.tr("Labs", "Labs") };
-    const targets = [_]upgrade_tree.NodeId{ 4, 1, 13, 30, upgrade_tree.AURA_ID };
-    const bw = @min(132, (W - 36) / 5);
-    for (branches, targets, 0..) |label, id, i| {
-        if (widgets.segment(rl.Rectangle.init(18 + @as(f32, @floatFromInt(i)) * bw, 52, bw - 6, 34), label, selectedId == id)) focusNode(id);
+    const bodyH = h - 168;
+    const onMap = browser.here.branch == .map;
+    const listW = if (onMap) @round(w - 48 - std.math.clamp(w * 0.35, 300, 505)) else @round((w - 48) * 0.51);
+    const leftArea = R(18, 114, listW, bodyH);
+    if (onMap) {
+        const id = browser.here.id orelse ctx.state.cheapestBuyable(ctx.prestigeCostMul, ctx.ascensions) orelse upgrade_tree.PRESTIGE_ID;
+        browser.here.id = board.draw(catalog, ctx.textures, leftArea, id, focusRow);
+        focusRow = false;
+    } else {
+        drawList(ctx, catalog, leftArea);
     }
-
-    const side = W >= 1100;
-    const detailsW: f32 = if (side) 320 else W - 36;
-    const detailsH: f32 = if (side) H - 164 else 202;
-    const content = rl.Rectangle.init(18, 102, W - 36 - (if (side) @as(f32, 338) else 0), H - 164 - (if (side) @as(f32, 0) else detailsH + 12));
-    const details = rl.Rectangle.init(if (side) W - detailsW - 18 else 18, if (side) 102 else content.y + content.height + 12, detailsW, detailsH);
-    const ccx = content.x + content.width / 2;
-    const ccy = content.y + content.height / 2;
-    if (!viewFitted) {
-        zoom = devOpenZoom orelse 1.1;
-        devOpenZoom = null;
-        viewFitted = true;
-        if (pendingFocus == null) pendingFocus = selectedId;
+    const detail = R(30 + listW, 114, w - listW - 48, bodyH);
+    const action = if (browser.here.id) |id| drawDetails(ctx, catalog, catalog.offer(id), detail) else completed(ctx);
+    if (browser.depth > 0) {
+        const target = upgrade_tree.findNode(browser.path[browser.depth - 1].id.?).?;
+        const value = rl.textFormat(tr("< Back to %s", "< Voltar a %s"), .{name(target, &buf).ptr});
+        var size: i32 = 14;
+        while (size > 10 and text.measure(value, size) > @as(i32, @intFromFloat(@min(340, listW) - 12))) size -= 1;
+        if (widgets.buttonEx(R(18, h - 48, @min(340, listW), 36), value, .{ .fontSize = size, .face = C.mauve }) or rl.isKeyPressed(.backspace)) _ = back();
+        label(if (pad) tr("X  Action    B  Back", "X  Ação    B  Voltar") else tr("Enter  Action    Esc  Back", "Enter  Ação    Esc  Voltar"), 380, h - 34, w - 398, 15, C.subtext1);
+    } else {
+        const controls = if (onMap)
+            (if (pad) tr("D-pad  Move    X  Action    LB/RB  Tabs    LT/RT  Zoom    R3  Center    View  Prestige    B  Back", "Direcional  Mover    X  Ação    LB/RB  Abas    LT/RT  Zoom    R3  Centrar    View  Prestígio    B  Voltar") else tr("Arrows  Move    Enter  Action    Tab  Views    Drag  Pan    +/-  Zoom    Home  Center    Esc  Back", "Setas  Mover    Enter  Ação    Tab  Abas    Arraste o mapa    +/-  Zoom    Home  Centrar    Esc  Voltar"))
+        else if (pad) tr("LB/RB  Branches    D-pad  Browse    A  Select    X  Action    B  Close", "LB/RB  Abas    Direcional  Navegar    A  Selecionar    X  Ação    B  Fechar") else tr("Tab  Branches     Up / Down  Browse     Enter  Action     Esc  Close", "Tab  Abas     Cima / Baixo  Navegar     Enter  Ação     Esc  Fechar");
+        label(controls, 18, h - 34, w - 36, 15, C.subtext1);
     }
-    if (pendingFocus) |id| {
-        const node = upgrade_tree.findNode(id) orelse &upgrade_tree.NODES[0];
-        zoom = @max(1.0, zoom);
-        panX = TREE_W * zoom / 2 - ((@as(f32, @floatFromInt(node.col)) - MIN_COL) * COL_SPACING + NODE_W / 2) * zoom;
-        panY = TREE_H * zoom / 2 - (@as(f32, @floatFromInt(node.row)) * ROW_SPACING + NODE_H / 2) * zoom;
-        pendingFocus = null;
-    }
-    const inContent = rl.checkCollisionPointRec(mouse, content);
-    const wheel = rl.getMouseWheelMoveV().y;
-    if (inContent and wheel != 0) zoomAt(mouse, zoom * std.math.pow(f32, 1.12, wheel), ccx, ccy);
-    const zaxis = input.zoomAxis();
-    if (zaxis != 0) zoomAt(rl.Vector2.init(ccx, ccy), zoom * std.math.pow(f32, 2.0, zaxis * dt), ccx, ccy);
-    if (inContent and input.confirmPressed()) {
-        dragging = true;
-        dragMoved = 0;
-        lastMouse = mouse;
-        pressedNode = null;
-    }
-    if (dragging and input.confirmDown()) {
-        const dx = mouse.x - lastMouse.x;
-        const dy = mouse.y - lastMouse.y;
-        dragMoved += @abs(dx) + @abs(dy);
-        panX += dx;
-        panY += dy;
-        lastMouse = mouse;
-    }
-    const keyPan = input.cameraPan();
-    panX -= keyPan.x;
-    panY -= keyPan.y;
-    if (rl.isKeyPressed(.home)) fitView(content.width, content.height);
-    const s = zoom;
-    panX = std.math.clamp(panX, -@max(0, TREE_W * s / 2 + content.width / 2 - KEEP_VISIBLE), @max(0, TREE_W * s / 2 + content.width / 2 - KEEP_VISIBLE));
-    panY = std.math.clamp(panY, -@max(0, TREE_H * s / 2 + content.height / 2 - KEEP_VISIBLE), @max(0, TREE_H * s / 2 + content.height / 2 - KEEP_VISIBLE));
-    const tl = rl.Vector2.init(ccx + panX - TREE_W * s / 2, ccy + panY - TREE_H * s / 2);
-    ui_scale.beginScissor(content.x, content.y, content.width, content.height);
-    for (&upgrade_tree.NODES) |*node| {
-        for (node.prereqs) |prereq| {
-            const parent = upgrade_tree.findNode(prereq.id) orelse continue;
-            const path = routeFor(parent, node, tl, s);
-            path.draw(2 * s, if (node.id == selectedId) C.peach else if (ctx.state.prereqMet(prereq)) C.sapphire else C.surface1);
-        }
-    }
-    var doublePurchase: ?upgrade_tree.NodeId = null;
-    const cheapest = ctx.state.cheapestBuyable(ctx.prestigeCostMul, ctx.ascensions);
-    for (&upgrade_tree.NODES) |*node| {
-        const pos = nodePos(node, tl, s);
-        const rect = rl.Rectangle.init(pos.x, pos.y, NODE_W * s, NODE_H * s);
-        if (!rl.checkCollisionRecs(rect, content)) continue;
-        const fullyVisible = rect.x >= content.x and rect.y >= content.y and rect.x + rect.width <= content.x + content.width and rect.y + rect.height <= content.y + content.height;
-        if (fullyVisible) input.registerHotspot(rect); // Locked nodes are inspectable, too.
-        const hovered = inContent and rl.checkCollisionPointRec(mouse, rect);
-        if (hovered and input.confirmPressed()) pressedNode = node.id;
-        if (hovered and dragging and dragMoved < 8 and pressedNode == node.id and input.confirmReleased()) {
-            selectedId = node.id;
-            if (rl.isMouseButtonReleased(.left)) {
-                const now = rl.getTime();
-                if (lastClickNode == node.id and now - lastClickTime <= 0.35) {
-                    if (ctx.state.canBuy(node, ctx.ascensions) and ctx.resources.honey >= ctx.state.nextCost(node, ctx.prestigeCostMul)) doublePurchase = node.id;
-                    lastClickNode = null;
-                } else {
-                    lastClickNode = node.id;
-                    lastClickTime = now;
-                }
-            }
-        }
-        const lvl = ctx.state.level(node.id);
-        const maxed = node.isMaxed(lvl, ctx.ascensions);
-        const unlocked = ctx.state.isUnlocked(node);
-        const cost = ctx.state.nextCost(node, ctx.prestigeCostMul);
-        const afford = ctx.resources.honey >= cost;
-        var style = styleFor(lvl > 0, maxed, unlocked, afford);
-        if (node.id == selectedId) {
-            style.border = C.peach;
-            style.borderThick = 3;
-        }
-        const selected = upgrade_tree.findNode(selectedId).?;
-        for (selected.prereqs) |pr| {
-            if (pr.id == node.id and !ctx.state.prereqMet(pr)) {
-                style.border = C.peach;
-            }
-        }
-        rl.drawRectangleRounded(rect, 0.12, 6, style.fill);
-        rl.drawRectangleRoundedLinesEx(rect, 0.12, 6, style.borderThick * s, style.border);
-        if (nodeFlash[node.id] > 0) rl.drawRectangleRounded(rect, 0.12, 6, withAlpha(C.green, @intFromFloat(70 * nodeFlash[node.id] / FLASH_TIME)));
-        drawNodeIcon(ctx, node, pos.x + 23 * s, pos.y + 30 * s, 1.5 * s, unlocked);
-        var nameBuf: [96]u8 = undefined;
-        const name = std.fmt.bufPrintZ(&nameBuf, "{s}", .{locale.nodeName(node.id, node.name)}) catch "";
-        // One name row and one cost/level row, with the icon spanning both.
-        // Keep long translations intact; only their headings scale down.
-        var nameSize = fs(20, s);
-        const nameWidth = (NODE_W - 54) * s;
-        while (nameSize > fs(14, s) and @as(f32, @floatFromInt(text.measure(name, nameSize))) > nameWidth) nameSize -= 1;
-        text.draw(name, @intFromFloat(pos.x + 46 * s), @intFromFloat(pos.y + 8 * s), nameSize, style.nameColor);
-        if (s >= 0.75) {
-            var labelBuf: [40]u8 = undefined;
-            const label = if (maxed) (if (node.isRepeatable()) locale.tr("Max", "Máx.") else locale.tr("Owned", "Obtido")) else if (!unlocked) locale.tr("Locked", "Bloqueado") else format.formatShort(cost, &labelBuf);
-            text.draw(label, @intFromFloat(pos.x + 46 * s), @intFromFloat(pos.y + 35 * s), fs(18, s), style.costColor);
-            if (node.repeat) |r| {
-                var lb: [32]u8 = undefined;
-                const level = std.fmt.bufPrintZ(&lb, "{s} {d}/{d}", .{ locale.tr("Lv", "Nv"), lvl, r.capAt(ctx.ascensions) }) catch "";
-                text.draw(level, @as(i32, @intFromFloat(pos.x + (NODE_W - 10) * s)) - text.measure(level, fs(16, s)), @intFromFloat(pos.y + 36 * s), fs(16, s), C.subtext0);
-            }
-        }
-        if (cheapest == node.id and !maxed and unlocked) {
-            const label = locale.tr("Cheapest", "Mais barato");
-            const size = fs(12, s);
-            const tagW: f32 = @floatFromInt(text.measure(label, size));
-            rl.drawRectangleRec(rl.Rectangle.init(pos.x + rect.width - tagW - 12, pos.y - 12 * s, tagW + 8, 18 * s), C.yellow);
-            text.draw(label, @intFromFloat(pos.x + rect.width - tagW - 8), @intFromFloat(pos.y - 12 * s), size, C.base);
-        }
-    }
-    ui_scale.endScissor();
-    if (input.confirmReleased()) {
-        if (dragMoved >= 8 or pressedNode == null) lastClickNode = null;
-        dragging = false;
-        pressedNode = null;
-    }
-    var action = drawDetails(ctx, details);
-    if (doublePurchase) |id| action = .{ .purchase = id };
-    const footerY = H - 52;
-    if (widgets.button(rl.Rectangle.init(W - 138, footerY, 120, 38), locale.tr("Close", "Fechar"))) action = .close;
-    if (widgets.buttonEx(rl.Rectangle.init(W - 248, footerY, 100, 38), locale.tr("Fit", "Ajustar"), .{ .face = C.surface2, .textColor = C.text })) fitView(content.width, content.height);
-    if (widgets.buttonEx(rl.Rectangle.init(W - 358, footerY, 100, 38), "100%", .{ .face = C.surface2, .textColor = C.text })) {
-        zoom = 1;
-        focusNode(selectedId);
-    }
-    text.draw(if (input.gamepadActive()) locale.tr("Stick: pan · A: select", "Stick: mover · A: selecionar") else locale.tr("Drag: pan · double-click: buy", "Arraste: mover · clique duplo: comprar"), 18, @intFromFloat(footerY + 12), 14, C.subtext0);
+    input.drawMenuFocus();
     return action;
 }
 
-// Shared wrapping for cards and the fixed inspector. Never shrink readable
-// detail text to make room for a long translation.
-fn wrapped(value: []const u8, x: f32, y: f32, width: f32, size: i32, color: rl.Color, maxLines: usize) f32 {
-    var words = std.mem.tokenizeScalar(u8, value, ' ');
-    var line: [384]u8 = undefined;
-    var len: usize = 0;
-    var row: usize = 0;
-    const lineH: f32 = @floatFromInt(size + 5);
-    while (words.next()) |word| {
-        var candidate: [384]u8 = undefined;
-        const joined = std.fmt.bufPrintZ(&candidate, "{s}{s}{s}", .{ line[0..len], if (len > 0) " " else "", word }) catch break;
-        if (len > 0 and @as(f32, @floatFromInt(text.measure(joined, size))) > width) {
-            line[len] = 0;
-            text.draw(line[0..len :0], @intFromFloat(x), @intFromFloat(y + @as(f32, @floatFromInt(row)) * lineH), size, color);
-            row += 1;
-            if (row >= maxLines) return @as(f32, @floatFromInt(row)) * lineH;
-            len = 0;
-        }
-        if (len > 0) {
-            line[len] = ' ';
-            len += 1;
-        }
-        if (len + word.len >= line.len) break;
-        @memcpy(line[len..][0..word.len], word);
-        len += word.len;
-    }
-    if (len > 0 and row < maxLines) {
-        line[len] = 0;
-        text.draw(line[0..len :0], @intFromFloat(x), @intFromFloat(y + @as(f32, @floatFromInt(row)) * lineH), size, color);
-        row += 1;
-    }
-    return @as(f32, @floatFromInt(row)) * lineH;
-}
-
-fn drawDetails(ctx: TreeContext, rect: rl.Rectangle) TreeAction {
-    const C = theme.CatppuccinMocha.Color;
-    const node = upgrade_tree.findNode(selectedId) orelse &upgrade_tree.NODES[0];
-    const lvl = ctx.state.level(node.id);
-    const maxed = node.isMaxed(lvl, ctx.ascensions);
-    const unlocked = ctx.state.isUnlocked(node);
-    const cost = ctx.state.nextCost(node, ctx.prestigeCostMul);
-    const wide = rect.width > 500;
-    const x = rect.x + 16;
-    const infoW = if (wide) rect.width * 0.56 - 24 else rect.width - 32;
-    input.registerBlock(rect);
-    rl.drawRectangleRounded(rect, 0.08, 6, C.base);
-    var y = rect.y + 12;
-    y += wrapped(locale.nodeName(node.id, node.name), x, y, infoW, 23, C.peach, 2);
-    y += wrapped(locale.nodeDesc(node.id), x, y + 5, infoW, 17, C.text, if (wide) 3 else 5) + 10;
-    var sb: [256]u8 = undefined;
-    if (nodeStatus(ctx, node, lvl, &sb)) |status| _ = wrapped(status, x, y, infoW, 16, C.teal, 3);
-    const ax = if (wide) rect.x + rect.width * 0.56 else x;
-    const aw = if (wide) rect.width * 0.44 - 16 else infoW;
-    var ay = if (wide) rect.y + 16 else rect.y + rect.height - 182;
-    if (node.repeat) |r| {
-        var lb: [64]u8 = undefined;
-        const label = std.fmt.bufPrintZ(&lb, "{s} {d}/{d}", .{ locale.tr("Level", "Nível"), lvl, r.capAt(ctx.ascensions) }) catch "";
-        text.draw(label, @intFromFloat(ax), @intFromFloat(ay), 20, C.teal);
-        ay += 28;
-    }
-    var nb: [256]u8 = undefined;
-    if (missingPrereqs(ctx, node, &nb)) |needs| {
-        _ = wrapped(needs, ax, ay, aw, 16, C.peach, 4);
-    } else if (ctx.resources.needsStorage(cost) and !maxed) {
-        _ = wrapped(locale.tr("This price exceeds your storage capacity.", "Este preço excede seu armazém."), ax, ay, aw, 16, C.peach, 3);
-    } else if (!maxed and ctx.resources.honey < cost) {
-        if (ctx.resources.purchaseWait(cost)) |secs| {
-            var eb: [16]u8 = undefined;
-            if (format.formatEta(secs, &eb)) |eta| _ = wrapped(rl.textFormat(locale.tr("About %s at current production", "Cerca de %s na produção atual"), .{eta.ptr}), ax, ay, aw, 16, C.subtext1, 3);
-        } else _ = wrapped(locale.tr("Waiting for honey production", "Aguardando produção de mel"), ax, ay, aw, 16, C.subtext1, 3);
-    }
-    const buttonRect = rl.Rectangle.init(ax, rect.y + rect.height - 50, aw, 38);
-    if (ctx.resources.needsStorage(cost) and unlocked and !maxed) {
-        const storage = upgrade_tree.findNode(upgrade_tree.STORAGE_ID).?;
-        const storageCost = ctx.state.nextCost(storage, ctx.prestigeCostMul);
-        var storageBuf: [32]u8 = undefined;
-        const label = rl.textFormat(locale.tr("Storage + · %s Honey", "Armazém + · %s Mel"), .{format.formatShort(storageCost, &storageBuf).ptr});
-        if (widgets.buttonEx(buttonRect, label, .{ .enabled = ctx.state.canBuy(storage, ctx.ascensions) and ctx.resources.honey >= storageCost, .fontSize = 18 })) return .{ .purchase = upgrade_tree.STORAGE_ID };
-    } else {
-        var cb: [32]u8 = undefined;
-        const label = if (maxed) locale.tr("Owned / Max", "Obtido / Máx.") else if (!unlocked) locale.tr("Locked", "Bloqueado") else rl.textFormat(locale.tr("Buy · %s Honey", "Comprar · %s Mel"), .{format.formatShort(cost, &cb).ptr});
-        if (widgets.buttonEx(buttonRect, label, .{ .enabled = unlocked and !maxed and ctx.resources.honey >= cost, .fontSize = 18 })) return .{ .purchase = node.id };
-    }
+// An empty Next up is a completed run. Stay on the selected tab and let
+// the player choose whether to preview Prestige.
+fn completed(ctx: TreeContext) TreeAction {
+    const cx = ctx.screenWidth / 2;
+    const cy = ctx.screenHeight / 2 + 25;
+    icons.drawCrown(cx, cy - 103, 60, Palette.honey, Palette.mauve);
+    const title = tr("All research complete!", "Pesquisa concluída!");
+    const quip = tr("The lab is on a well-earned honey break.", "O laboratório saiu para um merecido café com mel.");
+    text.draw(title, @intFromFloat(cx - @as(f32, @floatFromInt(text.measure(title, 26))) / 2), @intFromFloat(cy - 49), 26, Palette.green);
+    text.draw(quip, @intFromFloat(cx - @as(f32, @floatFromInt(text.measure(quip, 17))) / 2), @intFromFloat(cy - 3), 17, Palette.text);
+    const button = R(cx - 151, cy + 48, 302, 48);
+    if (focusRow) input.warpCursor(.{ .x = button.x + 14, .y = button.y + 24 });
+    focusRow = false;
+    if (widgets.buttonEx(button, tr("Preview Prestige", "Ver Prestígio"), .{ .enabled = ctx.hasPrestige, .face = Palette.mauve }) or
+        (ctx.hasPrestige and (input.plantPressed() or (rl.isKeyPressed(.enter) and !rl.isKeyDown(.left_alt))))) return .prestige;
     return .none;
 }
 
-/// "Needs: Honey Doubler Lv3, Gardener Bee" for a locked node; null when
-/// every prerequisite is met.
-fn missingPrereqs(ctx: TreeContext, node: *const upgrade_tree.Node, buf: []u8) ?[:0]const u8 {
-    if (ctx.state.isUnlocked(node)) return null;
-    var w: std.Io.Writer = .fixed(buf[0 .. buf.len - 1]);
-    w.print("{s}: ", .{locale.tr("Needs", "Requer")}) catch return null;
-    var first = true;
-    for (node.prereqs) |p| {
-        if (ctx.state.prereqMet(p)) continue;
-        const pnode = upgrade_tree.findNode(p.id) orelse continue;
-        if (!first) w.writeAll(", ") catch return null;
-        first = false;
-        w.writeAll(locale.nodeName(pnode.id, pnode.name)) catch return null;
-        if (p.level > 1) w.print(" {s}{d}", .{ locale.tr("Lv", "Nv"), p.level }) catch return null;
+fn drawList(ctx: TreeContext, catalog: model.Catalog, area: rl.Rectangle) void {
+    const C = Palette;
+    const listW = area.width;
+    const bodyH = area.height;
+    const h = ctx.screenHeight;
+    var entries: [upgrade_tree.NODE_COUNT]model.Offer = undefined;
+    const rows = browser.offers(catalog, &entries);
+    if (rows.len == 0) {
+        browser.here.id = null;
+        return;
     }
-    const n = w.end;
-    buf[n] = 0;
-    return buf[0..n :0];
+    var index: usize = 0;
+    for (rows, 0..) |entry, i| if (browser.here.id == entry.node.id) {
+        index = i;
+        break;
+    };
+
+    const pageSize = @max(1, @as(usize, @intFromFloat(@floor((bodyH - 44) / 65))));
+    const pitch = @min(82, (bodyH - 44) / @as(f32, @floatFromInt(pageSize)));
+    const pageCount = (rows.len + pageSize - 1) / pageSize;
+    const controlsY = h - 94;
+    const up = input.dpadPressed(.up) or rl.isKeyPressed(.up);
+    const down = input.dpadPressed(.down) or rl.isKeyPressed(.down);
+    if (up or down) {
+        index = shift(index, rows.len, if (up) -1 else 1);
+        focusRow = true;
+    } else if (focusRow) {
+        scroll = .{};
+        firstRow = index / pageSize * pageSize;
+    } else {
+        index = scroll.move(index, rows.len, rl.getMouseWheelMoveV().y, rl.getTime());
+    }
+    const maxStart = rows.len -| pageSize;
+    firstRow = @min(maxStart, std.math.clamp(firstRow, index + 1 -| pageSize, index));
+    if (pageCount > 1) {
+        const opts: widgets.ButtonOpts = .{ .face = C.surface0, .textColor = C.text, .fontSize = 16 };
+        var prevOpts = opts;
+        var nextOpts = opts;
+        prevOpts.enabled = firstRow > 0;
+        nextOpts.enabled = firstRow < maxStart;
+        const prev = widgets.buttonEx(R(18, controlsY, 82, 36), tr("< Prev", "< Ant."), prevOpts) or rl.isKeyPressed(.page_up);
+        const next = widgets.buttonEx(R(18 + listW - 82, controlsY, 82, 36), tr("Next >", "Próx. >"), nextOpts) or rl.isKeyPressed(.page_down);
+        if ((prev and prevOpts.enabled) or (next and nextOpts.enabled)) {
+            index = if (prev) firstRow -| pageSize else firstRow + pageSize;
+            firstRow = @min(index, maxStart);
+            focusRow = true;
+        }
+        const range = rl.textFormat("%d-%d / %d", .{ @as(c_int, @intCast(firstRow + 1)), @as(c_int, @intCast(firstRow + pageSize)), @as(c_int, @intCast(rows.len)) });
+        label(range, 18 + listW / 2 - 50, controlsY + 9, 110, 16, C.subtext1);
+    }
+    const start = firstRow;
+    const end = @min(rows.len, start + pageSize);
+    for (rows[start..end], start..) |entry, i| {
+        const rect = R(18, 114 + @as(f32, @floatFromInt(i - start)) * pitch, listW, pitch - 6);
+        if (focusRow and index == i) input.warpCursor(.{ .x = rect.x + rect.width / 2, .y = rect.y + rect.height / 2 });
+        if (drawOffer(ctx, entry, rect, index == i)) index = i;
+    }
+    focusRow = false;
+    browser.here.id = rows[index].node.id;
 }
 
-/// Small effect glyph on the node's left edge, from the shared primitive
-/// icons plus the bee/flower sprites. Locked nodes draw it dimmed.
-fn drawNodeIcon(ctx: TreeContext, node: *const upgrade_tree.Node, cx: f32, cy: f32, s: f32, unlocked: bool) void {
-    const C = theme.CatppuccinMocha.Color;
-    const dim = C.overlay0;
-    switch (node.effect) {
-        .honey_factor_mul => icons.drawHoneyDrop(cx, cy + 3 * s, 6 * s, if (unlocked) C.yellow else dim),
-        .storage_add => {
-            // Honey pot: body + lid.
-            const col = if (unlocked) C.peach else dim;
-            const w = 13 * s;
-            rl.drawRectangleRounded(rl.Rectangle.init(cx - w / 2, cy - 3 * s, w, 9 * s), 0.5, 4, col);
-            rl.drawRectangleRounded(rl.Rectangle.init(cx - w / 2 - 1.5 * s, cy - 7 * s, w + 3 * s, 4 * s), 0.6, 4, col);
-        },
-        .bee_unlock_worker, .bee_unlock_swift, .bee_unlock_efficient, .bee_unlock_gardener, .bee_lifespan_mul, .bulk_buy_tier, .bee_speed_mul, .bee_carry_add, .bee_training => {
-            const accent = switch (node.effect) {
-                .bee_unlock_swift => C.blue,
-                .bee_unlock_efficient => C.green,
-                .bee_unlock_gardener => C.pink,
-                .bee_lifespan_mul => C.teal,
-                .bulk_buy_tier => C.yellow,
-                .bee_speed_mul => C.sky,
-                .bee_carry_add => C.peach,
-                // Drills wear their type's colour so the column reads as
-                // "one per bee".
-                .bee_training => switch (upgrade_tree.trainingType(node.id) orelse 0) {
-                    1 => C.blue,
-                    2 => C.green,
-                    3 => C.pink,
-                    else => C.text,
-                },
-                else => C.text,
-            };
-            const size = 22 * s;
-            rl.drawTexturePro(
-                ctx.textures.bee,
-                rl.Rectangle.init(0, 0, 32, 32),
-                rl.Rectangle.init(cx - size / 2, cy - size / 2, size, size),
-                rl.Vector2.init(0, 0),
-                0,
-                if (unlocked) accent else dim,
-            );
-        },
-        .gardener_chance, .gardener_compost, .gardener_sow, .growth_cd_sub, .growth_boost_unlock, .flower_growth_mul, .rot_chance_sub => icons.drawSprout(cx, cy + 7 * s, 14 * s, if (unlocked) C.green else dim),
-        .grid_expand => {
-            // Isometric tile diamond (both windings so culling can't hide it).
-            const col = if (unlocked) C.lavender else dim;
-            const rx = 9 * s;
-            const ry = 6 * s;
-            const top = rl.Vector2.init(cx, cy - ry);
-            const left = rl.Vector2.init(cx - rx, cy);
-            const right = rl.Vector2.init(cx + rx, cy);
-            const bottom = rl.Vector2.init(cx, cy + ry);
-            for ([_][3]rl.Vector2{ .{ top, left, right }, .{ bottom, right, left } }) |p| {
-                rl.drawTriangle(p[0], p[1], p[2], col);
-                rl.drawTriangle(p[2], p[1], p[0], col);
-            }
-        },
-        .lab_aura, .aura_reach => icons.drawAura(cx, cy, 8 * s, if (unlocked) C.lavender else dim),
-        .night_penalty_sub => {
-            // Full moon with craters, echoing the night sky's moon.
-            const col = if (unlocked) C.lavender else dim;
-            const crater = if (unlocked) C.overlay1 else C.surface1;
-            rl.drawCircle(@intFromFloat(cx), @intFromFloat(cy), 7 * s, col);
-            rl.drawCircle(@intFromFloat(cx - 2 * s), @intFromFloat(cy - 1.5 * s), 1.5 * s, crater);
-            rl.drawCircle(@intFromFloat(cx + 2 * s), @intFromFloat(cy + 1.5 * s), 2 * s, crater);
-            rl.drawCircle(@intFromFloat(cx + 0.5 * s), @intFromFloat(cy - 4 * s), 1.2 * s, crater);
-        },
-        .prestige_unlock => {
-            // Crown dots, same motif as the prestige card.
-            const col1 = if (unlocked) C.mauve else dim;
-            const col2 = if (unlocked) C.pink else dim;
-            rl.drawCircle(@intFromFloat(cx - 6 * s), @intFromFloat(cy + 2 * s), 3 * s, col1);
-            rl.drawCircle(@intFromFloat(cx), @intFromFloat(cy - 3 * s), 3.5 * s, col2);
-            rl.drawCircle(@intFromFloat(cx + 6 * s), @intFromFloat(cy + 2 * s), 3 * s, col1);
-        },
-        .flower_removal_unlock => {
-            const col = if (unlocked) C.peach else dim;
-            icons.drawSprout(cx, cy + 7 * s, 14 * s, col);
-            rl.drawLineEx(rl.Vector2.init(cx - 8 * s, cy + 8 * s), rl.Vector2.init(cx + 8 * s, cy - 8 * s), 2 * s, if (unlocked) C.red else dim);
-        },
-        .super_flower_unlock => {
-            // Bloomed rose frame (state 4 of the 5-frame sheet).
-            const size = 20 * s;
-            rl.drawTexturePro(
-                ctx.textures.getFlowerTexture(.rose),
-                rl.Rectangle.init(128, 0, 32, 32),
-                rl.Rectangle.init(cx - size / 2, cy - size / 2, size, size),
-                rl.Vector2.init(0, 0),
-                0,
-                if (unlocked) rl.Color.white else dim,
-            );
-        },
+const Link = struct { id: model.Id, level: u16, current: u16 };
+fn follow(id: model.Id) void {
+    browser.follow(id);
+    focusRow = true;
+}
+
+fn drawDetails(ctx: TreeContext, catalog: model.Catalog, entry: model.Offer, r: rl.Rectangle) TreeAction {
+    const C = Palette;
+    const node = entry.node;
+    const x = r.x + 16;
+    const w = r.width - 32;
+    const compact = r.height < 500 or w < 350;
+    const y = r.y;
+    const bottom = r.y + r.height;
+    const color = stateColor(entry.status);
+    rl.drawRectangleRounded(r, 0.06, 6, C.base);
+    var buf: [256]u8 = undefined;
+    research.drawNodeIcon(ctx.textures, node, x + 15, y + 28, 1.6, true);
+    label(name(node, &buf), x + 38, y + 16, w - 38, if (compact) 22 else 26, C.text);
+    const badge = if (flash == node.id and flashTime > 0) tr("Purchased!", "Comprado!") else stateLabel(entry.status);
+    label(badge, x, y + 51, w * 0.52, 16, if (flash == node.id and flashTime > 0) C.green else color);
+    if (node.repeat) |rep| {
+        const lvl = rl.textFormat(tr("Level %d / %d", "Nível %d / %d"), .{ @as(c_int, entry.level), @as(c_int, rep.capAt(ctx.ascensions)) });
+        label(lvl, x + w * 0.54, y + 51, w * 0.46, 16, C.mauve);
     }
+    rl.drawRectangleRec(R(x, y + 79, w, 2), C.surface1);
+    const desc = locale.nodeDesc(node.id);
+    const descHeight = text.wrapped(desc, x, y + 94, w, if (compact) 15 else 18, C.text, if (node.id == 40) 8 else 4);
+    var afterDesc = y + 101 + descHeight;
+    if (nodeStatus(ctx, node, entry.level, &buf)) |status| {
+        afterDesc += text.wrapped(status, x, afterDesc, w, if (compact) 14 else 16, C.teal, 2);
+    }
+
+    // A closed gate lists every requirement, including those already met.
+    // Once open, show which upgrades this one leads to instead.
+    var links: [upgrade_tree.NODE_COUNT]Link = undefined;
+    var n: usize = 0;
+    var firstMissing: ?model.Id = null;
+    if (entry.status != .locked) {
+        for (&upgrade_tree.NODES) |*child| for (child.prereqs) |p| {
+            if (p.id != node.id) continue;
+            links[n] = .{ .id = child.id, .level = p.level, .current = entry.level };
+            n += 1;
+        };
+    }
+    const requirements = n == 0;
+    if (requirements) {
+        for (node.prereqs) |p| {
+            if (p.id == upgrade_tree.ROOT_ID) continue;
+            links[n] = .{ .id = p.id, .level = p.level, .current = ctx.state.level(p.id) };
+            if (firstMissing == null and !ctx.state.prereqMet(p)) firstMissing = p.id;
+            n += 1;
+        }
+    }
+    const linkH: f32 = if (compact) 34 else 42;
+    const top = bottom - 112 - linkH * @as(f32, @floatFromInt(n));
+    // Show the resource that actually gates this purchase. A honey meter
+    // alone would tell a full hive to keep saving past its capacity.
+    const meterBottom = if (n > 0) top - 48 else top - 6;
+    if (!entry.done() and entry.cost > 0 and meterBottom - afterDesc >= 46) {
+        const needRoom = ctx.resources.needsStorage(entry.cost);
+        const have = if (needRoom) ctx.resources.honeyCapacity else ctx.resources.honey;
+        const meterTint = if (needRoom) C.peach else if (have >= entry.cost) C.green else C.yellow;
+        var b1: [36]u8 = undefined;
+        var b2: [36]u8 = undefined;
+        const hint = if (needRoom) tr("Storage", "Armazém") else tr("Honey", "Mel");
+        const counts = rl.textFormat("%s / %s", .{ format.formatShort(have, &b1).ptr, format.formatShort(entry.cost, &b2).ptr });
+        const countW: f32 = @floatFromInt(text.measure(counts, 15));
+        const meterY = @min(afterDesc + 28, meterBottom - 34);
+        label(hint, x, meterY, w - countW - 4, 16, meterTint);
+        label(counts, x + w - countW, meterY, countW, 15, C.text);
+        rl.drawRectangleRec(R(x, meterY + 24, w, 6), C.surface1);
+        rl.drawRectangleRec(R(x, meterY + 24, w * std.math.clamp(have / entry.cost, 0, 1), 6), meterTint);
+    }
+    if (n > 0) {
+        label(if (requirements) tr("Requirements", "Requisitos") else tr("Leads to", "Abre caminho para"), x, top - 24, w, 16, C.subtext1);
+    }
+    const left = rl.isKeyPressed(.left) or input.dpadPressed(.left);
+    const right = rl.isKeyPressed(.right) or input.dpadPressed(.right);
+    const button = R(x, bottom - 58, w, 42);
+    if (browser.here.branch != .map and input.gamepadActive() and (left or right)) {
+        var spot: usize = n;
+        for (0..n) |i| {
+            if (rl.checkCollisionPointRec(input.pointerPos(), R(x, top + @as(f32, @floatFromInt(i)) * linkH, w, linkH))) spot = i;
+        }
+        spot = shift(spot, n + 1, if (left) -1 else 1);
+        input.warpCursor(.{ .x = x + w / 2, .y = if (spot == n) button.y + 20 else top + linkH * (@as(f32, @floatFromInt(spot)) + 0.5) });
+    }
+    for (links[0..n], 0..) |link, i| {
+        const rect = R(x, top + linkH * @as(f32, @floatFromInt(i)), w, linkH - 4);
+        const hot = rl.checkCollisionPointRec(input.pointerPos(), rect);
+        const met = link.current >= link.level;
+        const target = upgrade_tree.findNode(link.id).?;
+        input.registerHotspot(rect);
+        rl.drawRectangleRounded(rect, 0.18, 4, if (hot) C.surface1 else C.surface0);
+        const tag = if (requirements) (if (met) tr("Met", "Feito") else rl.textFormat("%d / %d", .{ @as(c_int, link.current), @as(c_int, link.level) })) else if (link.level > 1) rl.textFormat(tr("At Lv %d", "No Nv %d"), .{@as(c_int, link.level)}) else stateLabel(catalog.offer(link.id).status);
+        const tagW = @min(115, w * 0.38);
+        const ty = rect.y + (rect.height - 15) / 2;
+        label(name(target, &buf), x + 9, ty, w - tagW - 34, 15, C.text);
+        label(tag, x + w - tagW - 16, ty, tagW - 6, 14, if (requirements) (if (met) C.green else C.peach) else C.sky);
+        label(">", x + w - 16, ty, 12, 15, C.subtext1);
+        if (hot and input.confirmPressed()) {
+            input.consumeConfirm();
+            follow(link.id);
+            return .none;
+        }
+    }
+    const storage = entry.status == .storage and node.id != upgrade_tree.STORAGE_ID;
+    const jump = if (storage) upgrade_tree.STORAGE_ID else firstMissing;
+    const canAct = jump != null or entry.status == .ready;
+    var priceBuf: [32]u8 = undefined;
+    var diffBuf: [32]u8 = undefined;
+    var etaBuf: [20]u8 = undefined;
+    const price = format.formatShort(entry.cost, &priceBuf);
+    const note = switch (entry.status) {
+        .locked => rl.textFormat(tr("After requirements · %s honey", "Após requisitos · %s mel"), .{price.ptr}),
+        .storage => rl.textFormat(tr("Capacity %s · Need %s", "Capacidade %s · Precisa de %s"), .{ format.formatShort(ctx.resources.honeyCapacity, &diffBuf).ptr, price.ptr }),
+        .saving => blk: {
+            const diff = format.formatShort(entry.cost - ctx.resources.honey, &diffBuf);
+            if (ctx.resources.purchaseWait(entry.cost)) |secs| if (format.formatEta(secs, &etaBuf)) |eta| break :blk rl.textFormat(tr("%s more honey · About %s", "Faltam %s de mel · Cerca de %s"), .{ diff.ptr, eta.ptr });
+            break :blk rl.textFormat(tr("Need %s more honey", "Faltam %s de mel"), .{diff.ptr});
+        },
+        .ready => rl.textFormat(tr("After purchase · %s honey left", "Após compra · Sobram %s de mel"), .{format.formatShort(ctx.resources.honey - entry.cost, &diffBuf).ptr}),
+        .maxed => capHint(node),
+        .owned => tr("Active in your colony", "Em uso na colônia"),
+    };
+    label(note, x, bottom - 91, w, 16, color);
+    const actionLabel = if (jump) |id| rl.textFormat(tr("Go to %s", "Ver %s"), .{name(upgrade_tree.findNode(id).?, &buf).ptr}) else if (entry.done()) stateLabel(entry.status) else rl.textFormat(if (entry.level > 0) tr("Upgrade · %s honey", "Melhorar · %s mel") else tr("Buy · %s honey", "Comprar · %s mel"), .{price.ptr});
+    var size: i32 = 18;
+    while (size > 12 and text.measure(actionLabel, size) > @as(i32, @intFromFloat(w - 18))) size -= 1;
+    const clicked = widgets.buttonEx(button, actionLabel, .{ .enabled = canAct, .fontSize = size, .face = if (jump != null) C.sky else C.yellow });
+    if (canAct and (clicked or (rl.isKeyPressed(.enter) and !rl.isKeyDown(.left_alt)) or input.plantPressed())) {
+        if (jump) |id| follow(id) else return .{ .purchase = node.id };
+    }
+    return .none;
 }
 
 /// Multiplier label: two decimals while small, short-suffixed when large.
@@ -700,6 +534,12 @@ fn nodeStatus(ctx: TreeContext, node: *const upgrade_tree.Node, lvl: u16, buf: [
             if (maxed) return std.fmt.bufPrintZ(buf, "{s}: {d}%  ·  {s}", .{ now, lifespan_system.rotChanceForLevel(lvl), capHint(node) }) catch null;
             return std.fmt.bufPrintZ(buf, "{s}: {d}%  ·  {s}: {d}%", .{ now, lifespan_system.rotChanceForLevel(lvl), nxt, lifespan_system.rotChanceForLevel(lvl + 1) }) catch null;
         },
+        .flower_removal_unlock => {
+            const steps = [_][:0]const u8{ locale.tr("cancels plans", "cancela planos"), locale.tr("erases any flower", "tira qualquer flor"), locale.tr("erases what you pick", "tira o que você escolher") };
+            const cur = steps[@min(lvl, 2)];
+            if (maxed) return std.fmt.bufPrintZ(buf, "{s}: {s}", .{ now, cur }) catch null;
+            return std.fmt.bufPrintZ(buf, "{s}: {s}  ·  {s}: {s}", .{ now, cur, nxt, steps[@min(lvl + 1, 2)] }) catch null;
+        },
         .night_penalty_sub => {
             var b1: [24]u8 = undefined;
             var b2: [24]u8 = undefined;
@@ -735,80 +575,5 @@ fn nodeStatus(ctx: TreeContext, node: *const upgrade_tree.Node, lvl: u16, buf: [
             return std.fmt.bufPrintZ(buf, "{s}: {s} x{d}", .{ nxt, locale.tr("adds the option", "adiciona a opção"), hud.BUY_QTYS[nextIdx] }) catch null;
         },
         else => return null,
-    }
-}
-
-/// Word-wrapped description box near the cursor, clamped to the screen.
-/// `status` is the live Now/Next line, `needs` the unmet-prerequisite line.
-fn drawTooltip(desc: [:0]const u8, status: ?[:0]const u8, needs: ?[:0]const u8, mouse: rl.Vector2, screenW: f32, screenH: f32) void {
-    const C = theme.CatppuccinMocha.Color;
-    const pad: f32 = 10;
-    const size: i32 = 15;
-    const lineH: f32 = 20;
-    const tipW: f32 = 270;
-    const maxTextW: i32 = @intFromFloat(tipW - pad * 2);
-
-    // Wrap into at most 5 lines (descriptions are one sentence).
-    var lineBufs: [5][96]u8 = undefined;
-    var lines: [5][:0]const u8 = undefined;
-    var lineCount: usize = 0;
-    var cur: [96]u8 = undefined;
-    var curLen: usize = 0;
-    var it = std.mem.tokenizeScalar(u8, desc, ' ');
-    while (it.next()) |word| {
-        var cand: [96]u8 = undefined;
-        var candLen: usize = 0;
-        if (curLen > 0) {
-            @memcpy(cand[0..curLen], cur[0..curLen]);
-            cand[curLen] = ' ';
-            candLen = curLen + 1;
-        }
-        if (candLen + word.len + 1 >= cand.len) break;
-        @memcpy(cand[candLen .. candLen + word.len], word);
-        candLen += word.len;
-        cand[candLen] = 0;
-        const candZ: [:0]const u8 = cand[0..candLen :0];
-        if (curLen > 0 and text.measure(candZ, size) > maxTextW) {
-            if (lineCount >= lines.len) break;
-            @memcpy(lineBufs[lineCount][0..curLen], cur[0..curLen]);
-            lineBufs[lineCount][curLen] = 0;
-            lines[lineCount] = lineBufs[lineCount][0..curLen :0];
-            lineCount += 1;
-            @memcpy(cur[0..word.len], word);
-            curLen = word.len;
-        } else {
-            @memcpy(cur[0..candLen], cand[0..candLen]);
-            curLen = candLen;
-        }
-    }
-    if (curLen > 0 and lineCount < lines.len) {
-        @memcpy(lineBufs[lineCount][0..curLen], cur[0..curLen]);
-        lineBufs[lineCount][curLen] = 0;
-        lines[lineCount] = lineBufs[lineCount][0..curLen :0];
-        lineCount += 1;
-    }
-    if (lineCount == 0) return;
-
-    const extraRows: f32 = (if (status != null) @as(f32, 1) else 0) + (if (needs != null) @as(f32, 1) else 0);
-    const tipH = pad * 2 + lineH * (@as(f32, @floatFromInt(lineCount)) + extraRows) - 4;
-    var x = mouse.x + 18;
-    var y = mouse.y + 20;
-    if (x + tipW > screenW - 6) x = mouse.x - tipW - 12;
-    if (y + tipH > screenH - 6) y = mouse.y - tipH - 12;
-
-    const rect = rl.Rectangle.init(x, y, tipW, tipH);
-    rl.drawRectangleRounded(rect, 0.18, 6, rl.Color.init(17, 17, 27, 245));
-    rl.drawRectangleRoundedLinesEx(rect, 0.18, 6, 1, C.surface2);
-    var row: f32 = 0;
-    for (lines[0..lineCount]) |line| {
-        text.draw(line, @intFromFloat(x + pad), @intFromFloat(y + pad + lineH * row), size, C.subtext1);
-        row += 1;
-    }
-    if (status) |st| {
-        text.draw(st, @intFromFloat(x + pad), @intFromFloat(y + pad + lineH * row), size, C.teal);
-        row += 1;
-    }
-    if (needs) |nd| {
-        text.draw(nd, @intFromFloat(x + pad), @intFromFloat(y + pad + lineH * row), size, C.peach);
     }
 }

@@ -55,15 +55,8 @@ pub const Textures = struct {
     dandelion: rl.Texture,
     tulip: rl.Texture,
     beehive: rl.Texture,
-    /// Grayscale copies of the flower sheets for rotten flowers. Baked once
-    /// at load so withered flowers draw as plain textured quads: the old
-    /// per-flower grayscale shader forced a render-batch flush for every
-    /// rotten flower on screen.
-    roseGray: rl.Texture,
-    dandelionGray: rl.Texture,
-    tulipGray: rl.Texture,
+    wilted: rl.Texture,
     extra: [5]rl.Texture = @splat(dummy),
-    extraGray: [5]rl.Texture = @splat(dummy),
     const dummy: rl.Texture = .{ .id = 0, .width = 160, .height = 32, .mipmaps = 1, .format = .uncompressed_r8g8b8a8 };
 
     fn loadMeadow() !rl.Texture {
@@ -89,34 +82,53 @@ pub const Textures = struct {
 
     pub fn init() !@This() {
         return .{
-            .rose = try assets.loadTextureFromMemory(assets.rose_png),
-            .tulip = try assets.loadTextureFromMemory(assets.tulip_png),
-            .dandelion = try assets.loadTextureFromMemory(assets.dandelion_png),
+            .rose = try loadFlower(.rose, assets.rose_png),
+            .tulip = try loadFlower(.tulip, assets.tulip_png),
+            .dandelion = try loadFlower(.dandelion, assets.dandelion_png),
             .bee = try assets.loadTextureFromMemory(assets.bee_png),
             .meadow = try loadMeadow(),
             .beehive = try @import("meadow_art.zig").hiveAtlas(),
-            .roseGray = try loadGrayscale(assets.rose_png),
-            .tulipGray = try loadGrayscale(assets.tulip_png),
-            .extra = .{ try assets.loadTextureFromMemory(assets.pink_tulip_png), try assets.loadTextureFromMemory(assets.poppy_png), try assets.loadTextureFromMemory(assets.hyacinth_png), try assets.loadTextureFromMemory(assets.red_tulip_png), try assets.loadTextureFromMemory(assets.iris_png) },
-            .extraGray = .{ try loadGrayscale(assets.pink_tulip_png), try loadGrayscale(assets.poppy_png), try loadGrayscale(assets.hyacinth_png), try loadGrayscale(assets.red_tulip_png), try loadGrayscale(assets.iris_png) },
-            .dandelionGray = try loadGrayscale(assets.dandelion_png),
+            .extra = .{
+                try loadFlower(.pink_tulip, assets.pink_tulip_png),
+                try loadFlower(.poppy, assets.poppy_png),
+                try loadFlower(.hyacinth, assets.hyacinth_png),
+                try loadFlower(.red_tulip, assets.red_tulip_png),
+                try loadFlower(.iris, assets.iris_png),
+            },
+            .wilted = try loadWilted(),
         };
     }
 
-    fn loadGrayscale(fileData: []const u8) !rl.Texture {
-        var image = try assets.loadImageFromMemory(fileData);
+    // One bit per source pixel, shared by all flowers. Transparent parts
+    // of a sprite must leave the ground behind it clickable.
+    pub const Mask = std.StaticBitSet(32 * 32);
+    pub var masks: [Flowers.count][5]Mask = @splat(@splat(Mask.initEmpty()));
+    pub var wiltMasks: [Flowers.count]Mask = @splat(Mask.initEmpty());
+
+    pub fn flowerMasks(comptime frames: usize, colors: []const rl.Color) [frames]Mask {
+        std.debug.assert(colors.len == frames * 32 * 32);
+        var result: [frames]Mask = @splat(Mask.initEmpty());
+        for (colors, 0..) |c, i| {
+            if (c.a != 0) result[i / 32 % frames].set(i / (32 * frames) * 32 + i % 32);
+        }
+        return result;
+    }
+
+    fn loadWilted() !rl.Texture {
+        const wilt = @import("wilt.zig");
+        var atlas = wilt.Atlas{};
+        atlas.paint();
+        wiltMasks = flowerMasks(Flowers.count, atlas.pixels[0 .. wilt.width * 32]);
+        return rl.loadTextureFromImage(.{ .data = &atlas.pixels, .width = wilt.width, .height = 64, .mipmaps = 1, .format = .uncompressed_r8g8b8a8 });
+    }
+
+    fn loadFlower(kind: Flowers, fileData: []const u8) !rl.Texture {
+        const image = try assets.loadImageFromMemory(fileData);
         defer rl.unloadImage(image);
-        // Not rl.imageColorGrayscale: that converts the image to a single
-        // grey channel and drops the alpha, so withered flowers drew on
-        // black squares. Desaturate each pixel and keep its alpha instead.
         const colors = try rl.loadImageColors(image);
         defer rl.unloadImageColors(colors);
-        const width: usize = @intCast(image.width);
-        for (colors, 0..) |c, i| {
-            const lum: u32 = (@as(u32, c.r) * 299 + @as(u32, c.g) * 587 + @as(u32, c.b) * 114) / 1000;
-            const g: u8 = @intCast(lum);
-            rl.imageDrawPixel(&image, @intCast(i % width), @intCast(i / width), rl.Color.init(g, g, g, c.a));
-        }
+        std.debug.assert(image.width == 160 and image.height == 32);
+        masks[@intFromEnum(kind)] = flowerMasks(5, colors);
         return rl.loadTextureFromImage(image);
     }
 
@@ -127,21 +139,8 @@ pub const Textures = struct {
         rl.unloadTexture(self.tulip);
         rl.unloadTexture(self.bee);
         rl.unloadTexture(self.beehive);
-        rl.unloadTexture(self.roseGray);
-        rl.unloadTexture(self.dandelionGray);
-        rl.unloadTexture(self.tulipGray);
+        rl.unloadTexture(self.wilted);
         for (self.extra) |t| rl.unloadTexture(t);
-        for (self.extraGray) |t| rl.unloadTexture(t);
-    }
-
-    /// Withered look-up for a flower type (same sheet layout as the colour one).
-    pub fn grayFor(self: @This(), flower: components.FlowerType) rl.Texture {
-        return switch (flower) {
-            .rose => self.roseGray,
-            .tulip => self.tulipGray,
-            else => self.extraGray[@intFromEnum(flower) - 3],
-            .dandelion => self.dandelionGray,
-        };
     }
 
     pub fn getFlowerTexture(self: @This(), flower: Flowers) rl.Texture {

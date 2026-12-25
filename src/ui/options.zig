@@ -1,13 +1,15 @@
-//! Options panel: window mode, language, volume, UI scale. Pure view — it
-//! reports what the player changed and game.zig applies/persists it.
-
+//! Options, opened from the pause menu or the title screen. Pure view: it
+//! reports what the player changed and game.zig applies and saves it.
+const std = @import("std");
 const rl = @import("raylib");
 const text = @import("../text.zig");
 const theme = @import("../theme.zig");
 const locale = @import("../localization.zig");
 const settings = @import("../settings.zig");
 const input = @import("../input.zig");
-const widgets = @import("widgets.zig");
+const menu = @import("menu.zig");
+const tr = locale.tr;
+const C = theme.Ui;
 
 pub const Action = union(enum) {
     none,
@@ -15,10 +17,17 @@ pub const Action = union(enum) {
     window_mode: settings.WindowMode,
     language: locale.Language,
     music_volume: f32,
-    fx_volume: f32,
+    fx_volume: menu.Change,
+    muted: bool,
     ui_scale: f32,
     cursor_snap: bool,
     flower_cards: settings.FlowerCards,
+    compact_hud: bool,
+    style: theme.Style,
+    frame_rate: settings.FrameRate,
+    light_effects: bool,
+    offer_tour: bool,
+    start_tour,
 };
 
 pub const Context = struct {
@@ -28,175 +37,178 @@ pub const Context = struct {
     language: locale.Language,
     musicVolume: f32,
     fxVolume: f32,
+    muted: bool,
     uiScale: f32,
     /// Highest scale that still has an effect on this window (slider max).
     uiScaleMax: f32,
     cursorSnap: bool,
     flowerCards: settings.FlowerCards,
+    compactHud: bool,
+    style: theme.Style,
+    frameRate: settings.FrameRate,
+    lightEffects: bool,
+    offerTour: bool,
+    /// The tour needs a meadow, so the title screen only has the setting.
+    canTour: bool,
 };
 
-const PANEL_W: f32 = 520;
-const PANEL_H: f32 = 540;
-const ROW_H: f32 = 40;
+pub const Tab = enum { game, sound, display, controls };
+const tabs = std.enums.values(Tab);
+/// Kept while the game runs, so Options reopens where you left it.
+pub var tab: Tab = .game;
+var list: menu.List = .{};
 
-/// Selected tab (session-sticky): 0 = General, 1 = Controls.
-var tab: usize = 0;
+const top: f32 = 118;
+const row_height: f32 = 48;
+const style_height: f32 = 78;
+const gap: f32 = 7;
+
+pub fn open() void {
+    list = .{};
+    menu.release();
+}
+
+fn show(next: Tab) void {
+    if (next == tab) return;
+    tab = next;
+    open();
+}
+
+fn turn(step: i32) void {
+    show(@enumFromInt(@mod(@as(i32, @intFromEnum(tab)) + step, @as(i32, tabs.len))));
+}
+
+/// Hands out rows from the top of the panel down.
+const Rows = struct {
+    x: f32,
+    y: f32,
+    fn take(self: *Rows, h: f32) rl.Rectangle {
+        defer self.y += h + gap;
+        return rl.Rectangle.init(self.x, self.y, menu.inner, h);
+    }
+};
 
 pub fn draw(ctx: Context) Action {
-    const C = theme.CatppuccinMocha.Color;
-    rl.drawRectangle(0, 0, @intFromFloat(ctx.screenWidth), @intFromFloat(ctx.screenHeight), C.pauseOverlay);
-
-    const px = (ctx.screenWidth - PANEL_W) / 2;
-    const py = (ctx.screenHeight - PANEL_H) / 2;
-    const panel = rl.Rectangle.init(px, py, PANEL_W, PANEL_H);
-    rl.drawRectangleRounded(panel, 0.08, 10, C.surface0);
-    rl.drawRectangleRoundedLinesEx(panel, 0.08, 10, 2, C.surface1);
-
-    const title = locale.tr("Options", "Opções");
-    text.draw(title, @as(i32, @intFromFloat(px + PANEL_W / 2)) - @divFloor(text.measure(title, 32), 2), @intFromFloat(py + 22), 32, C.text);
-
-    const mouse = input.pointerPos();
+    const p = menu.panel(ctx.screenWidth, ctx.screenHeight, tr("Options", "Opções"));
     var action: Action = .none;
+    if (menu.back(rl.Rectangle.init(p.x + menu.margin, p.y + 20, 92, 32))) return .back;
 
-    // Tab strip
-    {
-        const names = [_][:0]const u8{ locale.tr("General", "Geral"), locale.tr("Controls", "Controles") };
-        const tabsW: f32 = 300;
-        if (drawSegments(px + (PANEL_W - tabsW) / 2, py + 70, tabsW, &names, tab, mouse)) |i| tab = i;
-    }
+    turn(input.menuTab());
+    // A page without settings has no use for Left and Right.
+    if (tab == .controls) turn(input.takeMenuX());
+    const names = [_][:0]const u8{ tr("Game", "Jogo"), tr("Sound", "Som"), tr("Display", "Imagem"), tr("Controls", "Controles") };
+    if (menu.segments(rl.Rectangle.init(p.x + menu.margin, p.y + 66, menu.inner, 38), &names, @intFromEnum(tab))) |i| show(tabs[i]);
 
-    const startY = py + 132;
-    switch (tab) {
-        1 => drawControlsTab(ctx, px, startY, mouse, &action),
-        else => drawGeneralTab(ctx, px, startY, mouse, &action),
-    }
+    var rows: Rows = .{ .x = p.x + menu.margin, .y = p.y + top };
+    list.begin(input.menuNav().y);
+    const about = switch (tab) {
+        .game => game(ctx, &rows, &action),
+        .sound => sound(ctx, &rows, &action),
+        .display => display(ctx, &rows, &action),
+        .controls => controls(p),
+    };
+    list.end();
 
-    // Back
-    const bw: f32 = 200;
-    const bh: f32 = 46;
-    if (widgets.button(rl.Rectangle.init(px + (PANEL_W - bw) / 2, py + PANEL_H - bh - 22, bw, bh), locale.tr("Back", "Voltar"))) action = .back;
-
+    const pad = input.gamepadActive();
+    menu.footer(p, about, if (tab == .controls)
+        (if (pad) tr("LB/RB  Sections    B  Back", "LB/RB  Seções    B  Voltar") else tr("Tab  Sections    Esc  Back", "Tab  Seções    Esc  Voltar"))
+    else if (pad)
+        tr("D-pad  Move and change    LB/RB  Sections    B  Back", "Direcional  Mover e mudar    LB/RB  Seções    B  Voltar")
+    else
+        tr("Up/Down  Move    Left/Right  Change    Tab  Sections    Esc  Back", "Cima/Baixo  Mover    Esq./Dir.  Mudar    Tab  Seções    Esc  Voltar"));
     return action;
 }
 
-fn drawGeneralTab(ctx: Context, px: f32, startY: f32, mouse: rl.Vector2, action: *Action) void {
-    const C = theme.CatppuccinMocha.Color;
-    const labelX = px + 28;
-    const ctrlX = px + 200;
-    const ctrlW = PANEL_W - 200 - 28;
-    var y = startY;
-
-    // Window mode
-    drawLabel(locale.tr("Window", "Janela"), labelX, y);
-    {
-        const modes = [_]settings.WindowMode{ .windowed, .borderless, .fullscreen };
-        const names = [_][:0]const u8{ locale.tr("Windowed", "Janela"), locale.tr("Borderless", "Sem bordas"), locale.tr("Fullscreen", "Tela cheia") };
-        if (drawSegments(ctrlX, y, ctrlW, &names, @intFromEnum(ctx.windowMode), mouse)) |i| action.* = .{ .window_mode = modes[i] };
-    }
-    y += ROW_H + 10;
-
-    // Language
-    drawLabel(locale.tr("Language", "Idioma"), labelX, y);
-    {
-        const langs = [_]locale.Language{ .english, .portuguese_br };
-        const names = [_][:0]const u8{ "English", "Português" };
-        const sel: usize = if (ctx.language == .portuguese_br) 1 else 0;
-        if (drawSegments(ctrlX, y, ctrlW, &names, sel, mouse)) |i| action.* = .{ .language = langs[i] };
-    }
-    y += ROW_H + 10;
-
-    // Music volume
-    drawLabel(locale.tr("Music", "Música"), labelX, y);
-    {
-        var v = ctx.musicVolume;
-        const pct = rl.textFormat("%d%%", .{@as(i32, @intFromFloat(@round(v * 100)))});
-        _ = widgets.slider(rl.Rectangle.init(ctrlX, y + 8, ctrlW - 64, ROW_H - 16), pct, &v, 0, 1);
-        if (@abs(v - ctx.musicVolume) > 0.001) action.* = .{ .music_volume = v };
-    }
-    y += ROW_H + 10;
-
-    // Sound-effects volume
-    drawLabel(locale.tr("Effects", "Efeitos"), labelX, y);
-    {
-        var v = ctx.fxVolume;
-        const pct = rl.textFormat("%d%%", .{@as(i32, @intFromFloat(@round(v * 100)))});
-        _ = widgets.slider(rl.Rectangle.init(ctrlX, y + 8, ctrlW - 64, ROW_H - 16), pct, &v, 0, 1);
-        if (@abs(v - ctx.fxVolume) > 0.001) action.* = .{ .fx_volume = v };
-    }
-    y += ROW_H + 10;
-
-    // UI scale
-    drawLabel(locale.tr("UI scale", "Escala da UI"), labelX, y);
-    {
-        var s = @min(ctx.uiScale, ctx.uiScaleMax);
-        const lbl = rl.textFormat("%.1fx", .{s});
-        _ = widgets.slider(rl.Rectangle.init(ctrlX, y + 8, ctrlW - 64, ROW_H - 16), lbl, &s, 0.6, ctx.uiScaleMax);
-        if (@abs(s - ctx.uiScale) > 0.001) action.* = .{ .ui_scale = s };
-    }
-    y += ROW_H + 10;
-    drawLabel(locale.tr("Flower cards", "Info das flores"), labelX, y);
-    {
-        const names = [_][:0]const u8{ locale.tr("All", "Todas"), locale.tr("Planting", "Plantio"), locale.tr("Off", "Não") };
-        if (drawSegments(ctrlX, y, ctrlW, &names, @intFromEnum(ctx.flowerCards), mouse)) |i| action.* = .{ .flower_cards = @enumFromInt(i) };
-    }
-    y += ROW_H + 8;
-    const hint = locale.tr("Alt+Enter: window/fullscreen   Cmd/Ctrl +/-: UI scale   N: mute", "Alt+Enter: janela/tela cheia   Cmd/Ctrl +/-: escala   N: mudo");
-    text.draw(hint, @as(i32, @intFromFloat(px + PANEL_W / 2)) - @divFloor(text.measure(hint, 14), 2), @intFromFloat(y + 6), 14, C.overlay1);
+fn onOff() [2][:0]const u8 {
+    return .{ tr("On", "Ligado"), tr("Off", "Desligado") };
 }
 
-fn drawControlsTab(ctx: Context, px: f32, startY: f32, mouse: rl.Vector2, action: *Action) void {
-    const C = theme.CatppuccinMocha.Color;
-    const labelX = px + 28;
-    const ctrlX = px + 240;
-    const ctrlW = PANEL_W - 240 - 28;
-    var y = startY;
-
-    // Tile snap for the gamepad cursor
-    drawLabel(locale.tr("Tile snap (gamepad)", "Imã de célula (controle)"), labelX, y);
-    {
-        const names = [_][:0]const u8{ locale.tr("On", "Ligado"), locale.tr("Off", "Desligado") };
-        const sel: usize = if (ctx.cursorSnap) 0 else 1;
-        if (drawSegments(ctrlX, y, ctrlW, &names, sel, mouse)) |i| action.* = .{ .cursor_snap = i == 0 };
-    }
-    y += ROW_H + 20;
-
-    // Bindings reference (display-only)
-    const Binding = struct { name: [:0]const u8, keys: [:0]const u8 };
-    const bindings = [_]Binding{
-        .{ .name = locale.tr("Move cursor", "Mover cursor"), .keys = locale.tr("Mouse · Left stick", "Mouse · Analógico esq.") },
-        .{ .name = locale.tr("Pan camera", "Mover câmera"), .keys = locale.tr("WASD/Arrows · Drag · Right stick", "WASD/Setas · Arrastar · Analógico dir.") },
-        .{ .name = "Zoom", .keys = locale.tr("+/- · Wheel · Triggers", "+/- · Roda · Gatilhos") },
-        .{ .name = locale.tr("Interact", "Interagir"), .keys = locale.tr("Click · A", "Clique · A") },
-        .{ .name = locale.tr("Plant on tile", "Plantar na célula"), .keys = locale.tr("Click · A / X", "Clique · A / X") },
-        .{ .name = locale.tr("Tech tree", "Árvore de melhorias"), .keys = "T · Y" },
-        .{ .name = locale.tr("Quick-buy bees", "Compra rápida de abelhas"), .keys = locale.tr("1-4 · D-pad", "1-4 · Direcional") },
-        .{ .name = locale.tr("Buy quantity", "Quantidade de compra"), .keys = "Tab · LB / RB" },
-        .{ .name = locale.tr("Pause", "Pausa"), .keys = "Esc · Start" },
-        .{ .name = locale.tr("Back / close", "Voltar / fechar"), .keys = "Esc · B" },
-        .{ .name = locale.tr("Mute", "Mudo"), .keys = "N" },
+fn game(ctx: Context, rows: *Rows, action: *Action) [:0]const u8 {
+    const langs = [_]locale.Language{ .english, .portuguese_br };
+    if (menu.choice(&list, rows.take(row_height), tr("Language", "Idioma"), &.{ "English", "Português" }, @intFromBool(ctx.language == .portuguese_br))) |i| action.* = .{ .language = langs[i] };
+    if (menu.choice(&list, rows.take(row_height), tr("Toolbar", "Interface"), &.{ tr("Compact", "Compacta"), tr("Expanded", "Expandida") }, @intFromBool(!ctx.compactHud))) |i| action.* = .{ .compact_hud = i == 0 };
+    if (menu.choice(&list, rows.take(row_height), tr("Flower cards", "Info das flores"), &.{ tr("All", "Todas"), tr("Planting", "Plantio"), tr("Off", "Não") }, @intFromEnum(ctx.flowerCards))) |i| action.* = .{ .flower_cards = @enumFromInt(i) };
+    if (menu.choice(&list, rows.take(row_height), tr("Tile snap", "Ímã de célula"), &onOff(), @intFromBool(!ctx.cursorSnap))) |i| action.* = .{ .cursor_snap = i == 0 };
+    if (menu.choice(&list, rows.take(row_height), tr("New game tour", "Tour inicial"), &.{ tr("Ask me", "Perguntar"), tr("Don't ask", "Não perguntar") }, @intFromBool(!ctx.offerTour))) |i| action.* = .{ .offer_tour = i == 0 };
+    if (ctx.canTour and menu.button(&list, rows.take(row_height), tr("Take the tour now", "Fazer o tour agora"), .{})) action.* = .start_tour;
+    return switch (list.focus) {
+        0 => tr("Changes right away.", "Muda na hora."),
+        1 => if (input.gamepadActive()) tr("X in the pause menu switches it too.", "X no menu de pausa também troca.") else tr("U switches it from the meadow.", "U troca direto do campo."),
+        2 => tr("What to show when you point at a flower.", "O que mostrar ao apontar para uma flor."),
+        3 => tr("Helps the controller cursor settle on a tile.", "Ajuda o cursor do controle a parar na célula."),
+        4 => tr("Whether Bea offers a tour when you start a new game.", "Se a Bia oferece um tour ao começar um jogo novo."),
+        else => tr("Bea shows you the basics in this meadow.", "A Bia mostra o básico neste campo."),
     };
-    for (bindings) |b| {
-        text.draw(b.name, @intFromFloat(labelX), @intFromFloat(y), 16, C.subtext1);
-        const kw = text.measure(b.keys, 16);
-        text.draw(b.keys, @as(i32, @intFromFloat(px + PANEL_W - 28)) - kw, @intFromFloat(y), 16, C.text);
-        y += 24;
-    }
 }
 
-fn drawLabel(label: [:0]const u8, x: f32, y: f32) void {
-    text.draw(label, @intFromFloat(x), @intFromFloat(y + 10), 19, theme.CatppuccinMocha.Color.subtext1);
+fn sound(ctx: Context, rows: *Rows, action: *Action) [:0]const u8 {
+    if (menu.choice(&list, rows.take(row_height), tr("Sound", "Som"), &onOff(), @intFromBool(ctx.muted))) |i| action.* = .{ .muted = i == 1 };
+    if (menu.slider(&list, rows.take(row_height), tr("Music", "Música"), ctx.musicVolume, 0, 1, 0.05, "%.0f%%", 100)) |c| action.* = .{ .music_volume = c.value };
+    if (menu.slider(&list, rows.take(row_height), tr("Effects", "Efeitos"), ctx.fxVolume, 0, 1, 0.05, "%.0f%%", 100)) |c| action.* = .{ .fx_volume = c };
+    return switch (list.focus) {
+        0 => tr("N mutes from anywhere.", "N silencia em qualquer tela."),
+        1 => tr("The seasonal tunes.", "As músicas das estações."),
+        else => tr("Deliveries, purchases and hive pokes.", "Entregas, compras e cutucadas na colmeia."),
+    };
 }
 
-/// Row of equal-width toggle chips; returns the index clicked this frame.
-fn drawSegments(x: f32, y: f32, w: f32, names: []const [:0]const u8, selected: usize, mouse: rl.Vector2) ?usize {
-    _ = mouse;
-    const n: f32 = @floatFromInt(names.len);
-    const gap: f32 = 6;
-    const segW = (w - gap * (n - 1)) / n;
-    var clicked: ?usize = null;
-    for (names, 0..) |name, i| {
-        const sx = x + @as(f32, @floatFromInt(i)) * (segW + gap);
-        if (widgets.segment(rl.Rectangle.init(sx, y, segW, ROW_H), name, i == selected)) clicked = i;
+fn display(ctx: Context, rows: *Rows, action: *Action) [:0]const u8 {
+    if (menu.styles(&list, rows.take(style_height), tr("Style", "Estilo"), ctx.style)) |s| action.* = .{ .style = s };
+    if (menu.choice(&list, rows.take(row_height), tr("Window", "Janela"), &.{ tr("Windowed", "Janela"), tr("Borderless", "Sem bordas"), tr("Fullscreen", "Tela cheia") }, @intFromEnum(ctx.windowMode))) |i| action.* = .{ .window_mode = @enumFromInt(i) };
+    // Applied when the mouse lets go. Resizing the panel mid-drag would pull
+    // the bar out from under the pointer.
+    if (menu.slider(&list, rows.take(row_height), tr("UI scale", "Escala da UI"), @min(ctx.uiScale, ctx.uiScaleMax), 0.6, ctx.uiScaleMax, 0.1, "%.1fx", 1)) |c| {
+        if (c.done) action.* = .{ .ui_scale = c.value };
     }
-    return clicked;
+    if (menu.choice(&list, rows.take(row_height), tr("Frame rate", "Quadros/s"), &.{ tr("Display", "Monitor"), "60", "30" }, @intFromEnum(ctx.frameRate))) |i| action.* = .{ .frame_rate = @enumFromInt(i) };
+    if (menu.choice(&list, rows.take(row_height), tr("Particles", "Partículas"), &.{ tr("Full", "Todas"), tr("Light", "Poucas") }, @intFromBool(ctx.lightEffects))) |i| action.* = .{ .light_effects = i == 1 };
+    return switch (list.focus) {
+        0 => tr("Colours for menus and panels.", "Cores dos menus e painéis."),
+        1 => tr("Alt+Enter switches between window and fullscreen.", "Alt+Enter alterna entre janela e tela cheia."),
+        2 => tr("Cmd/Ctrl and +, - or 0 work anywhere.", "Cmd/Ctrl com +, - ou 0 funciona em qualquer tela."),
+        3 => tr("30 saves battery. The game rests at 30 in the background.", "30 poupa bateria. Em segundo plano o jogo descansa a 30."),
+        else => tr("Light is easier on older graphics hardware.", "Poucas aliviam placas de vídeo antigas."),
+    };
+}
+
+fn controls(p: rl.Vector2) [:0]const u8 {
+    // Both devices stay visible: Steam Input can use a trackpad as a mouse.
+    const row = [3][:0]const u8;
+    const bindings = [_]row{
+        .{ tr("Cursor", "Cursor"), "Mouse", tr("Left stick", "Analógico esq.") },
+        .{ tr("Move camera", "Mover câmera"), tr("WASD / Drag", "WASD / Arrastar"), tr("Right stick", "Analógico dir.") },
+        .{ "Zoom", tr("Wheel / +/-", "Roda / +/-"), "LT / RT" },
+        .{ tr("Interact", "Interagir"), tr("Click", "Clique"), "A" },
+        .{ tr("Paint / eraser", "Pincel / borracha"), "G / E", "X" },
+        .{ tr("Hire bees", "Comprar abelhas"), tr("1-4 / Q shop", "1-4 / Q loja"), tr("D-pad", "Direcional") },
+        .{ tr("Buy quantity", "Quantidade"), "Tab", "LB / RB" },
+        .{ tr("Research", "Pesquisa"), "T", "Y" },
+        .{ tr("Handbook", "Manual"), "F1", tr("Start then Y", "Start e Y") },
+        .{ tr("Discoveries", "Descobertas"), "B", tr("Book then X", "Manual e X") },
+        .{ tr("Daily Buzz", "Jornal"), "J", "View" },
+        .{ tr("Inspect bees", "Ver abelhas"), "I", "L3" },
+        .{ tr("Tour / hold", "Cinema / fixar"), tr("F6 / Space", "F6 / Espaço"), "R3 / Y" },
+        .{ tr("Change toolbar", "Trocar interface"), "U", tr("Start then X", "Start e X") },
+        .{ tr("Back / pause", "Voltar / pausa"), "Esc", "B / Start" },
+    };
+    const pad = input.gamepadActive();
+    const columns = [_]f32{ 16, 206, 392 };
+    const x = p.x + menu.margin;
+    var y = p.y + top;
+    const headings = row{ tr("Action", "Ação"), tr("Keys / mouse", "Teclas / mouse"), tr("Pad / Deck", "Controle / Deck") };
+    for (headings, columns, 0..) |heading, dx, i| menu.fit(heading, x + dx, y, 160, 16, if (i == (if (pad) @as(usize, 2) else 1)) C.yellow else C.subtext0);
+    y += 24;
+    for (bindings, 0..) |cells, i| {
+        if (i % 2 == 0) rl.drawRectangleRounded(rl.Rectangle.init(x, y - 3, menu.inner, 22), 0.3, 4, C.surface0);
+        for (cells, columns, 0..) |cell, dx, col| menu.fit(cell, x + dx, y, 170, 16, if (col == 0) C.subtext1 else C.text);
+        y += 22;
+    }
+    return tr("In menus, arrows or WASD move and Enter selects.", "Nos menus, setas ou WASD movem e Enter escolhe.");
+}
+
+test "every section fits above the footer" {
+    const room = menu.height - 80;
+    try std.testing.expect(top + style_height + 4 * (row_height + gap) <= room);
+    try std.testing.expect(top + 6 * (row_height + gap) <= room);
+    try std.testing.expect(top + 24 + 15 * 22 <= room);
 }

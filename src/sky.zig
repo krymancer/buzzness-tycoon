@@ -1,6 +1,8 @@
 const rl = @import("raylib");
+const paint_color = @import("color.zig");
 const std = @import("std");
 const clock = @import("clock.zig");
+const soft = @import("soft.zig");
 
 /// Cozy animated sky + day/night cycle.
 ///
@@ -120,7 +122,7 @@ pub const Sky = struct {
         // lower band so the floating island reads against it.
         const horizonY: f32 = height * 0.60;
         rl.drawRectangleGradientV(0, 0, w, @intFromFloat(horizonY), grad.top, grad.hor);
-        const lower = rl.colorLerp(grad.hor, grad.top, 0.55);
+        const lower = paint_color.lerp(grad.hor, grad.top, 0.55);
         rl.drawRectangleGradientV(0, @intFromFloat(horizonY), w, h - @as(i32, @intFromFloat(horizonY)), grad.hor, lower);
 
         const night = self.nightFactor();
@@ -133,7 +135,7 @@ pub const Sky = struct {
                 const a = night * tw;
                 if (a <= 0.02) continue;
                 const col = rl.Color.init(240, 240, 255, @intFromFloat(std.math.clamp(a, 0, 1) * 235));
-                rl.drawCircle(@intFromFloat(star.x * width), @intFromFloat(star.y * height), star.size, col);
+                soft.disc(.solid, star.x * width, star.y * height, star.size, col);
             }
         }
 
@@ -198,10 +200,10 @@ pub const Sky = struct {
             const a: u8 = @intFromFloat(cloud.alpha * (1.0 - night * 0.55) * 255);
             const col = rl.Color.init(bright, bright, @min(255, @as(u16, bright) + 8), a);
             // A puff = a few overlapping soft ellipses.
-            rl.drawEllipse(@intFromFloat(cx), @intFromFloat(cy), 46 * s, 22 * s, col);
-            rl.drawEllipse(@intFromFloat(cx - 34 * s), @intFromFloat(cy + 8 * s), 32 * s, 17 * s, col);
-            rl.drawEllipse(@intFromFloat(cx + 36 * s), @intFromFloat(cy + 9 * s), 30 * s, 16 * s, col);
-            rl.drawEllipse(@intFromFloat(cx + 6 * s), @intFromFloat(cy - 10 * s), 30 * s, 18 * s, col);
+            soft.ellipse(.solid, cx, cy, 46 * s, 22 * s, col);
+            soft.ellipse(.solid, cx - 34 * s, cy + 8 * s, 32 * s, 17 * s, col);
+            soft.ellipse(.solid, cx + 36 * s, cy + 9 * s, 30 * s, 16 * s, col);
+            soft.ellipse(.solid, cx + 6 * s, cy - 10 * s, 30 * s, 18 * s, col);
         }
     }
 
@@ -235,9 +237,9 @@ pub const Sky = struct {
         // Warm daylight → dim cool moonlight, with a golden push near the horizon.
         const day = rl.Color.init(255, 250, 240, 255);
         const nightCol = rl.Color.init(150, 165, 210, 255);
-        var tint = rl.colorLerp(day, nightCol, night * 0.85);
+        var tint = paint_color.lerp(day, nightCol, night * 0.85);
         const golden = std.math.clamp(1.0 - @abs(e) * 4.0, 0.0, 1.0) * 0.5;
-        if (golden > 0.01) tint = rl.colorLerp(tint, rl.Color.init(255, 198, 150, 255), golden);
+        if (golden > 0.01) tint = paint_color.lerp(tint, rl.Color.init(255, 198, 150, 255), golden);
         return tint;
     }
 };

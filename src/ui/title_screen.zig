@@ -1,7 +1,6 @@
 const rl = @import("raylib");
 const text = @import("../text.zig");
 const std = @import("std");
-const widgets = @import("widgets.zig");
 const theme = @import("../theme.zig");
 const assets = @import("../assets.zig");
 const locale = @import("../localization.zig");
@@ -17,10 +16,37 @@ pub const TitleScreenAction = enum {
     options,
 };
 
-/// "New Game" is destructive when a save exists, so the first click arms a
-/// confirm state that expires after a few seconds.
-var newGameArmedUntil: f64 = 0;
-const NEW_GAME_CONFIRM_SECONDS: f64 = 4;
+const input = @import("../input.zig");
+const menu = @import("menu.zig");
+var confirming = false;
+var list: menu.List = .{};
+/// The New Game question. Starts on Cancel.
+var question: menu.List = .{};
+
+fn confirmReset(cx: f32, cy: f32) TitleScreenAction {
+    const C = theme.Ui;
+    const tr = locale.tr;
+    const x = cx - 300;
+    // Keep both choices below the New Game button so a double-click cannot overwrite a save.
+    const y = cy - 94;
+    rl.drawRectangleRounded(rl.Rectangle.init(x, y, 600, 256), 0.08, 6, C.mantle);
+    rl.drawRectangleRoundedLinesEx(rl.Rectangle.init(x, y, 600, 256), 0.08, 6, 2, C.peach);
+    text.draw(tr("Replace your save?", "Substituir o jogo salvo?"), @intFromFloat(x + 22), @intFromFloat(y + 20), 23, C.peach);
+    _ = text.wrapped(tr("New Game erases this meadow, bees, honey, upgrades and Prestige progress, including Royal Jelly.", "Novo Jogo apaga o campo, as abelhas, o mel, as melhorias e o Prestígio, incluindo a Geleia Real."), x + 22, y + 60, 556, 16, C.text, 3);
+    _ = text.wrapped(tr("You keep Discoveries, handbook notes and lifetime records for honey earned, wilted flowers cleared and peak bee count.", "Ficam as Descobertas, as notas do manual e os recordes de mel ganho, flores murchas limpas e pico de abelhas."), x + 22, y + 126, 556, 15, C.green, 3);
+    const nav = input.menuNav();
+    question.begin(nav.x + nav.y);
+    defer question.end();
+    const cancel = menu.button(&question, rl.Rectangle.init(x + 22, y + 194, 262, 42), tr("Cancel", "Cancelar"), .{ .center = true });
+    const replace = menu.button(&question, rl.Rectangle.init(x + 316, y + 194, 262, 42), tr("Replace save", "Substituir jogo"), .{ .center = true, .face = C.red });
+    if (cancel or rl.isKeyPressed(.escape) or input.cancelPressed()) {
+        confirming = false;
+    } else if (replace) {
+        confirming = false;
+        return .new_game;
+    }
+    return .none;
+}
 
 // Module-level texture storage for background bees
 var beeTexture: ?rl.Texture = null;
@@ -54,6 +80,7 @@ pub fn draw(screenWidth: f32, screenHeight: f32, hasSave: bool) TitleScreenActio
     drawBackgroundBees(screenWidth, screenHeight, time);
 
     // Title text with shadow
+    if (confirming and hasSave) return confirmReset(centerX, centerY);
     const titleText = "Buzzness Tycoon";
     const titleFontSize: i32 = 64;
     const titleWidth = text.measure(titleText, titleFontSize);
@@ -89,50 +116,32 @@ pub fn draw(screenWidth: f32, screenHeight: f32, hasSave: bool) TitleScreenActio
     const buttonStartY = centerY + 5 - (buttonCount - 3) * buttonSpacing / 2;
     var by = buttonStartY;
 
-    const now = rl.getTime();
-    const armed = hasSave and now < newGameArmedUntil;
-
-    // Continue / Play
+    var action: TitleScreenAction = .none;
+    list.begin(input.menuNav().y);
     const playLabel = if (hasSave) locale.tr("Continue", "Continuar") else locale.tr("Play", "Jogar");
-    if (widgets.button(rl.Rectangle.init(buttonX, by, buttonWidth, buttonHeight), playLabel)) {
-        newGameArmedUntil = 0;
-        return .play;
-    }
+    if (menu.button(&list, rl.Rectangle.init(buttonX, by, buttonWidth, buttonHeight), playLabel, .{ .center = true })) action = .play;
     by += buttonSpacing;
 
     // New Game (only when there is something to overwrite)
     if (hasSave) {
-        const label = if (armed) locale.tr("Are you sure?", "Tem certeza?") else locale.tr("New Game", "Novo Jogo");
-        // Armed: red key with dark text — pink-on-yellow was unreadable.
-        const clicked = widgets.buttonEx(rl.Rectangle.init(buttonX, by, buttonWidth, buttonHeight), label, .{
-            .face = if (armed) theme.CatppuccinMocha.Color.red else null,
-            .textColor = if (armed) theme.CatppuccinMocha.Color.crust else null,
-        });
-        if (clicked) {
-            if (armed) {
-                newGameArmedUntil = 0;
-                return .new_game;
-            }
-            newGameArmedUntil = now + NEW_GAME_CONFIRM_SECONDS;
+        if (menu.button(&list, rl.Rectangle.init(buttonX, by, buttonWidth, buttonHeight), locale.tr("New Game", "Novo Jogo"), .{ .center = true })) {
+            confirming = true;
+            question = .{};
         }
         by += buttonSpacing;
     }
 
-    if (widgets.button(rl.Rectangle.init(buttonX, by, buttonWidth, buttonHeight), locale.tr("Options", "Opções"))) {
-        newGameArmedUntil = 0;
-        return .options;
-    }
+    if (menu.button(&list, rl.Rectangle.init(buttonX, by, buttonWidth, buttonHeight), locale.tr("Options", "Opções"), .{ .center = true })) action = .options;
     by += buttonSpacing;
-
-    // Quit button
-    if (widgets.button(rl.Rectangle.init(buttonX, by, buttonWidth, buttonHeight), locale.tr("Quit", "Sair"))) {
-        return .quit;
-    }
+    if (menu.button(&list, rl.Rectangle.init(buttonX, by, buttonWidth, buttonHeight), locale.tr("Quit", "Sair"), .{ .center = true })) action = .quit;
+    list.end();
 
     // Version text
-    const versionText = "v" ++ build_options.version;
+    const versionText = if (build_options.beta) "DAILY BUZZ BETA · " ++ build_options.version else "v" ++ build_options.version;
     const versionFontSize: i32 = 16;
-    text.draw(versionText, 10, @as(i32, @intFromFloat(screenHeight)) - 26, versionFontSize, theme.CatppuccinMocha.Color.overlay0);
+    if (build_options.beta) {
+        text.drawOutline(versionText, 10, @as(i32, @intFromFloat(screenHeight)) - 26, versionFontSize, theme.CatppuccinMocha.Color.yellow, theme.CatppuccinMocha.Color.crust);
+    } else text.draw(versionText, 10, @as(i32, @intFromFloat(screenHeight)) - 26, versionFontSize, theme.CatppuccinMocha.Color.overlay0);
 
     text.draw("BoldPixels by YukiPixels | CC BY-SA 4.0", 10, @as(i32, @intFromFloat(screenHeight)) - 48, 12, theme.CatppuccinMocha.Color.overlay0);
 
@@ -141,7 +150,7 @@ pub fn draw(screenWidth: f32, screenHeight: f32, hasSave: bool) TitleScreenActio
     const hintWidth = text.measure(hintText, 16);
     text.draw(hintText, @as(i32, @intFromFloat(screenWidth)) - hintWidth - 10, @as(i32, @intFromFloat(screenHeight)) - 26, 16, theme.CatppuccinMocha.Color.overlay0);
 
-    return .none;
+    return action;
 }
 
 /// Draw animated bees flying in the background using actual bee sprite

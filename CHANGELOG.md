@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.5.0 — The Daily Buzz (unreleased)
+
+- New games offer a short tour. Bea Buzz explains honey, planting, hiring, Research and the market one step at a time, with mouse, keyboard or controller. Skip a step, end it at any point, or quit and pick it up later. Options → Game turns the question off and can start the tour in any meadow.
+- Paint your garden. Pick a flower from the tray and click or drag to plant it. The old popup is gone. Brushes only come from the Garden button, G or X, so clicking around the meadow never starts planting. The expanded toolbar has a Garden button too.
+- Click wilted flowers as fast as you like to clear them, or paint straight over them to clear and replant in one stroke.
+- The Removal Brush is now the Eraser, with two levels. The first erases any flower. The second lets you choose all, living or withered. It clears wilted flowers before you buy it.
+- New games start with roses and tulips. Discover the other six flowers by painting patterns and leaving the gaps empty. The handbook shows ??? and the size of each pattern, and sells up to three hints for honey. Meadows saved before this update keep all eight flowers.
+- News moved off the meadow and into The Daily Buzz. Only votes, boosts, challenges and golden flowers appear on screen. The beetle and the queen get a small button while they have something for you. The paper is also in the pause menu.
+- Meadow Guests. Eight small neighbours visit depending on your flowers, the season, the weather and the time of day. Say hello for some honey. Three hellos make a best friend, worth 1% more honey per delivery, and friendships survive ascension. New guests say why they came and how to greet them, and each reply shows the honey and your progress. The Guests page in the newspaper shows who you have met and what brings the others.
+- Three interface styles in Options → Display. Moonlight is the original, Honeycomb is warm and dark, and Picnic is cream paper.
+- Choose a frame rate that follows the display, 60 or 30. The game used to draw as many frames as it could. It now rests at 30 in the background.
+- The title screen, pause menu and Options now look and work alike. Move with the arrow keys, WASD, D-pad or stick, change a setting with left and right, and switch sections with Tab or LB/RB. Each row says what it does. Options has a Sound section with a mute switch, and the toolbar layout moved there from pause.
+- Bees earn the same honey at 30, 60 or 120 frames a second. Slower frame rates used to earn up to a fifth less.
+- The toolbar warns when three or fewer bees remain and says how to hire more. With no bees and no honey, it points to clearing withered flowers.
+- Light particles for older graphics hardware. The meadow, night sky, snow and rain take much less work to draw in either setting.
+- Fixed see-through toolbar buttons and bees that all had the same colour on Apple Silicon.
+- The honey counter glides up as deliveries arrive and drops at once when you spend. Toolbar labels sit centred next to their counts.
+- The meadow starts with a compact toolbar. Open the shop when needed, or switch back with U or Options → Game → Toolbar. The game remembers your layout.
+- Read the illustrated Beekeeper's Handbook with F1 or Start then Y. New field notes and short optional hints follow discoveries in your garden. The notes survive both New Game and ascension.
+- Research opens on a honeycomb of all 28 upgrades. Trace prerequisites, see missing levels and capacity, and switch to Next up for a stable shopping list. Y opens it on a controller, the D-pad selects and X takes the displayed action.
+- Ascension previews the reset and starts confirmation on Cancel. The Royal Shop uses tabs when the two panels would be too narrow.
+- Each flower now wilts in its own way. Look for a drooping stem, soft browns and faded petals. Hover to see an outline and clear it for a flurry of dry leaves. Clearing by hand saves the next planting plan.
+- The hive lights up under the pointer and counts your pokes with a little buzz. The roof and upgrades count too.
+- Options lists keyboard and controller controls side by side.
+- Next up keeps upgrade rows stable while shopping. The bee shop shows lifespans and warns when three or fewer bees remain.
+- Honey Exchange labels quotes and tracks average purchase price and potential gains on held shares. Older holdings show their value until the position is sold.
+- New colonies get a first-delivery hint. Planting previews distinguish immediate planting from queued replacements.
+- Rainbow flowers explain their honey bonus and show how to collect. Recenter the hive after Find with H, Home or the on-screen button.
+- New Game explains what it replaces and what carries over. Discovery cards wrap long descriptions and label cross-run totals.
+- Click a withered bloom or stem to clear the flower, even when it overlaps an empty tile. Transparent gaps still let you plant.
+- Village buildings have their own edge tiles, and honey gains float above the hive.
+- In Next up, trackpad scrolling moves one row at a time and stops at either end. See what you can afford, follow missing requirements and jump back to your goal.
+- Fixed disappearing meadow tiles in summer, autumn and winter.
+- A four-season meadow with migrating butterflies, snow flurries, rainbow flowers and seasonal visitors.
+- Four seasonal tunes follow the weather and time of day. Butterflies join on bells, and busy hives play softer, less frequent delivery chimes.
+- Borderless windows on Mac respect the menu bar and Dock.
+- Inspect a bee with I or L3 to meet twelve personalities. The detective interviews tulips. The accountant wants a receipt for the pollen.
+- A smaller bee shop shows prices and owned counts together. Inspection follows visible bees and gives their cards room.
+- Bee TV reporters host viewer votes, delivery challenges, weather forecasts and golden flower hunts.
+- The Daily Buzz brings a honey exchange, contracts, studio upgrades, a flower guide, colony charts and a welcome-back edition.
+- Press I or L3 to browse bees with Previous and Next. J opens the newspaper. F6 or R3 starts a gentle camera tour, and Space or Y holds the shot. The calendar and archive use optional save records. Existing version 1 saves still load.
+
 ## 0.3.4 — 2026-09-06
 
 - Reduced base bee lifespan from 8–16 minutes to 1–2 minutes. Bee Vitality and pollen-based life extensions still apply.

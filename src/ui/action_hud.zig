@@ -4,44 +4,46 @@
 //! - Bottom-left: boxed vertical bee purchases. Each
 //!   row preserves its d-pad direction; the quantity button shows and
 //!   cycles the buy quantity (x1/x10/x25, also LB/RB).
-//! - Below the bees: boxed upgrade-tree button (Y / T).
-//! - Top-left, under the honey readout: passive status rows (Instant Grow,
-//!   Aura) and the Prestige card.
+//! - Below the bees: the paint tray (X / G) and the upgrade tree (Y / T).
+//! - Top-right: Instant Grow, Prestige and Discoveries.
 //!
 //! Every element registers an input block region so clicks on it never fall
 //! through to the meadow (camera drag / tile clicks).
 
 const rl = @import("raylib");
+const paint_color = @import("../color.zig");
+const reporters = @import("reporters.zig");
 const std = @import("std");
 const text = @import("../text.zig");
 const theme = @import("../theme.zig");
 const format = @import("../format.zig");
 const locale = @import("../localization.zig");
 const icons = @import("icons.zig");
+const art = @import("field_art.zig");
 const prompt_icons = @import("prompt_icons.zig");
 const input = @import("../input.zig");
 const spawners = @import("../spawners.zig");
 const bee_ai_system = @import("../ecs/systems/bee_ai_system.zig");
 const upgrade_tree = @import("../upgrade_tree.zig");
 const prestige_mod = @import("../prestige.zig");
-const labs_mod = @import("../labs.zig");
 const actions = @import("../actions.zig");
 const Textures = @import("../textures.zig").Textures;
 const Resources = @import("../resources.zig").Resources;
 
+/// The shop and the toolbar warn at this many bees or fewer.
+pub const FEW_BEES = 3;
+
 pub const Context = struct {
+    calendar: *const @import("../almanac.zig").State,
     screenWidth: f32,
     screenHeight: f32,
     resources: *const Resources,
     // Owned bees per type, indexed by @intFromEnum(components.BeeType).
     beeTypeCounts: [4]usize,
+    affordable: usize,
     treeState: *const upgrade_tree.State,
     prestige: *const prestige_mod.PrestigeState,
-    labs: *const labs_mod.LabState,
     textures: *const Textures,
-    /// stats.prestigeCount and PrestigeState.costMul(): what the tree needs
-    /// to price nodes, for the tree button's "N affordable" badge.
-    ascensions: u32,
     prestigeCostMul: f32,
     /// Unlocked / total achievements, for the Discoveries row.
     discoveries: usize,
@@ -50,11 +52,18 @@ pub const Context = struct {
     // draws underneath, but must not react to clicks aimed at the modal —
     // the tree's Close button sits on the same corner as the tree button.
     inputEnabled: bool = true,
+    compact: bool = false,
+    busyFooter: bool = false,
 };
 
 pub const Action = union(enum) {
     none,
     open_tree,
+    toggle_shop,
+    open_garden,
+    open_book,
+    open_paper,
+    pause,
     buy_storage,
     open_prestige,
     open_discoveries,
@@ -173,27 +182,47 @@ const SlotSpec = struct {
 };
 
 pub fn draw(ctx: Context) Action {
-    var action: Action = .none;
+    var action = drawShop(ctx, MARGIN, 0);
     const mouse = input.pointerPos();
-    const dt = rl.getFrameTime();
-    for (&slotFlash) |*f| f.* = @max(0, f.* - dt);
-    for (&milestoneFlash) |*f| f.* = @max(0, f.* - dt);
-    drawBeeColumn(ctx, mouse, &action);
+    drawGardenButton(ctx, mouse, &action);
     drawTreeButton(ctx, mouse, &action);
     drawPassives(ctx, mouse, &action);
     return action;
 }
 
-fn drawBeeColumn(ctx: Context, mouse: rl.Vector2, out: *Action) void {
-    const C = theme.CatppuccinMocha.Color;
-    const ox = MARGIN;
-    const oy = ctx.screenHeight - MARGIN - 382;
-    const panel = rl.Rectangle.init(ox, oy, 228, 320);
-    input.registerBlock(panel);
-    rl.drawRectangleRounded(panel, 0.08, 6, withAlpha(C.mantle, 235));
-    rl.drawRectangleRoundedLinesEx(panel, 0.08, 6, 1, C.surface1);
-    text.draw(locale.tr("Buy bees", "Comprar abelhas"), @intFromFloat(ox + 12), @intFromFloat(oy + 12), 22, C.yellow);
+pub fn drawShop(ctx: Context, left: f32, slide: f32) Action {
+    var action: Action = .none;
+    const dt = rl.getFrameTime();
+    for (&slotFlash) |*f| f.* = @max(0, f.* - dt);
+    for (&milestoneFlash) |*f| f.* = @max(0, f.* - dt);
+    drawBeeColumn(ctx, input.pointerPos(), &action, left, slide);
+    return action;
+}
 
+/// Room under the shop: the toolbar, or the Garden and Research buttons.
+fn shopFoot(compact: bool) f32 {
+    return MARGIN + 62 + (if (compact) @as(f32, 0) else GARDEN_H + 8);
+}
+
+fn shopHeight(rows: usize, screenH: f32, compact: bool) f32 {
+    const count: f32 = @floatFromInt(rows);
+    return std.math.clamp(screenH - shopFoot(compact) - 152, 96 + 48 * count, 96 + 56 * count);
+}
+
+test "shop grows with available roles and clears the live vote" {
+    try std.testing.expectEqual(@as(f32, 152), shopHeight(1, 800, false));
+    for (1..5) |rows| {
+        for ([_]f32{ 600, 800 }) |h| for ([_]bool{ false, true }) |compact| {
+            try std.testing.expect(h - shopFoot(compact) - shopHeight(rows, h, compact) >= 144);
+        };
+    }
+}
+
+var hoverSlot: ?usize = null;
+var hoverFor: f32 = 0;
+
+fn drawBeeColumn(ctx: Context, mouse: rl.Vector2, out: *Action, ox: f32, slide: f32) void {
+    const C = theme.Ui;
     const specs = [_]SlotSpec{
         .{ .beeIndex = 0, .buyAction = .buy_worker_bee, .cost = spawners.BEE_TYPE_COSTS.get(.worker), .accent = C.text, .dpad = .dpad_up, .unlocked = true },
         .{ .beeIndex = 1, .buyAction = .buy_swift_bee, .cost = spawners.BEE_TYPE_COSTS.get(.swift), .accent = C.blue, .dpad = .dpad_left, .unlocked = ctx.treeState.hasEffect(.bee_unlock_swift) },
@@ -201,23 +230,43 @@ fn drawBeeColumn(ctx: Context, mouse: rl.Vector2, out: *Action) void {
         .{ .beeIndex = 3, .buyAction = .buy_gardener_bee, .cost = spawners.BEE_TYPE_COSTS.get(.gardener), .accent = C.pink, .dpad = .dpad_down, .unlocked = ctx.treeState.hasEffect(.bee_unlock_gardener) },
     };
     const names = [_][:0]const u8{ locale.tr("Worker", "Operária"), locale.tr("Swift", "Veloz"), locale.tr("Efficient", "Eficiente"), locale.tr("Gardener", "Jardineira") };
+    var rows: usize = 0;
+    for (specs) |spec| rows += @intFromBool(spec.unlocked);
+    const panelH = shopHeight(rows, ctx.screenHeight, ctx.compact);
+    const pitch = (panelH - 96) / @as(f32, @floatFromInt(rows));
+    const oy = ctx.screenHeight - shopFoot(ctx.compact) - panelH + slide;
+    const panel = rl.Rectangle.init(ox, oy, 228, panelH);
+    input.registerBlock(panel);
+    rl.drawRectangleRounded(panel, 0.08, 6, withAlpha(C.mantle, 235));
+    rl.drawRectangleRoundedLinesEx(panel, 0.08, 6, 1, C.surface1);
+    const low = @as(u64, ctx.beeTypeCounts[0]) + ctx.beeTypeCounts[1] + ctx.beeTypeCounts[2] + ctx.beeTypeCounts[3] <= FEW_BEES;
+    text.draw(if (low) locale.tr("Low crew · Hire bees", "Poucas abelhas") else locale.tr("Buy bees", "Comprar abelhas"), @intFromFloat(ox + 12), @intFromFloat(oy + 12), if (low) 16 else 22, if (low) C.peach else C.yellow);
+
     var hoveredSpec: ?SlotSpec = null;
+    var row: f32 = 0;
+    const qty = effectiveBuyQty();
     for (specs, 0..) |spec, i| {
-        const rect = rl.Rectangle.init(ox + 8, oy + 44 + @as(f32, @floatFromInt(i)) * 56, 212, 50);
-        input.registerHotspot(rect);
+        if (!spec.unlocked) continue;
+        const bee_type: @import("../ecs/components.zig").BeeType = @enumFromInt(i);
+        const rect = rl.Rectangle.init(ox + 8, oy + 44 + row * pitch, 212, pitch - 4);
+        row += 1;
+        if (ctx.inputEnabled) input.registerHotspot(rect);
         const hovered = ctx.inputEnabled and rl.checkCollisionPointRec(mouse, rect);
-        const qty = effectiveBuyQty();
         const cost = spec.cost * @as(f32, @floatFromInt(qty));
-        const afford = spec.unlocked and ctx.resources.honey >= cost;
+        const afford = ctx.resources.honey >= cost;
         rl.drawRectangleRounded(rect, 0.12, 6, if (hovered) C.surface1 else C.surface0);
         if (slotFlash[i] > 0 or milestoneFlash[i] > 0) rl.drawRectangleRoundedLinesEx(rect, 0.12, 6, 2, C.yellow);
-        rl.drawTexturePro(ctx.textures.bee, rl.Rectangle.init(0, 0, 32, 32), rl.Rectangle.init(rect.x + 2, rect.y + 2, 46, 46), rl.Vector2.init(0, 0), 0, if (spec.unlocked) spec.accent else C.overlay0);
-        text.draw(names[i], @intFromFloat(rect.x + 48), @intFromFloat(rect.y + 6), 18, if (spec.unlocked) spec.accent else C.overlay0);
+        rl.drawTexturePro(ctx.textures.bee, rl.Rectangle.init(0, 0, 32, 32), rl.Rectangle.init(rect.x + 2, rect.y + 2, 46, 46), rl.Vector2.init(0, 0), 0, bee_type.getColor());
+        text.draw(names[i], @intFromFloat(rect.x + 48), @intFromFloat(rect.y + 6), 18, spec.accent);
         var cb: [32]u8 = undefined;
-        const label = if (!spec.unlocked) locale.tr("Locked", "Bloqueado") else rl.textFormat("%s", .{format.formatShort(cost, &cb).ptr});
-        icons.drawHoneyDrop(rect.x + 53, rect.y + 37, 4, if (afford) C.yellow else C.overlay0);
+        const label = format.formatShort(cost, &cb);
+        icons.drawHoneyDrop(rect.x + 53, rect.y + 37, 4, if (afford) C.honey else C.overlay0);
         text.draw(label, @intFromFloat(rect.x + 62), @intFromFloat(rect.y + 28), 16, if (afford) C.yellow else C.subtext0);
-        prompt_icons.draw(if (input.gamepadActive()) spec.dpad else prompt_icons.numberKey(i), rect.x + rect.width - 30, rect.y + 8, 24);
+        var ownedBuf: [32]u8 = undefined;
+        const owned = format.formatShort(@floatFromInt(ctx.beeTypeCounts[i]), &ownedBuf);
+        const count = rl.textFormat("x%s", .{owned.ptr});
+        text.draw(count, @as(i32, @intFromFloat(rect.x + rect.width - 10)) - text.measure(count, 14), @intFromFloat(rect.y + 32), 14, C.subtext1);
+        prompt_icons.draw(if (input.gamepadActive()) spec.dpad else prompt_icons.numberKey(i), rect.x + rect.width - 30, rect.y + 4, 24);
         if (hovered) hoveredSpec = spec;
         if (hovered and afford and input.confirmPressed()) {
             input.consumeConfirm();
@@ -225,8 +274,8 @@ fn drawBeeColumn(ctx: Context, mouse: rl.Vector2, out: *Action) void {
             out.* = .{ .buy = .{ .action = spec.buyAction, .qty = qty } };
         }
     }
-    const qtyRect = rl.Rectangle.init(ox + 8, oy + 272, 212, 38);
-    input.registerHotspot(qtyRect);
+    const qtyRect = rl.Rectangle.init(ox + 8, oy + panelH - 48, 212, 38);
+    if (ctx.inputEnabled) input.registerHotspot(qtyRect);
     const hovered = ctx.inputEnabled and rl.checkCollisionPointRec(mouse, qtyRect);
     rl.drawRectangleRounded(qtyRect, 0.16, 6, if (hovered) C.surface1 else C.base);
     var qbuf: [16]u8 = undefined;
@@ -239,25 +288,58 @@ fn drawBeeColumn(ctx: Context, mouse: rl.Vector2, out: *Action) void {
         input.consumeConfirm();
         cycleBuyQty(1);
     }
-    if (hoveredSpec) |spec| drawBeeDetails(ctx, spec, ox + 236, @min(oy + 44, ctx.screenHeight - 154), out);
+    if (hoveredSpec) |spec| {
+        hoverFor = if (hoverSlot == spec.beeIndex) hoverFor + rl.getFrameTime() else 0;
+        hoverSlot = spec.beeIndex;
+        if (hoverFor >= 0.28) drawBeeDetails(ctx, spec, ox + 236, @min(oy + 44, ctx.screenHeight - (if (ctx.compact) @as(f32, 244) else 178)), out);
+    } else hoverSlot = null;
+}
+
+const GARDEN_H: f32 = 42;
+
+/// Where the expanded column keeps its buttons, for the guided tour.
+pub fn gardenBox(screenH: f32) rl.Rectangle {
+    return rl.Rectangle.init(MARGIN, screenH - MARGIN - 60 - GARDEN_H, 228, GARDEN_H);
+}
+pub fn treeBox(screenH: f32) rl.Rectangle {
+    return rl.Rectangle.init(MARGIN, screenH - MARGIN - 52, 228, 52);
+}
+
+fn drawGardenButton(ctx: Context, mouse: rl.Vector2, out: *Action) void {
+    const C = theme.Ui;
+    const rect = gardenBox(ctx.screenHeight);
+    input.registerBlock(rect);
+    if (ctx.inputEnabled) input.registerHotspot(rect);
+    const hovered = ctx.inputEnabled and rl.checkCollisionPointRec(mouse, rect);
+    rl.drawRectangleRounded(rect, 0.15, 6, if (hovered) C.surface1 else C.mantle);
+    rl.drawRectangleRoundedLinesEx(rect, 0.15, 6, 1, if (hovered) C.green else C.surface1);
+    if (input.gamepadActive()) prompt_icons.draw(.pad_x, rect.x + 8, rect.y + 7, 28) else {
+        art.tab(ctx.textures, .garden, rect.x + 22, rect.y + 21, 1);
+        text.draw("G", @intFromFloat(rect.x + rect.width - 24), @intFromFloat(rect.y + 13), 16, C.subtext0);
+    }
+    text.draw(locale.tr("Garden", "Jardim"), @intFromFloat(rect.x + 42), @intFromFloat(rect.y + 12), 20, C.green);
+    if (hovered and input.confirmPressed()) {
+        input.consumeConfirm();
+        out.* = .open_garden;
+    }
 }
 
 fn drawTreeButton(ctx: Context, mouse: rl.Vector2, out: *Action) void {
-    const C = theme.CatppuccinMocha.Color;
-    const rect = rl.Rectangle.init(MARGIN, ctx.screenHeight - MARGIN - 52, 228, 52);
+    const C = theme.Ui;
+    const rect = treeBox(ctx.screenHeight);
     input.registerBlock(rect);
-    input.registerHotspot(rect);
+    if (ctx.inputEnabled) input.registerHotspot(rect);
     const hovered = ctx.inputEnabled and rl.checkCollisionPointRec(mouse, rect);
-    rl.drawRectangleRounded(rect, 0.12, 6, if (hovered) C.surface1 else withAlpha(C.mantle, 235));
+    rl.drawRectangleRounded(rect, 0.12, 6, if (hovered) C.surface1 else C.mantle);
     rl.drawRectangleRoundedLinesEx(rect, 0.12, 6, 1, if (hovered) C.mauve else C.surface1);
     prompt_icons.draw(if (input.gamepadActive()) .pad_y else .key_t, rect.x + 8, rect.y + 12, 28);
-    text.draw(locale.tr("Tech tree", "Tecnologias"), @intFromFloat(rect.x + 42), @intFromFloat(rect.y + 17), 20, C.mauve);
-    const affordable = ctx.treeState.affordableCount(ctx.resources.honey, ctx.prestigeCostMul, ctx.ascensions);
+    text.draw(locale.tr("Research", "Pesquisa"), @intFromFloat(rect.x + 42), @intFromFloat(rect.y + 17), 20, C.mauve);
+    const affordable = ctx.affordable;
     if (affordable > 0) {
         const badge = rl.Rectangle.init(rect.x + rect.width - 38, rect.y + 14, 30, 24);
-        rl.drawRectangleRec(badge, C.yellow);
+        rl.drawRectangleRec(badge, C.honey);
         const label = rl.textFormat("%d", .{@as(c_int, @intCast(affordable))});
-        text.draw(label, @intFromFloat(badge.x + (30 - @as(f32, @floatFromInt(text.measure(label, 16)))) / 2), @intFromFloat(badge.y + 4), 16, C.crust);
+        text.draw(label, @intFromFloat(badge.x + (30 - @as(f32, @floatFromInt(text.measure(label, 16)))) / 2), @intFromFloat(badge.y + 4), 16, C.onHoney);
     }
     if (hovered and input.confirmPressed()) {
         input.consumeConfirm();
@@ -265,81 +347,14 @@ fn drawTreeButton(ctx: Context, mouse: rl.Vector2, out: *Action) void {
     }
 }
 
-const CENSUS_ICON: f32 = 30;
-const CENSUS_GAP: f32 = 8;
-const CENSUS_FONT: i32 = 16;
-/// Narrowest the status column gets; it widens to fit the bee counts.
-const PASSIVE_MIN_W: f32 = 250;
-
-fn censusLabel(ctx: Context, i: usize, buf: []u8) [:0]const u8 {
-    var nbuf: [32]u8 = undefined;
-    const nstr = format.formatShort(@floatFromInt(ctx.beeTypeCounts[i]), &nbuf);
-    return std.fmt.bufPrintZ(buf, "x{s}", .{nstr}) catch "x?";
-}
-
-/// Width the census row needs so every count fits; the whole status column
-/// follows it, since counts like x20.46K outgrow a fixed box.
-fn censusWidth(ctx: Context) f32 {
-    var total: f32 = 6;
-    for (0..4) |i| {
-        var lbuf: [40]u8 = undefined;
-        const label = censusLabel(ctx, i, &lbuf);
-        total += CENSUS_ICON - 1 + @as(f32, @floatFromInt(text.measure(label, CENSUS_FONT))) + CENSUS_GAP;
-    }
-    return @max(PASSIVE_MIN_W, total);
-}
-
-/// Bee census row: one icon + owned count per type; locked types show the
-/// dark silhouette (same treatment as the purchase rows). Cells are laid out
-/// left-to-right by content width, then the whole set is centered in the row.
-fn drawBeeCensus(ctx: Context, x: f32, y: f32, w: f32, h: f32) void {
-    const C = theme.CatppuccinMocha.Color;
-    const rect = rl.Rectangle.init(x, y, w, h);
-    input.registerBlock(rect);
-    rl.drawRectangleRounded(rect, 0.4, 6, withAlpha(C.surface0, 225));
-    rl.drawRectangleRoundedLinesEx(rect, 0.4, 6, 1, C.surface1);
-
-    const accents = [_]rl.Color{ C.text, C.blue, C.green, C.pink };
-    const unlocked = [_]bool{
-        true,
-        ctx.treeState.hasEffect(.bee_unlock_swift),
-        ctx.treeState.hasEffect(.bee_unlock_efficient),
-        ctx.treeState.hasEffect(.bee_unlock_gardener),
-    };
-    var labelBufs: [4][40]u8 = undefined;
-    var labels: [4][:0]const u8 = undefined;
-    var cellW: [4]f32 = undefined;
-    var total: f32 = 0;
-    for (0..4) |i| {
-        labels[i] = censusLabel(ctx, i, &labelBufs[i]);
-        cellW[i] = CENSUS_ICON - 1 + @as(f32, @floatFromInt(text.measure(labels[i], CENSUS_FONT))) + CENSUS_GAP;
-        total += cellW[i];
-    }
-    var cx = x + @max(2, (w - total) / 2);
-    for (accents, unlocked, 0..) |accent, isUnlocked, i| {
-        const tint = if (isUnlocked) accent else rl.Color.init(30, 30, 46, 200);
-        rl.drawTexturePro(
-            ctx.textures.bee,
-            rl.Rectangle.init(0, 0, 32, 32),
-            rl.Rectangle.init(cx, y + (h - CENSUS_ICON) / 2, CENSUS_ICON, CENSUS_ICON),
-            rl.Vector2.init(0, 0),
-            0,
-            tint,
-        );
-        text.draw(labels[i], @intFromFloat(cx + CENSUS_ICON - 3), @intFromFloat(y + (h - 16) / 2), CENSUS_FONT, if (isUnlocked) C.text else C.overlay0);
-        cx += cellW[i];
-    }
-}
+pub const statusWidth: f32 = 250;
 
 fn drawPassives(ctx: Context, mouse: rl.Vector2, out: *Action) void {
-    const C = theme.CatppuccinMocha.Color;
-    const w: f32 = censusWidth(ctx);
+    const C = theme.Ui;
+    const w: f32 = statusWidth;
     const h: f32 = 34;
     const x: f32 = ctx.screenWidth - w - 12;
     var y: f32 = 12;
-
-    drawBeeCensus(ctx, x, y, w, h);
-    y += h + 6;
 
     if (ctx.treeState.hasEffect(.growth_boost_unlock)) {
         const ready = ctx.resources.canUseGrowthBoost();
@@ -347,22 +362,14 @@ fn drawPassives(ctx: Context, mouse: rl.Vector2, out: *Action) void {
             locale.tr("Instant Grow: ready", "Crescer inst.: pronto")
         else
             rl.textFormat(locale.tr("Instant Grow: %.1fs", "Crescer inst.: %.1fs"), .{ctx.resources.growthBoostCooldown});
-        drawPassiveRow(x, y, w, h, .sprout, label, ready, 1.0 - ctx.resources.getCooldownPercent(), C.green);
-        y += h + 6;
-    }
-
-    if (ctx.treeState.hasEffect(.lab_aura)) {
-        // Multiplier and reach; no fill meter — it never moved and read as
-        // a cooldown that was stuck full.
-        const label = rl.textFormat("Aura x%.2f · %.0f %s", .{ ctx.labs.auraMul, ctx.labs.auraReach, locale.tr("tiles", "células").ptr });
-        drawPassiveRow(x, y, w, h, .aura, label, true, 0, C.lavender);
+        drawPassiveRow(x, y, w, h, label, ready, 1.0 - ctx.resources.getCooldownPercent(), C.green);
         y += h + 6;
     }
 
     if (ctx.prestige.hasUnlockedPrestige) {
         const rect = rl.Rectangle.init(x, y, w, h);
         input.registerBlock(rect);
-        input.registerHotspot(rect);
+        if (ctx.inputEnabled) input.registerHotspot(rect);
         const hovered = rl.checkCollisionPointRec(mouse, rect);
         rl.drawRectangleRounded(rect, 0.4, 6, withAlpha(if (hovered) C.surface1 else C.surface0, 225));
         rl.drawRectangleRoundedLinesEx(rect, 0.4, 6, if (hovered) 2 else 1, if (hovered) C.pink else C.mauve);
@@ -392,7 +399,7 @@ fn drawPassives(ctx: Context, mouse: rl.Vector2, out: *Action) void {
     {
         const rect = rl.Rectangle.init(x, y, w, h);
         input.registerBlock(rect);
-        input.registerHotspot(rect);
+        if (ctx.inputEnabled) input.registerHotspot(rect);
         const hovered = rl.checkCollisionPointRec(mouse, rect);
         rl.drawRectangleRounded(rect, 0.4, 6, withAlpha(if (hovered) C.surface1 else C.surface0, 225));
         rl.drawRectangleRoundedLinesEx(rect, 0.4, 6, if (hovered) 2 else 1, if (hovered) C.yellow else C.surface1);
@@ -412,8 +419,8 @@ fn drawPassives(ctx: Context, mouse: rl.Vector2, out: *Action) void {
     }
 }
 
-fn drawPassiveRow(x: f32, y: f32, w: f32, h: f32, icon: enum { sprout, aura }, label: [:0]const u8, ready: bool, fill: f32, accent: rl.Color) void {
-    const C = theme.CatppuccinMocha.Color;
+fn drawPassiveRow(x: f32, y: f32, w: f32, h: f32, label: [:0]const u8, ready: bool, fill: f32, accent: rl.Color) void {
+    const C = theme.Ui;
     const rect = rl.Rectangle.init(x, y, w, h);
     input.registerBlock(rect);
     rl.drawRectangleRounded(rect, 0.4, 6, withAlpha(C.surface0, 225));
@@ -425,10 +432,7 @@ fn drawPassiveRow(x: f32, y: f32, w: f32, h: f32, icon: enum { sprout, aura }, l
     rl.drawRectangleRoundedLinesEx(rect, 0.4, 6, 1, if (ready) accent else C.surface1);
     const midY = y + h / 2;
     const iconColor = if (ready) accent else C.overlay1;
-    switch (icon) {
-        .sprout => icons.drawSprout(x + 16, midY + 8, 16, iconColor),
-        .aura => icons.drawAura(x + 16, midY, 8, iconColor),
-    }
+    icons.drawSprout(x + 16, midY + 8, 16, iconColor);
     text.draw(label, @intFromFloat(x + 32), @intFromFloat(y + 8), 16, if (ready) accent else C.subtext1);
 }
 
@@ -440,10 +444,10 @@ fn withAlpha(c: rl.Color, a: u8) rl.Color {
 const OUTLINE = @import("hud.zig").OUTLINE;
 
 fn drawBeeDetails(ctx: Context, spec: SlotSpec, x: f32, y: f32, out: *Action) void {
-    const C = theme.CatppuccinMocha.Color;
+    const C = theme.Ui;
     const names = [_][:0]const u8{ locale.tr("Worker", "Operária"), locale.tr("Swift", "Veloz"), locale.tr("Efficient", "Eficiente"), locale.tr("Gardener", "Jardineira") };
     const roles = [_][:0]const u8{ locale.tr("Collects pollen", "Coleta pólen"), locale.tr("Flies twice as fast", "Voa duas vezes mais rápido"), locale.tr("Collects twice as fast", "Coleta duas vezes mais rápido"), locale.tr("Collects and plants flowers", "Coleta e planta flores") };
-    const rect = rl.Rectangle.init(x, @max(110, y), 290, 138);
+    const rect = rl.Rectangle.init(x, @max(110, y), 290, 162);
     input.registerBlock(rect);
     rl.drawRectangleRounded(rect, 0.12, 6, withAlpha(C.mantle, 245));
     rl.drawRectangleRoundedLinesEx(rect, 0.12, 6, 1, spec.accent);
@@ -451,10 +455,6 @@ fn drawBeeDetails(ctx: Context, spec: SlotSpec, x: f32, y: f32, out: *Action) vo
     const iy: i32 = @intFromFloat(rect.y + 10);
     text.draw(names[spec.beeIndex], ix, iy, 22, spec.accent);
     text.draw(roles[spec.beeIndex], ix, iy + 26, 16, C.subtext1);
-    if (!spec.unlocked) {
-        text.draw(locale.tr("Unlock in the Upgrade Tree", "Desbloqueie na árvore"), ix, iy + 55, 16, C.peach);
-        return;
-    }
     const cost = spec.cost * @as(f32, @floatFromInt(effectiveBuyQty()));
     var costBuf: [32]u8 = undefined;
     const costText = format.formatShort(cost, &costBuf);
@@ -469,11 +469,13 @@ fn drawBeeDetails(ctx: Context, spec: SlotSpec, x: f32, y: f32, out: *Action) vo
     else
         rl.textFormat(locale.tr("Owned %s", "Possui %s"), .{own.ptr});
     text.draw(label, ix, iy + 72, 15, C.subtext0);
+    const span = rl.textFormat(locale.tr("Lifespan %.0f-%.0fs · Bee Vitality", "Vida %.0f-%.0fs · Vitalidade"), .{ @as(f64, spawners.beeLifespanMul * @as(f32, spawners.BEE_LIFESPAN_MIN_S)), @as(f64, spawners.beeLifespanMul * @as(f32, spawners.BEE_LIFESPAN_MAX_S)) });
+    text.draw(span, ix, iy + 94, 13, C.sky);
     if (ctx.resources.needsStorage(cost)) {
         const storage = upgrade_tree.findNode(upgrade_tree.STORAGE_ID).?;
         var sb: [32]u8 = undefined;
         const storageCost = ctx.treeState.nextCost(storage, ctx.prestigeCostMul);
-        text.draw(rl.textFormat(locale.tr("Click: storage + · %s honey", "Clique: armazém + · %s mel"), .{format.formatShort(storageCost, &sb).ptr}), ix, iy + 100, 15, C.peach);
+        text.draw(rl.textFormat(locale.tr("Click: storage + · %s honey", "Clique: armazém + · %s mel"), .{format.formatShort(storageCost, &sb).ptr}), ix, iy + 119, 15, C.peach);
         // Upgrade capacity without leaving the meadow.
         if (ctx.inputEnabled and input.confirmPressed()) {
             input.consumeConfirm();
@@ -482,7 +484,108 @@ fn drawBeeDetails(ctx: Context, spec: SlotSpec, x: f32, y: f32, out: *Action) vo
     } else if (ctx.resources.purchaseWait(cost)) |secs| {
         if (secs > 0) {
             var b: [16]u8 = undefined;
-            if (format.formatEta(secs, &b)) |eta| text.draw(rl.textFormat(locale.tr("About %s at current production", "Cerca de %s na produção atual"), .{eta.ptr}), ix, iy + 100, 15, C.peach);
+            if (format.formatEta(secs, &b)) |eta| text.draw(rl.textFormat(locale.tr("About %s at current production", "Cerca de %s na produção atual"), .{eta.ptr}), ix, iy + 119, 15, C.peach);
         }
     }
+}
+
+/// Votes, challenges and rare flowers: things to act on before the time runs
+/// out. Everything else that happens waits in the newspaper. Returns true when
+/// the player asks the camera to find the flower.
+pub fn drawEvents(ctx: Context, tv: *Broadcast) bool {
+    const golden = @import("../golden_flower.zig").active;
+    if (!golden and tv.challenge.left <= 0 and tv.mode == .regular) return false;
+    const room = if (ctx.compact) ctx.screenWidth - 24 else ctx.screenWidth - statusWidth - 32;
+    const width = @min(640, room);
+    if (width < 280 or ctx.screenHeight < 490) return false;
+    const host: reporters.Host = if (golden) .bud else if (tv.challenge.left > 0) .polly else .bea;
+    const focus = drawEvent(ctx, tv, width);
+    if (tv.mode != .regular) drawVote(tv, width);
+    reporters.onAir(host, tv.challenge.won(), golden and ctx.resources.isAtCapacity());
+    return focus;
+}
+
+/// The strip sits under the honey bar with its reporter on the left.
+const event_y = 66;
+const event_text = 62;
+
+const Broadcast = @import("../bee_tv.zig").State;
+
+fn drawVote(tv: *Broadcast, width: f32) void {
+    const C = theme.Ui;
+    const tr = locale.tr;
+    const compact = width < 640;
+    const panel = rl.Rectangle.init(12, event_y, width, 44);
+    input.registerBlock(panel);
+    rl.drawRectangleRounded(panel, 0.2, 5, C.mantle);
+    const seconds: c_int = @intFromFloat(@ceil(tv.remaining));
+    const tint = if (tv.mode == .bloom) C.green else C.yellow;
+    const fraction = tv.remaining / @as(f32, if (tv.mode == .vote) 25 else 20);
+    rl.drawRectangleRec(rl.Rectangle.init(18, event_y + 41, (width - 12) * fraction, 2), tint);
+    const start: i32 = event_text;
+    if (tv.mode != .vote) {
+        const label = if (tv.mode == .honey) tr("Honey rush · +50% honey", "Festa do mel · +50% mel") else tr("Super bloom · 2x growth & refill", "Superflor · 2x crescimento e pólen");
+        const line = rl.textFormat("%s   %ds", .{ label.ptr, seconds });
+        text.draw(line, start, event_y + 14, if (compact) 14 else 18, tint);
+        return;
+    }
+    const title = if (compact) tr("Vote", "Vote") else tr("Bea Buzz · Vote closes in", "Bia Zum · Votação termina em");
+    text.draw(rl.textFormat("%s  %ds", .{ title.ptr, seconds }), start, event_y + 14, if (compact) 14 else 16, C.text);
+    const buttonW = if (compact) @min(150, (width - 146) / 2) else @as(f32, 156);
+    for ([_]@import("../bee_tv.zig").Mode{ .honey, .bloom }, 0..) |choice, i| {
+        const x = 12 + width - (buttonW + 6) * @as(f32, @floatFromInt(2 - i));
+        const button = rl.Rectangle.init(x, event_y + 5, buttonW, 32);
+        input.registerHotspot(button);
+        const hovered = rl.checkCollisionPointRec(input.pointerPos(), button);
+        const color = if (choice == .honey) C.yellow else C.green;
+        rl.drawRectangleRounded(button, 0.22, 5, if (hovered) color else C.surface0);
+        rl.drawRectangleRoundedLinesEx(button, 0.22, 5, 1, color);
+        const label = if (choice == .honey) if (compact) tr("+50% honey", "+50% mel") else tr("+50% honey · 20s", "+50% mel · 20s") else if (compact) tr("2x bloom", "2x flor") else tr("2x bloom · 20s", "2x flores · 20s");
+        const size: i32 = if (compact) 13 else 15;
+        text.draw(label, @as(i32, @intFromFloat(x + buttonW / 2)) - @divTrunc(text.measure(label, size), 2), event_y + 13, size, if (hovered) C.mantle else color);
+        if (hovered and input.confirmPressed()) {
+            input.consumeConfirm();
+            tv.choose(choice);
+        }
+    }
+}
+
+/// Returns true when the player asks the camera to locate the flower.
+fn drawEvent(ctx: Context, tv: *const Broadcast, width: f32) bool {
+    const golden = @import("../golden_flower.zig");
+    const c = tv.challenge;
+    if (!golden.active and c.left <= 0) return false;
+    const C = theme.Ui;
+    const tr = locale.tr;
+    const compact = width < 620;
+    const panel = rl.Rectangle.init(12, event_y, width, 44);
+    input.registerBlock(panel);
+    rl.drawRectangleRounded(panel, 0.2, 5, C.mantle);
+    const tint = if (golden.active) C.yellow else if (c.won()) C.green else C.sky;
+    const left = if (golden.active) golden.lifeLeft else c.left;
+    const fraction = if (golden.active) left / golden.LIFETIME else if (c.won()) left / 20 else @as(f32, @floatFromInt(c.delivered)) / @as(f32, @floatFromInt(c.target));
+    rl.drawRectangleRec(rl.Rectangle.init(19, event_y + 39, width - 14, 3), C.surface1);
+    rl.drawRectangleRec(rl.Rectangle.init(19, event_y + 39, (width - 14) * fraction, 3), tint);
+    var buf: [192]u8 = undefined;
+    const seconds: u32 = @intFromFloat(@ceil(left));
+    const label = if (golden.active) blk: {
+        const msg = if (ctx.resources.isAtCapacity()) tr("Storage full! Spend honey", "Armazém cheio! Gaste mel") else if (golden.rainbow) tr("Rainbow · +25% honey reward", "Arco-íris · +25% de mel na coleta") else if (compact) tr("Golden flower", "Flor dourada") else tr("Bud Bloom · Pick the golden flower!", "Flor Lima · Colha a flor dourada!");
+        break :blk std.fmt.bufPrintZ(&buf, "{s}   {d}s", .{ msg, seconds }) catch return false;
+    } else if (c.won()) std.fmt.bufPrintZ(&buf, "{s}   {d}s", .{ tr("Won! +50% honey · 2x bloom", "Vitória! +50% mel · 2x flor"), seconds }) catch return false else std.fmt.bufPrintZ(&buf, "{s}  {d}/{d}    {d}s   {s}", .{ if (compact) tr("Deliveries", "Entregas") else tr("Hive Challenge · Deliveries", "Desafio · Entregas"), c.delivered, c.target, seconds, if (compact) tr("Win both boosts", "Ganhe os dois bônus") else tr("Win both boosts for 20s", "Ganhe os dois bônus por 20s") }) catch return false;
+    var size: i32 = 16;
+    const available: i32 = @as(i32, @intFromFloat(width)) - if (golden.active) @as(i32, 158) else 64;
+    while (size > 10 and text.measure(label, size) > available) size -= 1;
+    text.draw(label, event_text, event_y + 20 - @divTrunc(size, 2), size, tint);
+    if (!golden.active) return false;
+    const button = rl.Rectangle.init(width - 82, event_y + 5, 88, 30);
+    input.registerHotspot(button);
+    const hovered = rl.checkCollisionPointRec(input.pointerPos(), button);
+    rl.drawRectangleRounded(button, 0.2, 4, if (hovered) C.peach else C.honey);
+    const find = tr("Find", "Localizar");
+    text.draw(find, @as(i32, @intFromFloat(button.x)) + 44 - @divTrunc(text.measure(find, 14), 2), event_y + 13, 14, if (hovered) C.base else C.onHoney);
+    if (hovered and input.confirmPressed()) {
+        input.consumeConfirm();
+        return true;
+    }
+    return false;
 }

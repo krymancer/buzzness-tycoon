@@ -1,7 +1,29 @@
 test {
+    _ = @import("input.zig");
+    _ = @import("ui/compact_hud.zig");
+    _ = @import("handbook.zig");
+    _ = @import("ui/plant_menu.zig");
+    _ = @import("grid.zig");
+    _ = @import("floating_text.zig");
+    _ = @import("ui/newspaper.zig");
+    _ = @import("ui/achievement_toast.zig");
+    _ = @import("ecs/systems/flower_growth_system.zig");
+    _ = @import("ecs/systems/flower_spawning_system.zig");
+    _ = @import("patterns.zig");
+    _ = @import("lesson.zig");
+    _ = @import("ui/lesson_view.zig");
+    _ = @import("almanac.zig");
+    _ = @import("bee_tv.zig");
+    _ = @import("bee_personality.zig");
+    _ = @import("cinema.zig");
+    _ = @import("season_art.zig");
+    _ = @import("ui/tree_view.zig");
+    _ = @import("upgrade_browser.zig");
+    _ = @import("research_map.zig");
     _ = @import("weather.zig");
     _ = @import("meadow_art.zig");
     _ = @import("audio.zig").Audio;
+    _ = @import("score.zig");
     _ = @import("ecs/systems/render_system.zig");
     _ = @import("textures.zig");
     _ = @import("localization.zig");
@@ -25,5 +47,13 @@ test {
     _ = @import("garden_tools.zig");
     _ = @import("adjacency.zig");
     _ = @import("golden_flower.zig");
+    _ = @import("color.zig");
+    _ = @import("theme.zig");
     _ = @import("settings.zig");
+    _ = @import("grid.zig");
+    _ = @import("guests.zig");
+    _ = @import("guest_art.zig");
+    _ = @import("ui/menu.zig");
+    _ = @import("ui/options.zig");
+    _ = @import("ui/pause_menu.zig");
 }

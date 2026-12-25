@@ -7,6 +7,7 @@ const textures = @import("../../textures.zig");
 const Flowers = textures.Flowers;
 const spawners = @import("../../spawners.zig");
 const meadow_plan = @import("../../meadow_plan.zig");
+const patterns = @import("../../patterns.zig");
 
 var emptyCellTimer: f32 = 0;
 // The meadow re-seeds itself fairly briskly so bees rarely run out of targets —
@@ -30,6 +31,11 @@ pub fn update(
     _ = gridOffset;
     _ = gridScale;
 
+    // A finished pattern brings up a flower nobody has seen yet.
+    if (patterns.tick(world, deltaTime, gridWidth, gridHeight)) |new| {
+        try spawnAt(world, @intCast(new.x), @intCast(new.y), new.flower, texturesRef);
+    }
+
     emptyCellTimer += deltaTime;
     if (emptyCellTimer >= EMPTY_CELL_CHECK_INTERVAL) {
         emptyCellTimer = 0;
@@ -52,6 +58,7 @@ fn spawnAt(world: *World, gridI: usize, gridJ: usize, flowerType: Flowers, textu
     try world.addFlowerGrowth(flowerEntity, components.FlowerGrowth.init(textures.flowersToFlowerType(flowerType)));
     try world.addLifespan(flowerEntity, components.Lifespan.init(spawners.newFlowerLifespan(textures.flowersToFlowerType(flowerType))));
     world.registerFlowerAtGrid(@intCast(gridI), @intCast(gridJ), flowerEntity);
+    patterns.grown(flowerType, @intCast(gridI), @intCast(gridJ));
     _ = try spawners.tryMergeSuperFlower(world, @intCast(gridI), @intCast(gridJ));
 }
 
@@ -75,10 +82,6 @@ fn trySpawnOnPlannedGap(world: *World, gridWidth: usize, gridHeight: usize, text
     try spawnAt(world, i, j, spawners.flowerTypeToFlowers(planned), texturesRef);
 }
 
-fn getRandomFlowerType() Flowers {
-    return @enumFromInt(rl.getRandomValue(0, Flowers.count - 1));
-}
-
 fn trySpawnFlowerInEmptyCell(world: *World, gridWidth: usize, gridHeight: usize, texturesRef: anytype) !void {
     const centerX: usize = (gridWidth - 1) / 2;
     const centerY: usize = (gridHeight - 1) / 2;
@@ -92,14 +95,37 @@ fn trySpawnFlowerInEmptyCell(world: *World, gridWidth: usize, gridHeight: usize,
 
         if (!world.hasFlowerAtGrid(@intCast(gridI), @intCast(gridJ))) {
             if (rl.getRandomValue(1, 100) <= 55) {
-                // A planned cell sprouts what the plan says.
-                const flowerType: Flowers = if (meadow_plan.get(@intCast(gridI), @intCast(gridJ))) |planned|
-                    spawners.flowerTypeToFlowers(planned)
-                else
-                    getRandomFlowerType();
-                try spawnAt(world, gridI, gridJ, flowerType, texturesRef);
+                try spawnAt(world, gridI, gridJ, patterns.seed(world, @intCast(gridI), @intCast(gridJ)), texturesRef);
                 return;
             }
         }
     }
+}
+
+test "queued species waits for clearing, regrows and persists until erased" {
+    const lifespan = @import("lifespan_system.zig");
+    var world = World.init(std.testing.allocator);
+    defer world.deinit();
+    const atlas = std.mem.zeroes(textures.Textures);
+    meadow_plan.reset();
+    defer meadow_plan.reset();
+    const id = try spawners.spawnFlower(&world, &atlas, .tulip, 2, 3);
+    meadow_plan.set(2, 3, .iris);
+    try trySpawnOnPlannedGap(&world, 8, 8, &atlas);
+    try std.testing.expectEqual(id, world.getFlowerAtGrid(2, 3).?);
+    const growth = world.getFlowerGrowth(id).?;
+    growth.state = 4;
+    lifespan.rotFlower(&world, id, growth, world.getLifespan(id).?);
+    try trySpawnOnPlannedGap(&world, 8, 8, &atlas);
+    try std.testing.expectEqual(id, world.getFlowerAtGrid(2, 3).?);
+    try lifespan.removeFlower(&world, id);
+    try trySpawnOnPlannedGap(&world, 8, 8, &atlas);
+    const replacement = world.getFlowerAtGrid(2, 3).?;
+    try std.testing.expectEqual(Flowers.iris, world.getFlowerGrowth(replacement).?.flowerType);
+    try std.testing.expectEqual(Flowers.iris, meadow_plan.get(2, 3).?);
+    meadow_plan.set(2, 3, null);
+    try std.testing.expectEqual(replacement, world.getFlowerAtGrid(2, 3).?);
+    try lifespan.removeFlower(&world, replacement);
+    try trySpawnOnPlannedGap(&world, 8, 8, &atlas);
+    try std.testing.expect(!world.hasFlowerAtGrid(2, 3));
 }

@@ -1,3 +1,4 @@
+const queens = @import("queens.zig");
 const std = @import("std");
 
 const HONEY_PER_JELLY: f32 = 10_000.0;
@@ -26,6 +27,8 @@ pub const ShopItem = enum(u8) {
     /// Queen's Count (#63): bee-count milestones. Each bee type's output
     /// doubles at 10 / 25 / 50 / 100 owned, then at every doubling after.
     queens_count,
+    royal_blood,
+    prism_genetics,
 };
 
 pub const SHOP_ITEM_COUNT = @typeInfo(ShopItem).@"enum".fields.len;
@@ -63,6 +66,8 @@ pub fn shopSpec(item: ShopItem) ShopSpec {
         .busy_bees => .{ .baseCost = 100, .costGrowth = 2.0, .maxLevel = 5 },
         .royal_retinue => .{ .baseCost = 400, .costGrowth = 1.0, .maxLevel = 1 },
         .wholesale_contract => .{ .baseCost = 300, .costGrowth = 2.0, .maxLevel = WHOLESALE_MAX_LEVEL },
+        .royal_blood => .{ .baseCost = 100, .costGrowth = 2, .maxLevel = 5 },
+        .prism_genetics => .{ .baseCost = 250, .costGrowth = 2, .maxLevel = 5 },
         .queens_count => .{ .baseCost = 300, .costGrowth = 1.0, .maxLevel = 1 },
     };
 }
@@ -77,6 +82,13 @@ pub const PrestigeState = struct {
     thisRunHoney: f64 = 0,
     hasUnlockedPrestige: bool = false,
     shopLevels: [SHOP_ITEM_COUNT]u16 = @splat(0),
+
+    queen: ?queens.Queen = null,
+    drawSeed: u64 = 0,
+
+    pub fn odds(self: *const @This()) queens.Odds {
+        return .{ .gold = 23 + 3 * self.shopLevel(.royal_blood), .prismatic = 2 + 2 * self.shopLevel(.prism_genetics) };
+    }
 
     pub fn trackHoney(self: *@This(), amount: f32) void {
         // A single delivery that overflowed the f32 pipeline upstream must
@@ -259,4 +271,19 @@ test "sanitize clamps over-max levels and overspent balances" {
     p.sanitize();
     try std.testing.expectEqual(@as(u64, 5), p.jellySpent);
     try std.testing.expectEqual(@as(u16, 1), p.shopLevel(.royal_retinue));
+}
+
+test "royal shop improves future rolls without replacing the reigning queen" {
+    var p: PrestigeState = .{ .royalJelly = 100_000, .queen = .{ .family = .voltaria, .tier = .silver }, .drawSeed = 42 };
+    const initial = p.odds().draw(p.drawSeed);
+    for (0..5) |_| {
+        try std.testing.expect(p.buyShop(.royal_blood));
+        try std.testing.expect(p.buyShop(.prism_genetics));
+    }
+    try std.testing.expect(!p.buyShop(.royal_blood));
+    try std.testing.expect(!p.buyShop(.prism_genetics));
+    try std.testing.expectEqual(queens.Odds{ .gold = 38, .prismatic = 12 }, p.odds());
+    for (initial, p.odds().draw(p.drawSeed)) |before, after| try std.testing.expectEqual(before.family, after.family);
+    try std.testing.expectEqual(queens.Tier.silver, p.queen.?.tier);
+    try std.testing.expectEqual(@as(u64, 10850), p.jellySpent);
 }

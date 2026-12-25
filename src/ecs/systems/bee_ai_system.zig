@@ -13,6 +13,7 @@ const lifespan_system = @import("lifespan_system.zig");
 const prestige_mod = @import("../../prestige.zig");
 const spawners = @import("../../spawners.zig");
 const meadow_plan = @import("../../meadow_plan.zig");
+const patterns = @import("../../patterns.zig");
 const adjacency = @import("../../adjacency.zig");
 const grid_mod = @import("../../grid.zig");
 const config = @import("../../config.zig");
@@ -124,6 +125,7 @@ pub const UpdateCtx = struct {
     /// Sky night factor for this frame: 0 = full day, 1 = deep night.
     nightFactor: f32,
     frameHoneyGain: *f32,
+    deliveries: ?*usize = null,
 };
 
 pub fn resetCaches() void {
@@ -181,7 +183,7 @@ fn advance(ctx: UpdateCtx) !void {
     const nightHoney = nightHoneyMul(ctx.nightFactor);
     // Tailwind rides along with the night speed factor: every flight below
     // multiplies the type's own speed by this one number.
-    const nightSpeed = nightSpeedMul(ctx.nightFactor) * beeSpeedMul;
+    const nightSpeed = nightSpeedMul(ctx.nightFactor) * beeSpeedMul * @import("../../queens.zig").speed(ctx.prestige.queen);
 
     pollinationTimer += ctx.deltaTime;
     const checkPollination = pollinationTimer >= POLLINATION_CHECK_INTERVAL;
@@ -280,6 +282,7 @@ fn advance(ctx: UpdateCtx) !void {
                     ctx.resources.addHoney(newHoney);
                     ctx.prestige.trackHoney(newHoney);
                     ctx.frameHoneyGain.* += newHoney;
+                    if (ctx.deliveries) |count| count.* += 1;
                     collector.pollenCollected = 0;
 
                     beeAI.carryingPollen = false;
@@ -638,15 +641,10 @@ fn handleSowTrip(ctx: UpdateCtx, beeAI: *components.BeeAI, position: *components
     beeAI.scatterTimer = @as(f32, @floatFromInt(rl.getRandomValue(4, 10))) / 10.0;
 }
 
-/// Plant a random flower on an empty cell (Seed Scouts trips and gardener
+/// Plant an empty cell with its plan, its pattern or something wild (Seed Scouts trips and gardener
 /// crossings both end here).
 fn plantFlower(world: *World, gridX: i32, gridY: i32, texturesRef: Textures) !void {
-    // A planned cell gets what the player laid out; anything else is luck.
-    const flowerType: Flowers = if (meadow_plan.get(gridX, gridY)) |planned|
-        spawners.flowerTypeToFlowers(planned)
-    else
-        @enumFromInt(rl.getRandomValue(0, Flowers.count - 1));
-
+    const flowerType = patterns.seed(world, gridX, gridY);
     const flowerTexture = texturesRef.getFlowerTexture(flowerType);
     const gridXf: f32 = @floatFromInt(gridX);
     const gridYf: f32 = @floatFromInt(gridY);
@@ -657,6 +655,7 @@ fn plantFlower(world: *World, gridX: i32, gridY: i32, texturesRef: Textures) !vo
     try world.addFlowerGrowth(flowerEntity, components.FlowerGrowth.init(textures.flowersToFlowerType(flowerType)));
     try world.addLifespan(flowerEntity, components.Lifespan.init(spawners.newFlowerLifespan(textures.flowersToFlowerType(flowerType))));
     world.registerFlowerAtGrid(gridX, gridY, flowerEntity);
+    patterns.grown(flowerType, gridX, gridY);
     _ = try spawners.tryMergeSuperFlower(world, gridX, gridY);
 }
 

@@ -18,6 +18,8 @@ permissions:
 
 env:
   ZIG_VERSION: 0.16.0
+  BETA: ${{ github.event_name == 'pull_request' && 'true' || 'false' }}
+  BUILD_VERSION: ${{ github.event_name == 'pull_request' && format('PR{0}-{1}', github.event.number, github.run_number) || (github.ref_type == 'tag' && github.ref_name) || 'dev' }}
 
 jobs:
   build-linux:
@@ -71,7 +73,7 @@ jobs:
       - name: Build
         # -Dcpu=baseline: without it Zig targets the CI runner's CPU (AVX-512),
         # which is an illegal instruction on Steam Deck (Zen 2) and most PCs.
-        run: zig build -Doptimize=ReleaseFast -Dcpu=baseline -Dversion=${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
+        run: zig build -Doptimize=ReleaseFast -Dcpu=baseline -Dbeta="$BETA" -Dversion="$BUILD_VERSION"
 
       - name: Upload Linux binary
         uses: actions/upload-artifact@v7
@@ -107,7 +109,7 @@ jobs:
           echo "ZIG_LOCAL_CACHE_DIR=$HOME/.cache/zig/local" >> "$GITHUB_ENV"
 
       - name: Build for Windows
-        run: zig build -Dtarget=x86_64-windows -Doptimize=ReleaseFast -Dversion=${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
+        run: zig build -Dtarget=x86_64-windows -Doptimize=ReleaseFast -Dbeta="$BETA" -Dversion="$BUILD_VERSION"
 
       - name: Upload Windows binary
         uses: actions/upload-artifact@v7
@@ -116,8 +118,9 @@ jobs:
           path: zig-out/bin/buzzness-tycoon.exe
 
   build-macos:
-    # PRs waited 5 to 15 minutes for a macOS runner, so they cross-compile on
-    # Linux with raylib's pinned frameworks. Main and releases build natively.
+    # A full macOS runner queue can expire a PR before any tester gets a
+    # package. Cross-compile the beta with raylib's pinned frameworks. Keep
+    # native Apple Silicon builds on main and for release tags.
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || 'macos-latest' }}
     steps:
       - name: Checkout code
@@ -148,7 +151,7 @@ jobs:
 
       - name: Build for Apple Silicon
         run: |
-          zig build ${{ runner.os == 'Linux' && '-Dtarget=aarch64-macos' || '' }} -Doptimize=ReleaseFast -Dversion=${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
+          zig build ${{ runner.os == 'Linux' && '-Dtarget=aarch64-macos' || '' }} -Doptimize=ReleaseFast -Dbeta="$BETA" -Dversion="$BUILD_VERSION"
           file zig-out/bin/buzzness-tycoon | grep -E 'Mach-O.*arm64'
 
       - name: Upload macOS binary
@@ -188,8 +191,8 @@ jobs:
           tar -xJf "$RUNNER_TEMP/zig.tar.xz" -C "$HOME/zig" --strip-components=1
           "$HOME/zig/zig" build -Dtarget=aarch64-macos -Doptimize=ReleaseFast -Dversion=dev
 
-  release:
-    if: github.event_name == 'release'
+  package:
+    if: github.event_name == 'release' || github.event_name == 'pull_request'
     needs: [build-linux, build-windows, build-macos]
     runs-on: ubuntu-latest
     steps:
@@ -232,11 +235,23 @@ jobs:
         run: |
           rm -f repo/steam_input/README.md
           for d in linux windows macos; do cp -r repo/steam_input repo/licenses repo/CREDITS.md "$d"/; done
+          chmod +x linux/buzzness-tycoon
           cd linux && tar -czf ../buzzness-tycoon-linux-x86_64.tar.gz buzzness-tycoon steam_input licenses CREDITS.md $(ls libsteam_api.so 2>/dev/null) && cd ..
           cd windows && zip -r ../buzzness-tycoon-windows-x86_64.zip buzzness-tycoon.exe steam_input licenses CREDITS.md $(ls steam_api64.dll 2>/dev/null) && cd ..
           cd macos && chmod +x buzzness-tycoon && tar -czf ../buzzness-tycoon-macos-arm64.tar.gz buzzness-tycoon steam_input licenses CREDITS.md $(ls libsteam_api.dylib 2>/dev/null) && cd ..
 
+      - name: Package isolated beta for testers
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: daily-buzz-beta-${{ env.BUILD_VERSION }}
+          if-no-files-found: error
+          path: |
+            buzzness-tycoon-*.tar.gz
+            buzzness-tycoon-*.zip
+
       - name: Upload release assets
+        if: github.event_name == 'release'
         uses: softprops/action-gh-release@v3
         with:
           files: |

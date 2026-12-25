@@ -1,4 +1,6 @@
+const queens = @import("queens.zig");
 const std = @import("std");
+const guests = @import("guests.zig");
 const achievements = @import("achievements.zig");
 
 pub const VERSION: u32 = 1;
@@ -50,6 +52,8 @@ pub const PlanCell = struct {
 };
 
 pub const Data = struct {
+    calendar: @import("almanac.zig").State = .{},
+    saved_at: i64 = 0,
     language: u8 = 0,
     ui_scale: f32 = 1,
     window_mode: u8 = 1, // settings.WindowMode (1 = borderless)
@@ -57,6 +61,16 @@ pub const Data = struct {
     fx_volume: f32 = 0.7,
     cursor_snap: bool = true,
     flower_cards: u8 = 0,
+    style: u8 = 0,
+    frame_rate: u8 = 0,
+    light_effects: bool = false,
+    /// Ask about the guided tour on new games, and the step in progress.
+    offer_tour: bool = true,
+    tour_step: u8 = 0,
+    guests: [guests.count]u8 = @splat(0),
+    compact_hud: bool = true,
+    field_notes: u16 = 0,
+    hints_seen: u16 = 0,
     honey: f32 = 100,
     honey_capacity: f32 = 500,
     storage_level: u32 = 1,
@@ -79,6 +93,8 @@ pub const Data = struct {
     /// line. Those builds ascended on `prestige_unlocked` alone, so a run
     /// saved mid-way may lack the Prestige node the current rule requires.
     pre_royal_shop: bool = false,
+    queen: ?queens.Queen = null,
+    draw_seed: ?u64 = null,
     /// Prestige shop level per item, indexed by prestige.ShopItem.
     shop_levels: [MAX_SHOP_ITEMS]u16 = [_]u16{0} ** MAX_SHOP_ITEMS,
     // Legacy labs line. aura_multiplier is derived from tree levels on load;
@@ -98,6 +114,10 @@ pub const Data = struct {
     flowers: std.ArrayList(Flower) = .empty,
     /// Planting plan cells (absent in older saves).
     plans: std.ArrayList(PlanCell) = .empty,
+    /// Flowers the player can plant (one bit each) and hints bought. Saves from
+    /// before patterns could plant everything, and still can.
+    species: u8 = 0xff,
+    recipe_hints: [@import("ecs/components.zig").FlowerType.count]u8 = @splat(0),
     /// Lifetime counters (`stat <api> <value>` lines) and unlocked
     /// achievements (`achievement <api>` lines). Both are profile-level:
     /// they survive prestige and New Game. Absent in older saves.
@@ -112,6 +132,17 @@ pub const Data = struct {
 };
 
 pub fn path(allocator: std.mem.Allocator, env: *std.process.Environ.Map) ![]u8 {
+    return channelPath(allocator, env, @import("build_options").beta);
+}
+
+fn channelPath(allocator: std.mem.Allocator, env: *std.process.Environ.Map, beta: bool) ![]u8 {
+    const basePath = try standardPath(allocator, env);
+    if (!beta) return basePath;
+    defer allocator.free(basePath);
+    return std.fmt.allocPrint(allocator, "{s}.daily-buzz", .{basePath});
+}
+
+fn standardPath(allocator: std.mem.Allocator, env: *std.process.Environ.Map) ![]u8 {
     if (env.get("BT_SAVE_PATH")) |override| return allocator.dupe(u8, override);
 
     if (@import("builtin").os.tag == .windows) {
@@ -154,7 +185,23 @@ pub fn write(io: std.Io, save_path: []const u8, data: *const Data) !void {
     try writer.print("volume {d}\n", .{@max(data.music_volume, data.fx_volume)});
     try writer.print("music_volume {d}\n", .{data.music_volume});
     try writer.print("fx_volume {d}\n", .{data.fx_volume});
+    const a = data.calendar;
+    try writer.print("calendar {d} {d} {d} {d} {d} {d} {d} {d}\n", .{ a.seconds, a.studio, a.reputation, a.shares, a.order, @intFromBool(a.deal), @intFromBool(a.royal), data.saved_at });
+    if (a.averageCost) |avg| try writer.print("share_basis {d}\n", .{avg});
+    try writer.writeAll("headlines");
+    for (a.archive) |e| try writer.print(" {d}", .{if (e) |item| @intFromEnum(item) else @as(u8, 255)});
+    try writer.writeAll("\n");
+    try writer.print("handbook {d} {d}\n", .{ data.field_notes, data.hints_seen });
+    try writer.print("compact_hud {d}\n", .{@intFromBool(data.compact_hud)});
     try writer.print("flower_cards {d}\n", .{data.flower_cards});
+    try writer.print("display {d} {d} {d}\n", .{ data.style, data.frame_rate, @intFromBool(data.light_effects) });
+    try writer.print("tour {d} {d}\n", .{ @intFromBool(data.offer_tour), data.tour_step });
+    try writer.writeAll("guests");
+    for (data.guests) |visits| try writer.print(" {d}", .{visits});
+    try writer.writeAll("\n");
+    try writer.print("species {d}", .{data.species});
+    for (data.recipe_hints) |n| try writer.print(" {d}", .{n});
+    try writer.writeAll("\n");
     try writer.print("cursor_snap {d}\n", .{@intFromBool(data.cursor_snap)});
     try writer.print("resources {d} {d} {d} {d} {d} {d} {d}\n", .{
         data.honey,
@@ -170,6 +217,8 @@ pub fn write(io: std.Io, save_path: []const u8, data: *const Data) !void {
     try writer.print("prestige {d} {d} {d}\n", .{ data.royal_jelly, data.this_run_honey, @intFromBool(data.prestige_unlocked) });
     try writer.print("labs {d} {d} {d} {d}\n", .{ data.aura_multiplier, data.burst_remaining, data.burst_cooldown, data.bloom_cooldown });
     try writer.print("jelly_spent {d}\n", .{data.jelly_spent});
+    if (data.draw_seed) |seed| try writer.print("royal_draw {d}\n", .{seed});
+    if (data.queen) |q| try writer.print("queen {s} {s}\n", .{ @tagName(q.family), @tagName(q.tier) });
     for (data.shop_levels, 0..) |lvl, id| {
         if (lvl > 0) try writer.print("shop {d} {d}\n", .{ id, lvl });
     }
@@ -266,8 +315,42 @@ pub fn read(allocator: std.mem.Allocator, io: std.Io, save_path: []const u8) !Da
             data.music_volume = try parse(f32, tokens.next());
         } else if (std.mem.eql(u8, key, "fx_volume")) {
             data.fx_volume = try parse(f32, tokens.next());
+        } else if (std.mem.eql(u8, key, "calendar")) {
+            const a = &data.calendar;
+            const seconds = try parse(f64, tokens.next());
+            a.seconds = if (seconds >= 0 and seconds < 1200) seconds else 0;
+            a.studio = @min(3, try parse(u8, tokens.next()));
+            a.reputation = try parse(u32, tokens.next());
+            a.shares = @min(10, try parse(u8, tokens.next()));
+            a.order = @min(20, try parse(u8, tokens.next()));
+            a.deal = (try parse(u8, tokens.next())) != 0;
+            a.royal = (try parse(u8, tokens.next())) != 0;
+            data.saved_at = try parse(i64, tokens.next());
+        } else if (std.mem.eql(u8, key, "share_basis")) {
+            const avg = try parse(f32, tokens.next());
+            if (avg > 0 and avg <= 65535 and data.calendar.shares > 0) data.calendar.averageCost = avg;
+        } else if (std.mem.eql(u8, key, "headlines")) {
+            for (&data.calendar.archive) |*e| e.* = std.enums.fromInt(@import("almanac.zig").Event, try parse(u8, tokens.next()));
+        } else if (std.mem.eql(u8, key, "handbook")) {
+            data.field_notes = try parse(u16, tokens.next());
+            data.hints_seen = try parse(u16, tokens.next());
+        } else if (std.mem.eql(u8, key, "compact_hud")) {
+            data.compact_hud = (try parse(u8, tokens.next())) != 0;
         } else if (std.mem.eql(u8, key, "flower_cards")) {
             data.flower_cards = try parse(u8, tokens.next());
+        } else if (std.mem.eql(u8, key, "display")) {
+            data.style = try parse(u8, tokens.next());
+            data.frame_rate = try parse(u8, tokens.next());
+            data.light_effects = (try parse(u8, tokens.next())) != 0;
+        } else if (std.mem.eql(u8, key, "tour")) {
+            data.offer_tour = (try parse(u8, tokens.next())) != 0;
+            data.tour_step = try parse(u8, tokens.next());
+        } else if (std.mem.eql(u8, key, "guests")) {
+            // Stop at the end of the line so later builds can add guests.
+            for (&data.guests) |*visits| visits.* = @min(guests.best, try parse(u8, tokens.next() orelse break));
+        } else if (std.mem.eql(u8, key, "species")) {
+            data.species = try parse(u8, tokens.next());
+            for (&data.recipe_hints) |*n| n.* = try parse(u8, tokens.next() orelse break);
         } else if (std.mem.eql(u8, key, "cursor_snap")) {
             data.cursor_snap = (try parse(u8, tokens.next())) != 0;
         } else if (std.mem.eql(u8, key, "resources")) {
@@ -301,6 +384,12 @@ pub fn read(allocator: std.mem.Allocator, io: std.Io, save_path: []const u8) !Da
         } else if (std.mem.eql(u8, key, "jelly_spent")) {
             saw_jelly_spent = true;
             data.jelly_spent = try parse(u64, tokens.next());
+        } else if (std.mem.eql(u8, key, "royal_draw")) {
+            data.draw_seed = parse(u64, tokens.next()) catch null;
+        } else if (std.mem.eql(u8, key, "queen")) {
+            const family = std.meta.stringToEnum(queens.Family, tokens.next() orelse continue) orelse continue;
+            const tier = std.meta.stringToEnum(queens.Tier, tokens.next() orelse continue) orelse continue;
+            data.queen = .{ .family = family, .tier = tier };
         } else if (std.mem.eql(u8, key, "shop")) {
             const id = try parse(usize, tokens.next());
             const lvl = try parse(u16, tokens.next());
@@ -426,6 +515,17 @@ test "save data survives an atomic round trip" {
     var original = Data{
         .language = 1,
         .flower_cards = 2,
+        .style = 2,
+        .frame_rate = 1,
+        .light_effects = true,
+        .guests = .{ 1, 2, 3, 0, 1, 0, 0, 3 },
+        .offer_tour = false,
+        .tour_step = 7,
+        .compact_hud = false,
+        .field_notes = 13,
+        .hints_seen = 201,
+        .calendar = .{ .seconds = 618.5, .studio = 2, .reputation = 17, .order = 11, .shares = 6, .averageCost = 44.5, .deal = true },
+        .saved_at = 123456789,
         .music_volume = 0.9,
         .fx_volume = 0.25,
         .honey = 9_000_000,
@@ -440,6 +540,11 @@ test "save data survives an atomic round trip" {
     defer original.deinit(std.testing.allocator);
     try original.plans.append(std.testing.allocator, .{ .x = 4, .y = 8, .flower_type = 7 });
     try original.plans.append(std.testing.allocator, .{ .x = 5, .y = 8, .flower_type = 3 });
+    original.calendar.archive[0] = .migration;
+    original.calendar.archive[1] = .autumn;
+    original.queen = .{ .family = .lunaria, .tier = .gold };
+    original.draw_seed = 123456;
+    original.shop_levels[8] = 5;
     original.shop_levels[2] = 3;
     original.stats.lifetimeHoney = 2.5e12;
     original.stats.prestigeCount = 6;
@@ -473,7 +578,21 @@ test "save data survives an atomic round trip" {
     try write(std.testing.io, save_path, &original);
     var restored = try read(std.testing.allocator, std.testing.io, save_path);
     defer restored.deinit(std.testing.allocator);
+    try std.testing.expectEqualDeep(original.calendar, restored.calendar);
+    try std.testing.expectEqual(original.saved_at, restored.saved_at);
     try std.testing.expectEqual(original.flower_cards, restored.flower_cards);
+    try std.testing.expectEqual(original.style, restored.style);
+    try std.testing.expectEqual(original.frame_rate, restored.frame_rate);
+    try std.testing.expect(restored.light_effects);
+    try std.testing.expect(!restored.offer_tour);
+    try std.testing.expectEqual(@as(u8, 7), restored.tour_step);
+    try std.testing.expectEqual(original.guests, restored.guests);
+    try std.testing.expect(!restored.compact_hud);
+    try std.testing.expectEqual(original.field_notes, restored.field_notes);
+    try std.testing.expectEqual(original.hints_seen, restored.hints_seen);
+    try std.testing.expectEqualDeep(original.queen, restored.queen);
+    try std.testing.expectEqual(original.draw_seed, restored.draw_seed);
+    try std.testing.expectEqual(@as(u16, 5), restored.shop_levels[8]);
     try std.testing.expectEqual(original.stats.harvestPoints, restored.stats.harvestPoints);
 
     try std.testing.expectEqualSlices(PlanCell, original.plans.items, restored.plans.items);
@@ -531,6 +650,11 @@ test "flower lines without the is_super field still parse (old saves)" {
     var restored = try read(std.testing.allocator, std.testing.io, save_path);
     defer restored.deinit(std.testing.allocator);
     try std.testing.expectEqual(@as(u8, 0), restored.flower_cards);
+    try std.testing.expect(restored.compact_hud);
+    try std.testing.expect(restored.offer_tour and restored.tour_step == 0);
+    try std.testing.expectEqual(0, restored.hints_seen | restored.field_notes);
+    try std.testing.expectEqual(@as(i64, 0), restored.saved_at);
+    try std.testing.expectEqual(@as(f64, 0), restored.calendar.seconds);
 
     // A legacy master volume seeds both channels.
     try std.testing.expectEqual(@as(f32, 0.4), restored.music_volume);
@@ -708,4 +832,20 @@ test "unknown stat and achievement names are ignored" {
     try std.testing.expectEqual(@as(f64, 4200), restored.stats.lifetimeHoney);
     try std.testing.expect(restored.achievements[@intFromEnum(achievements.Id.first_drop)]);
     try std.testing.expectEqual(@as(usize, 1), (achievements.Tracker{ .unlocked = restored.achievements }).unlockedCount());
+}
+
+test "Daily Buzz never writes to the normal or overridden save" {
+    const alloc = std.testing.allocator;
+    var env = std.process.Environ.Map.init(alloc);
+    defer env.deinit();
+    for ([_]?[]const u8{ null, "playtest.txt" }) |override| {
+        if (override) |name| try env.put("BT_SAVE_PATH", name);
+        const stable = try channelPath(alloc, &env, false);
+        defer alloc.free(stable);
+        const beta = try channelPath(alloc, &env, true);
+        defer alloc.free(beta);
+        try std.testing.expectEqualStrings(override orelse "buzzness-tycoon-save.txt", stable);
+        try std.testing.expectEqualStrings(stable, beta[0..stable.len]);
+        try std.testing.expectEqualStrings(".daily-buzz", beta[stable.len..]);
+    }
 }

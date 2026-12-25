@@ -13,7 +13,14 @@ pub fn build(b: *std.Build) void {
         .config = @as([]const u8, "-DSUPPORT_SCREEN_CAPTURE=0"),
     });
 
-    const raylib = raylib_dep.module("raylib"); // main raylib module
+    const raylib_zig = raylib_dep.module("raylib"); // main raylib module
+    // Everything imports raylib through a shim that passes colours safely.
+    const raylib = b.createModule(.{
+        .root_source_file = b.path("src/raylib.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    raylib.addImport("raylib_zig", raylib_zig);
     const raygui = raylib_dep.module("raygui"); // raygui module
     const raylib_artifact = raylib_dep.artifact("raylib"); // raylib C library
 
@@ -22,10 +29,10 @@ pub fn build(b: *std.Build) void {
     if (target.result.os.tag == .macos and !target.query.isNativeOs()) {
         const c_module = raylib_artifact.root_module;
         for (c_module.include_dirs.items) |dir| switch (dir) {
-            .framework_path_system => |path| raylib.addSystemFrameworkPath(path),
+            .framework_path_system => |path| raylib_zig.addSystemFrameworkPath(path),
             else => {},
         };
-        for (c_module.lib_paths.items) |path| raylib.addLibraryPath(path);
+        for (c_module.lib_paths.items) |path| raylib_zig.addLibraryPath(path);
     }
 
     // Add a module for the sprites
@@ -48,6 +55,7 @@ pub fn build(b: *std.Build) void {
     const build_options = b.addOptions();
     build_options.addOption([]const u8, "version", version);
     build_options.addOption(bool, "show_debug", show_debug);
+    build_options.addOption(bool, "beta", b.option(bool, "beta", "Daily Buzz beta with isolated saves and local achievements") orelse false);
     const build_options_module = build_options.createModule();
 
     const exe = b.addExecutable(.{
@@ -115,6 +123,7 @@ pub fn build(b: *std.Build) void {
     // utils.zig (grid-math tests) uses raylib types.
     lib_unit_tests.root_module.linkLibrary(raylib_artifact);
     lib_unit_tests.root_module.addImport("raylib", raylib);
+    lib_unit_tests.root_module.addImport("sprites", sprites_module);
     lib_unit_tests.root_module.addImport("build_options", build_options_module);
 
     const run_lib_unit_tests = b.addRunArtifact(lib_unit_tests);

@@ -73,7 +73,7 @@ fn drawFitted(line: [:0]const u8, x: i32, y: i32, size: i32, maxW: i32, color: r
 }
 
 pub fn draw(ctx: Context) Action {
-    const C = theme.CatppuccinMocha.Color;
+    const C = theme.Ui;
     const now: f32 = @floatCast(clock.time());
     const W = ctx.screenWidth;
     const H = ctx.screenHeight;
@@ -104,7 +104,7 @@ pub fn draw(ctx: Context) Action {
         if (widgets.buttonEx(rect, label, .{
             .fontSize = 16,
             .face = if (active) C.yellow else C.surface1,
-            .textColor = if (active) C.base else C.text,
+            .textColor = if (active) null else C.text,
         })) filter = mode;
     }
     if (previous != filter) scroll = 0;
@@ -134,7 +134,7 @@ pub fn draw(ctx: Context) Action {
     const gap: f32 = 12;
     const cardW = (contentW - gap * @as(f32, @floatFromInt(cols - 1))) / @as(f32, @floatFromInt(cols));
     const rows: usize = (visible.len + cols - 1) / cols;
-    const cardH: f32 = 86;
+    const cardH: f32 = 112;
     const totalH = @as(f32, @floatFromInt(rows)) * (cardH + gap) - gap;
     scroll = std.math.clamp(scroll - rl.getMouseWheelMoveV().y * 40 + input.cameraPan().y, 0, @max(0, totalH - contentH));
     ui_scale.beginScissor(contentX, contentY, contentW, contentH);
@@ -180,7 +180,7 @@ pub fn draw(ctx: Context) Action {
         const nameText = if (secret) "???" else achievements.name(d.id);
         const descText = if (secret) locale.tr("Hidden until you stumble on it.", "Escondida até você tropeçar nela.") else achievements.description(d.id);
         drawFitted(nameText, tx, @intFromFloat(y + nameY), nameSize, avail, if (unlocked) C.yellow else C.subtext1);
-        drawFitted(descText, tx, @intFromFloat(y + descY), descSize, avail, if (unlocked) C.subtext0 else C.overlay1);
+        _ = text.wrapped(descText, @floatFromInt(tx), y + descY, @floatFromInt(avail), descSize, if (unlocked) C.subtext0 else C.overlay1, 4);
 
         // Progress strip for milestone achievements still in progress.
         if (!unlocked and !secret) {
@@ -219,7 +219,7 @@ pub fn draw(ctx: Context) Action {
         var b4: [32]u8 = undefined;
         var b5: [32]u8 = undefined;
         const line = rl.textFormat(
-            locale.tr("Lifetime honey %s   ·   Prestiges %s   ·   SUPER flowers merged %s   ·   Rot cleared %s   ·   Most bees alive %s", "Mel na vida %s   ·   Prestígios %s   ·   SUPERflores fundidas %s   ·   Podres limpas %s   ·   Máx. de abelhas vivas %s"),
+            locale.tr("All runs   ·   Honey %s   ·   Prestiges %s   ·   SUPER merges %s   ·   Gardener clears %s   ·   Peak bees %s", "Todas as partidas   ·   Mel %s   ·   Prestígios %s   ·   Fusões %s   ·   Limpezas das jardineiras %s   ·   Máx. de abelhas %s"),
             .{
                 format.formatShort(ctx.stats.lifetimeHoney, &b1).ptr,
                 format.formatShort(@floatFromInt(ctx.stats.prestigeCount), &b2).ptr,
