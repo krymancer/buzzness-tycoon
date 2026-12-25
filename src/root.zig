@@ -25,4 +25,5 @@ test {
     _ = @import("garden_tools.zig");
     _ = @import("adjacency.zig");
     _ = @import("golden_flower.zig");
+    _ = @import("settings.zig");
 }

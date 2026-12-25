@@ -31,6 +31,49 @@ pub var cursorSnap: bool = true;
 
 pub const FlowerCards = enum(u8) { all, planting, off };
 pub var flowerCards: FlowerCards = .all;
+
+/// How often to draw. The simulation follows real time at any rate.
+pub const FrameRate = enum(u8) { display, sixty, thirty };
+pub var frameRate: FrameRate = .display;
+
+/// Frames per second to aim for. An idle game spends much of its life behind
+/// another window, so slow down whenever the player is looking elsewhere.
+pub fn frameTarget(rate: FrameRate, focused: bool, refresh: i32) i32 {
+    const hz = if (refresh >= 30) refresh else 60;
+    if (!focused) return 30;
+    return switch (rate) {
+        // Vsync sets the pace. The margin only catches drivers that ignore it.
+        .display => hz + 10,
+        .sixty => 60,
+        .thirty => 30,
+    };
+}
+
+var pacedTarget: i32 = 0;
+var pacedVsync = false;
+
+/// Call once a frame. Raylib is only told when something changes.
+pub fn pace() void {
+    const focused = rl.isWindowFocused();
+    const target = frameTarget(frameRate, focused, rl.getMonitorRefreshRate(rl.getCurrentMonitor()));
+    const vsync = frameRate == .display and focused;
+    if (target != pacedTarget) rl.setTargetFPS(target);
+    if (vsync != pacedVsync) {
+        if (vsync) rl.setWindowState(.{ .vsync_hint = true }) else rl.clearWindowState(.{ .vsync_hint = true });
+    }
+    pacedTarget = target;
+    pacedVsync = vsync;
+}
+
+test "frame pacing rests in the background and survives unknown monitors" {
+    const expect = @import("std").testing.expectEqual;
+    try expect(130, frameTarget(.display, true, 120));
+    try expect(70, frameTarget(.display, true, 0));
+    try expect(60, frameTarget(.sixty, true, 144));
+    try expect(30, frameTarget(.thirty, true, 144));
+    for ([_]FrameRate{ .display, .sixty, .thirty }) |rate| try expect(30, frameTarget(rate, false, 144));
+}
+
 /// What the OS window is actually in right now.
 var applied: WindowMode = .windowed;
 
