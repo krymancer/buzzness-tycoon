@@ -94,12 +94,12 @@ pub fn spawnBeeWithType(world: *World, grid: *const Grid, beeType: components.Be
 /// Keep the bee store's idea of the meadow in step with the camera so
 /// spawns land on the field.
 pub fn syncMeadow(world: *World, grid: *const Grid) void {
-    world.bees.meadow = .{
+    world.bees.setMeadow(.{
         .offset = grid.offset,
         .scale = grid.scale,
         .width = grid.width,
         .height = grid.height,
-    };
+    });
 }
 
 /// Spawn a new flower at the specified grid position
