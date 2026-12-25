@@ -373,6 +373,35 @@ pub fn read(allocator: std.mem.Allocator, io: std.Io, save_path: []const u8) !Da
     return data;
 }
 
+/// Call after `read` fails and before anything writes to `save_path`: moves the
+/// unreadable file to the first free `<save_path>.unreadable-N` and returns that
+/// name. A rename is never half done, needs no disk space, and leaves nothing
+/// behind to be kept twice. On error the file is still at `save_path`, and the
+/// caller must not write there.
+pub fn keepUnreadable(allocator: std.mem.Allocator, io: std.Io, save_path: []const u8, load_error: anyerror) ![]u8 {
+    switch (load_error) {
+        // The content is bad, or comes from a newer version.
+        error.InvalidSave, error.UnsupportedSaveVersion, error.SaveTooLarge, error.StreamTooLong, error.InvalidCharacter, error.Overflow => {},
+        // Out of memory, a locked file, a disk error: the save may be fine and
+        // load next time, so it stays where it is.
+        else => return load_error,
+    }
+    const cwd = std.Io.Dir.cwd();
+    for (1..1000) |n| {
+        const kept = try std.fmt.allocPrint(allocator, "{s}.unreadable-{d}", .{ save_path, n });
+        errdefer allocator.free(kept);
+        cwd.renamePreserve(save_path, cwd, kept, io) catch |err| switch (err) {
+            error.PathAlreadyExists => {
+                allocator.free(kept);
+                continue;
+            },
+            else => return err,
+        };
+        return kept;
+    }
+    return error.TooManyUnreadableSaves;
+}
+
 fn parseOptionalFlag(token: ?[]const u8) bool {
     const value = token orelse return false;
     return !std.mem.eql(u8, value, "0");
@@ -550,6 +579,107 @@ test "a save that overflowed to inf still parses so the loader can salvage it (#
     try std.testing.expect(std.math.isInf(restored.honey_capacity));
     try std.testing.expect(std.math.isInf(restored.this_run_honey));
     try std.testing.expectEqual(@as(u16, 193), restored.levels[24]);
+}
+
+/// What Game does with a save at startup and on exit: load it, keep it if it is
+/// unreadable, then write a new game unless that failed.
+fn loadThenSave(io: std.Io, save_path: []const u8) !void {
+    const allocator = std.testing.allocator;
+    if (read(allocator, io, save_path)) |loaded| {
+        var data = loaded;
+        data.deinit(allocator);
+    } else |err| if (err != error.FileNotFound) {
+        const kept = keepUnreadable(allocator, io, save_path, err) catch return;
+        allocator.free(kept);
+    }
+    try write(io, save_path, &.{});
+}
+
+fn expectFile(dir: std.Io.Dir, name: []const u8, expected: []const u8) !void {
+    const contents = try dir.readFileAlloc(std.testing.io, name, std.testing.allocator, .unlimited);
+    defer std.testing.allocator.free(contents);
+    try std.testing.expectEqualStrings(expected, contents);
+}
+
+fn expectFileCount(dir: std.Io.Dir, expected: usize) !void {
+    var count: usize = 0;
+    var it = dir.iterate();
+    while (try it.next(std.testing.io)) |_| count += 1;
+    try std.testing.expectEqual(expected, count);
+}
+
+const good_save = "BUZZNESS_TYCOON 1\nresources 9 500 1 0 0 10 1\nhive 1 20\ngrid 17 17\nprestige 0 0 0\nlabs 1 0 0 0\nEND\n";
+
+test "unreadable saves are kept byte for byte, each under its own name" {
+    const io = std.testing.io;
+    var temp = std.testing.tmpDir(.{ .iterate = true });
+    defer temp.cleanup();
+    var path_buffer: [128]u8 = undefined;
+    const save_path = try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}/save.txt", .{temp.sub_path});
+
+    const unreadable = [_][]const u8{
+        "\x00\xffnot a save\r\n",
+        "BUZZNESS_TYCOON 2\nfrom_the_future 1\nEND\n",
+        good_save[0 .. good_save.len - "END\n".len],
+        "BUZZNESS_TYCOON 1\nresources 9x\n",
+        "BUZZNESS_TYCOON 1\nbees 0 99999999999\n",
+        "",
+    };
+    for (unreadable) |contents| {
+        try temp.dir.writeFile(io, .{ .sub_path = "save.txt", .data = contents });
+        try loadThenSave(io, save_path);
+        // The new save loads, so the next launch keeps nothing more.
+        try loadThenSave(io, save_path);
+    }
+    for (unreadable, 1..) |contents, n| {
+        var name_buffer: [32]u8 = undefined;
+        try expectFile(temp.dir, try std.fmt.bufPrint(&name_buffer, "save.txt.unreadable-{d}", .{n}), contents);
+    }
+    try expectFileCount(temp.dir, unreadable.len + 1);
+}
+
+test "missing and readable saves are not kept" {
+    const io = std.testing.io;
+    var temp = std.testing.tmpDir(.{ .iterate = true });
+    defer temp.cleanup();
+    var path_buffer: [128]u8 = undefined;
+    const save_path = try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}/save.txt", .{temp.sub_path});
+
+    try loadThenSave(io, save_path);
+    try expectFileCount(temp.dir, 1);
+    try temp.dir.writeFile(io, .{ .sub_path = "save.txt", .data = good_save });
+    try loadThenSave(io, save_path);
+    try expectFileCount(temp.dir, 1);
+}
+
+test "an unreadable save that cannot be moved stays in place" {
+    const io = std.testing.io;
+    var temp = std.testing.tmpDir(.{ .iterate = true });
+    defer temp.cleanup();
+    // The name fits in a folder entry, but not with the suffix added.
+    const name = "s" ** 250;
+    const save_path = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}/{s}", .{ temp.sub_path, name });
+    defer std.testing.allocator.free(save_path);
+
+    try temp.dir.writeFile(io, .{ .sub_path = name, .data = "broken" });
+    try loadThenSave(io, save_path);
+    try expectFile(temp.dir, name, "broken");
+    try expectFileCount(temp.dir, 1);
+}
+
+test "a save that may still be good stays in place" {
+    const io = std.testing.io;
+    var temp = std.testing.tmpDir(.{ .iterate = true });
+    defer temp.cleanup();
+    var path_buffer: [128]u8 = undefined;
+    const save_path = try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}/save.txt", .{temp.sub_path});
+
+    try temp.dir.writeFile(io, .{ .sub_path = "save.txt", .data = good_save });
+    for ([_]anyerror{ error.OutOfMemory, error.AccessDenied, error.FileBusy }) |err| {
+        try std.testing.expectError(err, keepUnreadable(std.testing.allocator, io, save_path, err));
+    }
+    try expectFile(temp.dir, "save.txt", good_save);
+    try expectFileCount(temp.dir, 1);
 }
 
 test "unknown stat and achievement names are ignored" {
