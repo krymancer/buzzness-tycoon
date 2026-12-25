@@ -347,8 +347,12 @@ pub fn draw(world: *World, gridOffset: rl.Vector2, gridScale: f32, worldTint: rl
 
     for (flowerList[0..flowerCount]) |flowerData| {
         const growth = growths[flowerData.growthIdx];
-        const sprite = sprites[flowerData.spriteIdx];
-        const source = rl.Rectangle.init(growth.state * sprite.width, 0, sprite.width, sprite.height);
+        var sprite = sprites[flowerData.spriteIdx];
+        // Living flowers all draw from one texture, so the meadow batches.
+        // Withered ones keep their own sheets, with the frames at the top.
+        if (!growth.isRotten) sprite.texture = textures.meadow;
+        const row: f32 = if (growth.isRotten) 0 else Textures.meadowRow(growth.flowerType);
+        const source = rl.Rectangle.init(growth.state * sprite.width, row, sprite.width, sprite.height);
 
         // Grown flowers are taller → they sway more. Per-flower phase from
         // grid position keeps the meadow from swaying in lockstep.
