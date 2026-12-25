@@ -398,6 +398,8 @@ pub const Game = struct {
         var frame: u32 = 0;
 
         while (!rl.windowShouldClose() and !self.shouldExit) {
+            // Dev captures choose their own rate.
+            if (shootAt == null and captureN == null) settings.pace();
             steam.runCallbacks();
             self.handleCommonInput();
             switch (self.state) {
