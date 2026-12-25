@@ -11,6 +11,7 @@ test {
     _ = @import("utils.zig");
     _ = @import("spawners.zig");
     _ = @import("bees.zig");
+    _ = @import("steam.zig");
     _ = @import("format.zig");
     _ = @import("metrics.zig");
     _ = @import("resources.zig");
