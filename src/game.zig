@@ -148,6 +148,9 @@ pub const Game = struct {
     /// BT_SHOW_DEBUG / -Dshow_debug, resolved once (was an env lookup per frame).
     showDebug: bool,
     savePath: []u8,
+    /// False when savePath holds a save that could not be loaded or moved
+    /// aside; writing would destroy it.
+    canSave: bool = true,
     /// True when a save was loaded at startup (title shows Continue/New Game).
     hasSavedGame: bool,
     autosaveTimer: f32,
@@ -333,7 +336,16 @@ pub const Game = struct {
             game.hasSavedGame = true;
         } else |err| switch (err) {
             error.FileNotFound => {},
-            else => std.debug.print("Could not load save '{s}': {}\n", .{ savePath, err }),
+            else => {
+                std.debug.print("Could not load save '{s}': {}\n", .{ savePath, err });
+                if (save.keepUnreadable(allocator, io, savePath, err)) |kept| {
+                    defer allocator.free(kept);
+                    std.debug.print("It was kept as '{s}'\n", .{kept});
+                } else |keepErr| {
+                    game.canSave = false;
+                    std.debug.print("It was left in place, so this session will not be saved: {}\n", .{keepErr});
+                }
+            },
         }
         if (env.get("BT_LANG") != null) locale.detectFromEnvironment(env);
         if (useSavedWindowMode) settings.apply(settings.windowMode);
@@ -1759,6 +1771,7 @@ pub const Game = struct {
     }
 
     fn autosaveProgress(self: *@This()) !void {
+        if (!self.canSave) return;
         // A failed older write must not cost this one its turn.
         self.saveQueue.finish(self.allocator, self.io) catch |err| std.debug.print("Earlier autosave failed: {}\n", .{err});
         const data = try self.captureProgress();
@@ -1766,6 +1779,7 @@ pub const Game = struct {
     }
 
     fn saveProgress(self: *@This()) !void {
+        if (!self.canSave) return;
         // An explicit save supersedes any older background snapshot, even if
         // that older write failed. Always attempt the latest state.
         self.saveQueue.finish(self.allocator, self.io) catch |err| std.debug.print("Earlier autosave failed: {}\n", .{err});
