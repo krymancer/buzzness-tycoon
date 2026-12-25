@@ -22,6 +22,11 @@ var pollinationTimer: f32 = 0;
 const POLLINATION_CHECK_INTERVAL: f32 = 0.5;
 const SEARCH_COOLDOWN: f32 = 0.3;
 const MOVEMENT_LEAP_FACTOR: f32 = 2.0;
+/// How close counts as arrived, and wander speed per second. In pixels at
+/// Grid.referenceScale; multiply by framePixel before use.
+const HIVE_REACH: f32 = 30.0;
+const TARGET_REACH: f32 = 5.0;
+const WANDER_SPEED: f32 = 50.0;
 
 // Bees take their full decision step every STAGGER_GROUPS frames (with a
 // matching delta), and only interpolate toward their target in between.
@@ -39,6 +44,9 @@ var frameGridOffset: rl.Vector2 = .{ .x = 0, .y = 0 };
 var frameGridScale: f32 = 1;
 var frameGridWidth: usize = 0;
 var frameGridHeight: usize = 0;
+/// Current scale over the reference scale: multiplies every distance and speed
+/// that is tuned in pixels, so zooming changes only the view.
+var framePixel: f32 = 1;
 var frameBeehivePos: rl.Vector2 = .{ .x = 0, .y = 0 };
 var framePlantChance: i32 = GARDENER_BASE_CHANCE;
 
@@ -151,12 +159,12 @@ pub fn update(ctx: UpdateCtx) !void {
 
 fn advance(ctx: UpdateCtx) !void {
     const store = &ctx.world.bees;
-    store.meadow = .{
+    store.setMeadow(.{
         .offset = ctx.gridOffset,
         .scale = ctx.gridScale,
         .width = ctx.gridWidth,
         .height = ctx.gridHeight,
-    };
+    });
     // Purchases past the simulation cap and deaths change the colony's mix;
     // fold them into the simulated swarm before it moves.
     if (store.needsRebalance) try ctx.world.rebalanceBees();
@@ -166,6 +174,7 @@ fn advance(ctx: UpdateCtx) !void {
     frameGridScale = ctx.gridScale;
     frameGridWidth = ctx.gridWidth;
     frameGridHeight = ctx.gridHeight;
+    framePixel = ctx.gridScale / grid_mod.Grid.referenceScale(ctx.gridWidth, ctx.gridHeight);
 
     const scaledDeltaTime = ctx.deltaTime * @as(f32, @floatFromInt(STAGGER_GROUPS));
 
@@ -266,7 +275,7 @@ fn advance(ctx: UpdateCtx) !void {
             }
 
             const distance = rl.math.vector2Distance(position.toVector2(), beehiveWorldPos);
-            if (distance < 30.0) {
+            if (distance < HIVE_REACH * framePixel) {
                 const collector = &collectors[beeIndex];
                 if (collector.pollenCollected > 0) {
                     const newHoney = collector.pollenCollected * ctx.honeyFactor * ctx.prestige.globalMul() * nightHoney;
@@ -350,7 +359,7 @@ fn advance(ctx: UpdateCtx) !void {
         const targetPos = getWorldPosFromGrid(beeAI.targetGridX, beeAI.targetGridY, ctx.gridOffset, ctx.gridScale);
         const distance = rl.math.vector2Distance(position.toVector2(), targetPos);
 
-        if (distance < 5.0) {
+        if (distance < TARGET_REACH * framePixel) {
             if (targetFlower.?.isRotten) {
                 // Composting: clear the rot on arrival so the cell can
                 // regrow (removeFlower also drops the target count).
@@ -610,7 +619,7 @@ fn findEmptyCell(beePosition: rl.Vector2) ?CellHit {
 fn handleSowTrip(ctx: UpdateCtx, beeAI: *components.BeeAI, position: *components.Position, scaledDeltaTime: f32, nightSpeed: f32) !void {
     const targetPos = getWorldPosFromGrid(beeAI.targetGridX, beeAI.targetGridY, ctx.gridOffset, ctx.gridScale);
     const distance = rl.math.vector2Distance(position.toVector2(), targetPos);
-    if (distance >= 5.0) {
+    if (distance >= TARGET_REACH * framePixel) {
         moveTowardsWithSpeed(position, targetPos, scaledDeltaTime, typeSpeed(beeAI.beeType) * nightSpeed);
         return;
     }
@@ -789,7 +798,7 @@ fn isOffMeadow(position: rl.Vector2) bool {
 }
 
 fn performRandomWalk(beeAI: *components.BeeAI, position: *components.Position, deltaTime: f32) void {
-    const wanderSpeed: f32 = 50.0;
+    const wanderSpeed = WANDER_SPEED * framePixel;
     const wanderChangeInterval: f32 = 1.0;
 
     beeAI.wanderChangeTimer += deltaTime;
@@ -1043,5 +1052,122 @@ fn handlePollination(world: *World, beeAI: *components.BeeAI, position: *compone
         if (meadow_plan.get(gridX, gridY) != null or rl.getRandomValue(1, 100) <= framePlantChance) {
             try plantFlower(world, gridX, gridY, texturesRef);
         }
+    }
+}
+
+/// A 17x17 meadow with the hive and one bee, seen through a camera.
+const TestFlight = struct {
+    world: World,
+    resources: Resources,
+    labs: labs_mod.LabState = .{},
+    prestige: prestige_mod.PrestigeState = .{},
+    honey: f32 = 0,
+    offset: rl.Vector2,
+    scale: f32,
+
+    fn init(scale: f32) !TestFlight {
+        resetCaches();
+        rl.setRandomSeed(7);
+        var flight = TestFlight{
+            .world = World.init(std.testing.allocator),
+            .resources = Resources.init(),
+            .offset = utils.calculateCenteredGridOffset(17, 17, 32, 32, scale, 1280, 720),
+            .scale = scale,
+        };
+        flight.world.bees.meadow = .{ .offset = flight.offset, .scale = scale };
+        const hive = try flight.world.createEntity();
+        try flight.world.addGridPosition(hive, components.GridPosition.init(8, 8));
+        try flight.world.addBeehive(hive, components.Beehive.init());
+        _ = try flight.world.bees.add(.worker);
+        flight.world.bees.list.items(.pos)[0] = components.Position.fromVector2(utils.isoToXY(5, 6, 32, 32, flight.offset.x, flight.offset.y, scale));
+        return flight;
+    }
+
+    fn step(self: *TestFlight, deltaTime: f32) !void {
+        try update(.{
+            .world = &self.world,
+            .deltaTime = deltaTime,
+            .gridOffset = self.offset,
+            .gridScale = self.scale,
+            .gridWidth = 17,
+            .gridHeight = 17,
+            .texturesRef = undefined,
+            .resources = &self.resources,
+            .labs = &self.labs,
+            .prestige = &self.prestige,
+            .honeyFactor = 1,
+            .nightFactor = 0,
+            .frameHoneyGain = &self.honey,
+        });
+    }
+
+    /// Where the bee is over the meadow, in tiles.
+    fn tile(self: *TestFlight) rl.Vector2 {
+        return utils.worldToGrid(self.world.bees.list.items(.pos)[0].toVector2(), self.offset, self.scale);
+    }
+};
+
+const TEST_ZOOMS = [_]f32{ 0.5, 1.3, 6.0 };
+
+test "a trip to a flower and back takes as long at every zoom" {
+    var expected: ?usize = null;
+    for (TEST_ZOOMS) |scale| {
+        var flight = try TestFlight.init(scale);
+        defer flight.world.deinit();
+        const flower = try flight.world.createEntity();
+        try flight.world.addGridPosition(flower, components.GridPosition.init(2, 12));
+        var growth = components.FlowerGrowth.init(.rose);
+        growth.state = 4;
+        growth.hasPollen = true;
+        try flight.world.addFlowerGrowth(flower, growth);
+
+        var frames: usize = 0;
+        while (flight.honey == 0 and frames < 60 * 60) : (frames += 1) try flight.step(1.0 / 60.0);
+        try std.testing.expect(flight.honey > 0);
+        try std.testing.expectEqual(expected orelse frames, frames);
+        expected = frames;
+    }
+}
+
+test "an idle bee wanders over the same tiles at every zoom" {
+    var expected: ?rl.Vector2 = null;
+    for (TEST_ZOOMS) |scale| {
+        var flight = try TestFlight.init(scale);
+        defer flight.world.deinit();
+        const start = flight.tile();
+        for (0..5 * 60) |_| try flight.step(1.0 / 60.0);
+        const end = flight.tile();
+        try std.testing.expect(rl.math.vector2Distance(start, end) > 1);
+        const first = expected orelse end;
+        try std.testing.expectApproxEqAbs(first.x, end.x, 0.01);
+        try std.testing.expectApproxEqAbs(first.y, end.y, 0.01);
+        expected = first;
+    }
+}
+
+test "zooming, panning and both at once leave a bee over the same tile" {
+    var flight = try TestFlight.init(1.3);
+    defer flight.world.deinit();
+    try flight.step(0);
+    const start = flight.tile();
+    for (TEST_ZOOMS) |scale| {
+        // A pan carries the bees itself, then the zoom recentres the camera.
+        flight.world.bees.translate(.{ .x = 90, .y = -40 });
+        flight.scale = scale;
+        flight.offset = utils.calculateCenteredGridOffset(17, 17, 32, 32, scale, 1280, 720);
+        try flight.step(0);
+        try std.testing.expectApproxEqAbs(start.x, flight.tile().x, 0.01);
+        try std.testing.expectApproxEqAbs(start.y, flight.tile().y, 0.01);
+    }
+}
+
+test "the reference scale is the starting view of a 1080p screen" {
+    for ([_]usize{ 17, 41, grid_mod.MAX_WIDTH }) |n| {
+        var grid = std.mem.zeroes(grid_mod.Grid);
+        grid.width = n;
+        grid.height = n;
+        grid.updateViewport(1280, 720);
+        grid.fitToViewport();
+        try std.testing.expectEqual(grid.scale, grid_mod.Grid.referenceScale(n, n));
     }
 }

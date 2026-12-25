@@ -35,6 +35,11 @@ pub const Grid = struct {
     viewportHeight: f32,
 
     debug: bool,
+
+    const TILE_SIZE: f32 = 32;
+    const MIN_SCALE: f32 = 0.5;
+    const MAX_SCALE: f32 = 6.0;
+
     pub fn init(width: usize, height: usize, viewportWidth: f32, viewportHeight: f32) !@This() {
         var grid: @This() = .{
             .width = width,
@@ -43,12 +48,12 @@ pub const Grid = struct {
             .offset = rl.Vector2.init(0, 0),
 
             .tileTexture = try art.grassAtlas(),
-            .tileWidth = 32,
-            .tileHeight = 32,
+            .tileWidth = TILE_SIZE,
+            .tileHeight = TILE_SIZE,
             .scale = 1.0,
             .baseScale = 1.0,
-            .minScale = 0.5,
-            .maxScale = 6.0,
+            .minScale = MIN_SCALE,
+            .maxScale = MAX_SCALE,
 
             .viewportWidth = viewportWidth,
             .viewportHeight = viewportHeight,
@@ -62,12 +67,23 @@ pub const Grid = struct {
     /// Scale for the starting view: the whole-grid fit, pushed 20% closer so
     /// the meadow feels near without hiding much of it. Clamped to zoom limits.
     fn fitScale(self: *const @This()) f32 {
-        const tiles: f32 = @floatFromInt(self.width + self.height);
+        return fitScaleFor(self.width, self.height, self.viewportWidth, self.viewportHeight);
+    }
+
+    fn fitScaleFor(width: usize, height: usize, viewportWidth: f32, viewportHeight: f32) f32 {
+        const tiles: f32 = @floatFromInt(width + height);
         // Extents of the iso diamond at scale 1 (see calculateCenteredGridOffset).
-        const gridW = tiles / 2.0 * self.tileWidth;
-        const gridH = (tiles - 2.0) / 4.0 * self.tileHeight + self.tileHeight;
-        const fit = @min(self.viewportWidth * 0.92 / gridW, self.viewportHeight * 0.92 / gridH);
-        return std.math.clamp(fit * 1.2, self.minScale, self.maxScale);
+        const gridW = tiles / 2.0 * TILE_SIZE;
+        const gridH = (tiles - 2.0) / 4.0 * TILE_SIZE + TILE_SIZE;
+        const fit = @min(viewportWidth * 0.92 / gridW, viewportHeight * 0.92 / gridH);
+        return std.math.clamp(fit * 1.2, MIN_SCALE, MAX_SCALE);
+    }
+
+    /// The starting view's scale on a 1920x1080 screen (1280x720 in logical
+    /// pixels, see ui_scale.zig). Bee distances and speeds are tuned at this
+    /// scale, so neither the zoom nor the window size changes what bees earn.
+    pub fn referenceScale(width: usize, height: usize) f32 {
+        return fitScaleFor(width, height, 1280, 720);
     }
 
     /// Zoom so the whole meadow is visible and centered. Used at startup, on

@@ -85,3 +85,24 @@ test "queued snapshots finish in order and preserve every flower type" {
     try std.testing.expectEqual(@import("ecs/components.zig").FlowerType.count, restored.flowers.items.len);
     for (restored.flowers.items, 0..) |flower, i| try std.testing.expectEqual(@as(u8, @intCast(i)), flower.flower_type);
 }
+
+test "a failed write is reported once and does not block the next snapshot" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    var pathBuf: [128]u8 = undefined;
+    const path = try std.fmt.bufPrint(&pathBuf, ".zig-cache/tmp/{s}/save.txt", .{temp.sub_path});
+    // A directory at the save path makes the final rename fail.
+    try temp.dir.createDirPath(io, "save.txt/blocker");
+    var queue: Queue = .{};
+    defer queue.finish(allocator, io) catch {};
+    try queue.submit(allocator, io, path, .{ .honey = 10 });
+    if (queue.finish(allocator, io)) |_| return error.TestExpectedError else |_| {}
+    try temp.dir.deleteTree(io, "save.txt");
+    try queue.submit(allocator, io, path, .{ .honey = 25 });
+    try queue.finish(allocator, io);
+    var restored = try save.read(allocator, io, path);
+    defer restored.deinit(allocator);
+    try std.testing.expectEqual(@as(f32, 25), restored.honey);
+}

@@ -317,6 +317,23 @@ pub const Store = struct {
         self.meadow.offset.y += delta.y;
     }
 
+    /// Adopt this frame's camera. Bee positions are screen-space, so when a
+    /// zoom moved the tiles, move the bees too: each stays over its tile.
+    pub fn setMeadow(self: *Store, meadow: Meadow) void {
+        const old = self.meadow;
+        self.meadow = meadow;
+        if (std.meta.eql(meadow.offset, old.offset) and meadow.scale == old.scale) return;
+        const ratio = meadow.scale / old.scale;
+        for (self.list.items(.pos)) |*pos| {
+            pos.x = meadow.offset.x + (pos.x - old.offset.x) * ratio;
+            pos.y = meadow.offset.y + (pos.y - old.offset.y) * ratio;
+        }
+        for (&self.puffs) |*puff| {
+            puff.x = meadow.offset.x + (puff.x - old.offset.x) * ratio;
+            puff.y = meadow.offset.y + (puff.y - old.offset.y) * ratio;
+        }
+    }
+
     /// Stretch every living bee's lifespan (Bee Vitality purchase / load).
     pub fn multiplyLifespans(self: *Store, factor: f32) void {
         for (self.list.items(.life)) |*life| life.timeSpan *= factor;

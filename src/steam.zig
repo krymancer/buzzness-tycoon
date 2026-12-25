@@ -96,8 +96,17 @@ var fnSetStatFloat: ?SetFloatFn = null;
 var fnStoreStats: ?SelfFn = null;
 var fnResetAllStats: ?ResetFn = null;
 
-/// Stats as last pushed, so a quiet colony doesn't spam StoreStats.
+/// Valve wants StoreStats "on the order of minutes" and rate limits it. The
+/// game pushes stats every 10 s, so 60 pushes is one upload per 10 minutes.
+const PUSHES_PER_STORE = 60;
+
+/// Stats as last handed to SetStat*; null until the first push.
 var lastPushed: ?achievements.Stats = null;
+/// Something was set that StoreStats hasn't accepted yet.
+var unstored = false;
+/// ...and it includes an unlock, whose overlay toast shouldn't wait.
+var unlockPending = false;
+var pushesSinceStore: u32 = 0;
 
 pub fn isConnected() bool {
     return connected;
@@ -185,10 +194,15 @@ fn shutdownLib() void {
     userStats = null;
     fnShutdown = null;
     fnRunCallbacks = null;
+    lastPushed = null;
+    unstored = false;
+    unlockPending = false;
+    pushesSinceStore = 0;
 }
 
 pub fn deinit() void {
-    if (lib == null) return;
+    if (!connected) return;
+    if (unstored) store();
     shutdownLib();
 }
 
@@ -198,20 +212,36 @@ pub fn runCallbacks() void {
     if (fnRunCallbacks) |run| run();
 }
 
-/// Unlock on Steam and commit right away (StoreStats pops the overlay toast).
+/// Upload everything set so far. A refused store stays pending.
+fn store() void {
+    pushesSinceStore = 0;
+    if (!fnStoreStats.?(userStats)) return;
+    unstored = false;
+    unlockPending = false;
+}
+
+/// Unlock on Steam. Follow up with pushStats, which uploads right away
+/// (StoreStats pops the overlay toast) so a batch of unlocks shares one store.
 pub fn unlockAchievement(api: [:0]const u8) void {
     if (!connected) return;
     _ = fnSetAchievement.?(userStats, api.ptr);
-    _ = fnStoreStats.?(userStats);
+    unstored = true;
+    unlockPending = true;
 }
 
 /// Mirror the lifetime counters as Steam stats (progress bars on the
-/// achievement page). Skips the round trip when nothing changed.
+/// achievement page). Steam's local copy is refreshed on every change; the
+/// upload happens on the first push, after an unlock, or every
+/// PUSHES_PER_STORE pushes.
 pub fn pushStats(stats: *const achievements.Stats) void {
     if (!connected) return;
-    if (lastPushed) |prev| {
-        if (std.meta.eql(prev, stats.*)) return;
-    }
+    const first = lastPushed == null;
+    if (first or !std.meta.eql(lastPushed.?, stats.*)) setStats(stats);
+    pushesSinceStore += 1;
+    if (unstored and (first or unlockPending or pushesSinceStore >= PUSHES_PER_STORE)) store();
+}
+
+fn setStats(stats: *const achievements.Stats) void {
     inline for (@typeInfo(achievements.Stat).@"enum".fields) |f| {
         const stat: achievements.Stat = @enumFromInt(f.value);
         const value = stats.get(stat);
@@ -226,8 +256,8 @@ pub fn pushStats(stats: *const achievements.Stats) void {
             },
         }
     }
-    _ = fnStoreStats.?(userStats);
     lastPushed = stats.*;
+    unstored = true;
 }
 
 /// Dev hook: wipe this account's achievements *and* stats for the app so a
@@ -235,7 +265,155 @@ pub fn pushStats(stats: *const achievements.Stats) void {
 pub fn resetAll() void {
     if (!connected) return;
     if (fnResetAllStats) |reset| _ = reset(userStats, true);
-    _ = fnStoreStats.?(userStats);
     lastPushed = null;
-    std.debug.print("[steam] achievements and stats reset\n", .{});
+    unlockPending = false;
+    unstored = true;
+    store();
+    if (!builtin.is_test) std.debug.print("[steam] achievements and stats reset\n", .{});
+}
+
+/// Connected session backed by counters instead of the Steam library.
+const FakeSteam = struct {
+    var stores: u32 = 0;
+    var statSets: u32 = 0;
+    var achievementSets: u32 = 0;
+    var storesAtShutdown: ?u32 = null;
+    var acceptStore = true;
+
+    fn connect() void {
+        shutdownLib(); // clears whatever an earlier test left behind
+        stores = 0;
+        statSets = 0;
+        achievementSets = 0;
+        storesAtShutdown = null;
+        acceptStore = true;
+        fnShutdown = shutdown;
+        fnSetAchievement = setAchievement;
+        fnSetStatInt = setStatInt;
+        fnSetStatFloat = setStatFloat;
+        fnStoreStats = storeStats;
+        fnResetAllStats = resetAllStats;
+        connected = true;
+    }
+
+    fn disconnect() void {
+        shutdownLib();
+        fnSetAchievement = null;
+        fnSetStatInt = null;
+        fnSetStatFloat = null;
+        fnStoreStats = null;
+        fnResetAllStats = null;
+    }
+
+    fn shutdown() callconv(.c) void {
+        storesAtShutdown = stores;
+    }
+    fn setAchievement(_: ?*anyopaque, _: [*:0]const u8) callconv(.c) bool {
+        achievementSets += 1;
+        return true;
+    }
+    fn setStatInt(_: ?*anyopaque, _: [*:0]const u8, _: i32) callconv(.c) bool {
+        statSets += 1;
+        return true;
+    }
+    fn setStatFloat(_: ?*anyopaque, _: [*:0]const u8, _: f32) callconv(.c) bool {
+        statSets += 1;
+        return true;
+    }
+    fn storeStats(_: ?*anyopaque) callconv(.c) bool {
+        stores += 1;
+        return acceptStore;
+    }
+    fn resetAllStats(_: ?*anyopaque, _: bool) callconv(.c) bool {
+        return true;
+    }
+};
+
+test "launch sync shares one store between every unlock and the stats" {
+    FakeSteam.connect();
+    defer FakeSteam.disconnect();
+    for (&achievements.DEFS) |*d| unlockAchievement(d.api);
+    pushStats(&.{});
+    try std.testing.expectEqual(achievements.COUNT, FakeSteam.achievementSets);
+    try std.testing.expectEqual(1, FakeSteam.stores);
+}
+
+test "changing stats are set on every push but stored every PUSHES_PER_STORE" {
+    FakeSteam.connect();
+    defer FakeSteam.disconnect();
+    var stats: achievements.Stats = .{};
+    pushStats(&stats);
+    try std.testing.expectEqual(1, FakeSteam.stores);
+
+    for (1..PUSHES_PER_STORE) |_| {
+        stats.lifetimeHoney += 1;
+        pushStats(&stats);
+    }
+    try std.testing.expectEqual(1, FakeSteam.stores);
+    try std.testing.expectEqual(PUSHES_PER_STORE * achievements.Stat.COUNT, FakeSteam.statSets);
+
+    stats.lifetimeHoney += 1;
+    pushStats(&stats);
+    try std.testing.expectEqual(2, FakeSteam.stores);
+}
+
+test "a colony that goes quiet still stores its last change, once" {
+    FakeSteam.connect();
+    defer FakeSteam.disconnect();
+    pushStats(&.{});
+    for (0..PUSHES_PER_STORE * 3) |_| pushStats(&.{ .lifetimeHoney = 1 });
+    try std.testing.expectEqual(2, FakeSteam.stores);
+    try std.testing.expectEqual(2 * achievements.Stat.COUNT, FakeSteam.statSets);
+}
+
+test "unlocks store right away, together, even when stats are unchanged" {
+    FakeSteam.connect();
+    defer FakeSteam.disconnect();
+    pushStats(&.{});
+    unlockAchievement("a");
+    unlockAchievement("b");
+    pushStats(&.{});
+    try std.testing.expectEqual(2, FakeSteam.stores);
+    pushStats(&.{});
+    try std.testing.expectEqual(2, FakeSteam.stores);
+}
+
+test "a refused unlock store is retried on the next push" {
+    FakeSteam.connect();
+    defer FakeSteam.disconnect();
+    pushStats(&.{});
+    FakeSteam.acceptStore = false;
+    unlockAchievement("a");
+    pushStats(&.{});
+    pushStats(&.{});
+    try std.testing.expectEqual(3, FakeSteam.stores);
+    FakeSteam.acceptStore = true;
+    pushStats(&.{});
+    pushStats(&.{});
+    try std.testing.expectEqual(4, FakeSteam.stores);
+}
+
+test "deinit flushes unstored stats before shutdown, and only those" {
+    FakeSteam.connect();
+    defer FakeSteam.disconnect();
+    pushStats(&.{});
+    pushStats(&.{ .lifetimeHoney = 1 });
+    deinit();
+    try std.testing.expectEqual(2, FakeSteam.storesAtShutdown);
+    try std.testing.expect(!connected and !unstored and lastPushed == null);
+
+    FakeSteam.connect();
+    pushStats(&.{});
+    deinit();
+    try std.testing.expectEqual(1, FakeSteam.storesAtShutdown);
+}
+
+test "resetAll drops a pending unlock and lets the next push store" {
+    FakeSteam.connect();
+    defer FakeSteam.disconnect();
+    unlockAchievement("a");
+    resetAll();
+    try std.testing.expect(!unstored and !unlockPending and lastPushed == null);
+    pushStats(&.{});
+    try std.testing.expectEqual(2, FakeSteam.stores);
 }

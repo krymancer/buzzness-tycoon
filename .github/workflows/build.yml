@@ -8,6 +8,11 @@ on:
   release:
     types: [ created ]
 
+# A newer push to a PR replaces its running build. Main and release runs get their own group, so they always finish.
+concurrency:
+  group: build-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: write
 
@@ -32,7 +37,7 @@ jobs:
           path: |
             ~/zig
             ~/.cache/zig
-          key: zig-${{ env.ZIG_VERSION }}-${{ github.job }}-${{ hashFiles('build.zig.zon') }}
+          key: zig-${{ env.ZIG_VERSION }}-${{ github.job }}-x11-${{ hashFiles('build.zig.zon') }}
           restore-keys: |
             zig-${{ env.ZIG_VERSION }}-${{ github.job }}-
 
@@ -47,10 +52,23 @@ jobs:
           echo "ZIG_GLOBAL_CACHE_DIR=$HOME/.cache/zig" >> "$GITHUB_ENV"
           echo "ZIG_LOCAL_CACHE_DIR=$HOME/.cache/zig/local" >> "$GITHUB_ENV"
 
-      - name: Install dependencies
+      # raylib needs six link stubs and their headers. Installing them with apt
+      # takes ~20s, so keep a copy in the cache above and only run apt on a miss.
+      - name: Install X11 and OpenGL headers
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libgl1-mesa-dev libglu1-mesa-dev xorg-dev
+          dev="$HOME/.cache/zig/x11-dev"
+          if [ ! -f "$dev/complete" ]; then
+            sudo apt-get update
+            sudo apt-get install -y libgl1-mesa-dev libglu1-mesa-dev xorg-dev
+            mkdir -p "$dev/include" "$dev/lib/x86_64-linux-gnu"
+            cp -rL /usr/include/X11 /usr/include/GL /usr/include/KHR "$dev/include/"
+            for lib in GL X11 Xrandr Xinerama Xi Xcursor; do
+              cp -L "/usr/lib/x86_64-linux-gnu/lib$lib.so" "$dev/lib/x86_64-linux-gnu/"
+            done
+            touch "$dev/complete"
+          else
+            sudo cp -r "$dev/include" "$dev/lib" /usr/
+          fi
 
       - name: Build
         # -Dcpu=baseline: without it Zig targets the CI runner's CPU (AVX-512),
@@ -141,6 +159,37 @@ jobs:
         with:
           name: buzzness-tycoon-macos
           path: zig-out/bin/buzzness-tycoon
+
+  # PRs can only read caches saved on main, where build-macos runs natively.
+  # Save the Linux-hosted cache here too, so a new PR does not start cold.
+  cache-macos-cross-build:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Cache Zig
+        id: cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/zig
+            ~/.cache/zig
+          # Must match the key build-macos uses on Linux.
+          key: zig-${{ env.ZIG_VERSION }}-build-macos-Linux-${{ hashFiles('build.zig.zon') }}
+          lookup-only: true
+
+      - name: Build for Apple Silicon
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          ZIG_GLOBAL_CACHE_DIR: /home/runner/.cache/zig
+          ZIG_LOCAL_CACHE_DIR: /home/runner/.cache/zig/local
+        run: |
+          curl -fsSL "https://ziglang.org/download/$ZIG_VERSION/zig-x86_64-linux-$ZIG_VERSION.tar.xz" -o "$RUNNER_TEMP/zig.tar.xz"
+          mkdir -p "$HOME/zig"
+          tar -xJf "$RUNNER_TEMP/zig.tar.xz" -C "$HOME/zig" --strip-components=1
+          "$HOME/zig/zig" build -Dtarget=aarch64-macos -Doptimize=ReleaseFast -Dversion=dev
 
   package:
     if: github.event_name == 'release' || github.event_name == 'pull_request'

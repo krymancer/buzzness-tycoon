@@ -7,6 +7,10 @@ pub fn build(b: *std.Build) void {
     const raylib_dep = b.dependency("raylib_zig", .{
         .target = target,
         .optimize = optimize,
+        // Turn off raylib's built-in F12 screenshot: it stalls the frame and
+        // drops screenshot000.png in the working directory, and F12 is also
+        // Steam's screenshot key. takeScreenshot() still works.
+        .config = @as([]const u8, "-DSUPPORT_SCREEN_CAPTURE=0"),
     });
 
     const raylib_zig = raylib_dep.module("raylib"); // main raylib module
