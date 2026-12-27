@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Buzzness Tycoon — Community Icon (184x184)</title>
+  <link rel="stylesheet" href="../shared/base.css">
+  <style>
+    html, body, .canvas-root {
+      width: 184px;
+      height: 184px;
+      background: #1e1e2e;
+    }
+    .canvas-root {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background:
+        radial-gradient(circle at 50% 42%, #3a2b56 0%, #241c38 58%, #161224 100%);
+    }
+    .honey-ring {
+      width: 152px;
+      height: 152px;
+      border-radius: 50%;
+      background: #181226;
+      padding: 6px;
+      box-shadow: 0 6px 0 rgba(12, 8, 22, 0.55);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .honey-badge {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      background:
+        radial-gradient(circle at 36% 28%, #fff4c6 0%, #fde49a 32%, #f6b93b 74%, #df8d1d 100%);
+      box-shadow:
+        inset 0 4px 0 rgba(255, 252, 232, 0.65),
+        inset 0 -6px 0 rgba(186, 102, 16, 0.42);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    /* Crisp 4x integer-scaled bee.png (32*4 = 128px; visible 24x18 -> 96x72px) */
+    .badge-bee {
+      width: 128px;
+      height: 128px;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      margin-top: 2px;
+      filter: drop-shadow(0px 4px 0px rgba(26, 18, 38, 0.48));
+    }
+    /* Subtle twinkling twilight corner stars */
+    .spark {
+      position: absolute;
+      width: 4px;
+      height: 4px;
+      background: #f9e2af;
+      opacity: 0.72;
+    }
+    .s1 { left: 14px; top: 18px; }
+    .s2 { right: 16px; top: 22px; background: #f5c2e7; }
+    .s3 { left: 18px; bottom: 16px; background: #89dceb; width: 3px; height: 3px; }
+    .s4 { right: 14px; bottom: 18px; width: 3px; height: 3px; }
+  </style>
+</head>
+<body>
+  <div class="canvas-root">
+    <div class="spark s1"></div>
+    <div class="spark s2"></div>
+    <div class="spark s3"></div>
+    <div class="spark s4"></div>
+    <div class="honey-ring">
+      <div class="honey-badge">
+        <img class="badge-bee" src="../../../sprites/bee.png" alt="">
+      </div>
+    </div>
+  </div>
+</body>
+</html>
