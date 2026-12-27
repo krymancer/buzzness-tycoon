@@ -240,9 +240,13 @@ pub fn mousePressed() bool {
     return !confirmConsumed and rl.isMouseButtonPressed(.left);
 }
 
+/// Screenshot staging only; never moves the desktop pointer or sends input.
+pub var capturePointer: ?rl.Vector2 = null;
+
 /// Pointer position in logical pixels: the virtual cursor while the gamepad
 /// drives, the (already ui_scale-d) mouse otherwise.
 pub fn pointerPos() rl.Vector2 {
+    if (capturePointer) |p| return p;
     return if (device == .gamepad) cursor else rl.getMousePosition();
 }
 
