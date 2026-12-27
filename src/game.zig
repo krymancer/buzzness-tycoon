@@ -104,6 +104,8 @@ pub const Game = struct {
     hud: ui.Hud,
 
     cameraOffset: rl.Vector2,
+    captureCamera: ?rl.Vector2 = null,
+    captureFollowGuest: bool = false,
     isDragging: bool,
     lastMousePos: rl.Vector2,
 
@@ -417,6 +419,33 @@ pub const Game = struct {
         // Dev: BT_TOUR=<step> opens the guided tour there. ask is the question.
         if (env.get("BT_TOUR")) |v| if (std.meta.stringToEnum(lesson.Step, v)) |step| game.lesson.go(step);
         if (env.get("BT_CINEMA") != null) game.cinematic = true;
+        // Capture-only pointer in logical pixels, without moving the OS mouse.
+        // Negative coordinates keep it outside the framebuffer.
+        input.capturePointer = null;
+        if (env.get("BT_SHOOT") != null) {
+            // BT_ZOOM multiplies the starting meadow fit; BT_CAM centres a tile
+            // or follows the staged guest (BT_CAM=guest).
+            // These use the normal camera transform and never affect live play.
+            if (env.get("BT_ZOOM")) |v| {
+                const factor = finiteInRange(std.fmt.parseFloat(f32, v) catch 1, 0.5, 4, 1);
+                game.grid.zoom(game.grid.scale * (factor - 1));
+            }
+            if (env.get("BT_CAM")) |v| {
+                var parts = std.mem.splitScalar(u8, v, ',');
+                const guest = std.mem.eql(u8, v, "guest");
+                const x = if (guest) game.guests.x else finiteInRange(std.fmt.parseFloat(f32, parts.next() orelse "") catch 0, 0, @floatFromInt(game.gridWidth - 1), 0);
+                const y = if (guest) game.guests.y else finiteInRange(std.fmt.parseFloat(f32, parts.next() orelse "") catch 0, 0, @floatFromInt(game.gridHeight - 1), 0);
+                game.captureCamera = .{ .x = x, .y = y };
+                game.captureFollowGuest = guest;
+            }
+            spawners.syncMeadow(&game.world, &game.grid);
+            if (env.get("BT_POINTER")) |v| {
+                var parts = std.mem.splitScalar(u8, v, ',');
+                const x = std.fmt.parseFloat(f32, parts.next() orelse "") catch -100;
+                const y = std.fmt.parseFloat(f32, parts.next() orelse "") catch -100;
+                if (std.math.isFinite(x) and std.math.isFinite(y)) input.capturePointer = .{ .x = x, .y = y };
+            }
+        }
         if (useSavedWindowMode) settings.apply(settings.windowMode);
 
         // Steam comes up after the save so offline unlocks can be re-asserted.
@@ -580,6 +609,20 @@ pub const Game = struct {
             });
             self.width = currentWidth;
             self.height = currentHeight;
+        }
+        // Apply capture framing after the first-frame window resize as well.
+        if (self.captureCamera) |fixed| {
+            const tile = if (self.captureFollowGuest and self.guests.active != null)
+                rl.Vector2.init(self.guests.x, self.guests.y)
+            else
+                fixed;
+            const pos = utils.isoToXY(tile.x + 0.5, tile.y + 0.5, 32, 32, self.grid.offset.x, self.grid.offset.y, self.grid.scale);
+            const delta = rl.Vector2.init(self.width / 2 - pos.x - 16 * self.grid.scale, self.height / 2 - pos.y);
+            self.cameraOffset.x += delta.x;
+            self.cameraOffset.y += delta.y;
+            self.grid.offset.x += delta.x;
+            self.grid.offset.y += delta.y;
+            spawners.syncMeadow(&self.world, &self.grid);
         }
     }
 

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Buzzness Tycoon — Client Icon (32x32)</title>
+  <link rel="stylesheet" href="../shared/base.css">
+  <style>
+    html, body, .canvas-root {
+      width: 32px;
+      height: 32px;
+      background: transparent;
+    }
+  </style>
+  <script>
+    (function () {
+      const bg = new URLSearchParams(location.search).get('bg');
+      if (bg === 'black' || bg === 'white') {
+        const s = document.createElement('style');
+        s.textContent = `html, body, .canvas-root { background: ${bg} !important; }`;
+        document.head.appendChild(s);
+      }
+    })();
+  </script>
+</head>
+<body>
+  <div class="canvas-root">
+    <canvas id="icon" class="scene-canvas" width="32" height="32"></canvas>
+  </div>
+  <div hidden>
+    <img id="sp-bee" src="../../../sprites/bee.png" alt="">
+  </div>
+  <script>
+    window.addEventListener('load', () => {
+      const c = document.getElementById('icon');
+      const ctx = c.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+      const cx = 15.5, cy = 15.5;
+      // Pixel-crisp 30x30 honey circle with 1px dark Mocha border + smooth radial pixel shading
+      for (let y = 0; y < 32; y++) {
+        for (let x = 0; x < 32; x++) {
+          const dx = x - cx;
+          const dy = y - cy;
+          const d = Math.hypot(dx, dy);
+          if (d <= 15.2) {
+            if (d >= 13.8) {
+              ctx.fillStyle = '#181226';
+            } else {
+              // Radial highlight centered slightly top-left for warm honey gloss
+              const lightD = Math.hypot(dx + 4.2, dy + 4.8);
+              if (lightD < 6.4) {
+                ctx.fillStyle = '#fff2c2';
+              } else if (lightD < 11.4) {
+                ctx.fillStyle = '#fde08a';
+              } else if (lightD < 18.2) {
+                ctx.fillStyle = '#f6b93b';
+              } else {
+                ctx.fillStyle = '#df8d1d';
+              }
+            }
+            ctx.fillRect(x, y, 1, 1);
+          }
+        }
+      }
+      // 1x native pixel-perfect bee.png (32x32, visible bee 24x18 centered)
+      const bee = document.getElementById('sp-bee');
+      ctx.drawImage(bee, 0, 0, 32, 32, 0, 0, 32, 32);
+    });
+  </script>
+</body>
+</html>

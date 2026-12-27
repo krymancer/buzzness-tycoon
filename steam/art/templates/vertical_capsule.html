@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Buzzness Tycoon — Vertical Capsule (748x896)</title>
+  <link rel="stylesheet" href="../shared/base.css">
+  <style>
+    html, body, .canvas-root { width: 748px; height: 896px; }
+    .title-backdrop { left: 10px; top: 56px; width: 728px; height: 320px; }
+    .title-lockup {
+      left: 50%;
+      top: 214px;
+      transform: translate(-50%, -50%);
+      --outline: 6px;
+      --shadow-x: 6px;
+      --shadow-y: 8px;
+    }
+    .title-row { font-size: 128px; }
+    .title-bee.left  { left: 48px; top: 222px; width: 96px; height: 96px; }
+    .title-bee.right { right: 48px; top: 222px; width: 96px; height: 96px; }
+  </style>
+</head>
+<body>
+  <div class="canvas-root">
+    <canvas id="scene" class="scene-canvas" width="748" height="896"></canvas>
+    <div class="title-backdrop"></div>
+    <img class="title-bee left"  src="../../../sprites/bee.png" alt="">
+    <img class="title-bee right" src="../../../sprites/bee.png" alt="">
+    <div class="title-lockup">
+      <div class="title-row title-buzz" data-text="Buzzness"><span>Buzzness</span></div>
+      <div class="title-row title-tycoon" data-text="Tycoon"><span>Tycoon</span></div>
+    </div>
+  </div>
+  <div hidden>
+    <img data-sprite="grass-cube"  src="../../../sprites/grass-cube.png">
+    <img data-sprite="beehive"     src="../../../sprites/beehive.png">
+    <img data-sprite="bee"         src="../../../sprites/bee.png">
+    <img data-sprite="crown"       src="../../../sprites/crown.png">
+    <img data-sprite="royal_jelly" src="../../../sprites/royal_jelly.png">
+    <img data-sprite="rose"        src="../../../sprites/rose.png">
+    <img data-sprite="tulip"       src="../../../sprites/tulip.png">
+    <img data-sprite="dandelion"   src="../../../sprites/dandelion.png">
+    <img data-sprite="pink_tulip"  src="../../../sprites/pink_tulip.png">
+    <img data-sprite="poppy"       src="../../../sprites/poppy.png">
+    <img data-sprite="hyacinth"    src="../../../sprites/hyacinth.png">
+    <img data-sprite="red_tulip"   src="../../../sprites/red_tulip.png">
+    <img data-sprite="iris"        src="../../../sprites/iris.png">
+  </div>
+  <script src="../shared/meadow.js"></script>
+  <script>
+    BuzzMeadow.renderWhenReady('scene', {
+      gridW: 11,
+      gridH: 11,
+      scale: 2,
+      offsetX: 374,
+      offsetY: 382,
+      flowerSeed: 4077,
+      flowerDensity: 0.54,
+      hive: { i: 5, j: 5, scale: 3 },
+      bea: { i: 2, j: 7, scale: 2 },
+      newspaper: { i: 1, j: 7, scale: 2 },
+      guests: [
+        { kind: 'fox',      i: 8, j: 4, scale: 2, flip: true,  heart: true },
+        { kind: 'bunny',    i: 5, j: 9, scale: 2, flip: false, heart: true },
+        { kind: 'ladybug',  i: 8, j: 8, scale: 2, flip: true,  heart: false },
+      ],
+      heroFlowers: [
+        { i: 3, j: 5, flower: 'rose', golden: true },
+        { i: 5, j: 3, flower: 'poppy' },
+        { i: 4, j: 8, flower: 'hyacinth' },
+        { i: 7, j: 6, flower: 'iris' },
+        { i: 3, j: 9, flower: 'red_tulip' },
+        { i: 7, j: 3, flower: 'pink_tulip' },
+        { i: 2, j: 4, flower: 'dandelion' },
+        { i: 6, j: 2, flower: 'tulip' },
+      ],
+      beeCount: 15,
+      beeScale: 1,
+      butterflies: [
+        { x: 0.14, y: 0.08, scale: 3, color: 0, rot: -12 },
+        { x: 0.84, y: 0.10, scale: 3, color: 2, rot: 14 },
+        { x: 0.14, y: 0.42, scale: 2, color: 3, rot: -10 },
+        { x: 0.85, y: 0.43, scale: 2, color: 1, rot: 12 },
+      ],
+      sky: {
+        horizonRatio: 0.60,
+        sunX: 0.50,
+        sunY: 0.44,
+        sunR: 0.52,
+        clouds: [
+          { x: 0.18, y: 0.10, s: 1.05, a: 0.24 },
+          { x: 0.82, y: 0.13, s: 1.10, a: 0.24 },
+          { x: 0.24, y: 0.36, s: 0.85, a: 0.18 },
+          { x: 0.80, y: 0.38, s: 0.90, a: 0.18 },
+        ],
+      },
+      petalCount: 28,
+      fireflyCount: 24,
+      vignette: 0.32,
+    });
+  </script>
+</body>
+</html>

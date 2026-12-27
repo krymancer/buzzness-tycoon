@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Buzzness Tycoon — Library Logo (1280x720 Transparent)</title>
+  <link rel="stylesheet" href="../shared/base.css">
+  <style>
+    html, body, .canvas-root {
+      width: 1280px;
+      height: 720px;
+      background: transparent;
+    }
+    /* Positioned in the lower-left safe area of Steam's Library Hero */
+    .logo-stage {
+      position: absolute;
+      left: 48px;
+      bottom: 44px;
+      width: 900px;
+      height: 390px;
+    }
+    .title-lockup {
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      --outline: 8px;
+      --shadow-x: 8px;
+      --shadow-y: 12px;
+    }
+    .title-row { font-size: 176px; line-height: 0.86; }
+    .title-bee.left  { left: 6px;   top: 192px; width: 128px; height: 128px; }
+    .title-bee.right { right: 6px;  top: 192px; width: 128px; height: 128px; }
+  </style>
+  <script>
+    // Supports ?bg=black or ?bg=white for lossless dual-matte alpha extraction
+    (function () {
+      const bg = new URLSearchParams(location.search).get('bg');
+      if (bg === 'black' || bg === 'white') {
+        const s = document.createElement('style');
+        s.textContent = `html, body, .canvas-root { background: ${bg} !important; }`;
+        document.head.appendChild(s);
+      }
+    })();
+  </script>
+</head>
+<body>
+  <div class="canvas-root">
+    <div class="logo-stage">
+      <img class="title-bee left"  src="../../../sprites/bee.png" alt="">
+      <img class="title-bee right" src="../../../sprites/bee.png" alt="">
+      <div class="title-lockup">
+        <div class="title-row title-buzz" data-text="Buzzness"><span>Buzzness</span></div>
+        <div class="title-row title-tycoon" data-text="Tycoon"><span>Tycoon</span></div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

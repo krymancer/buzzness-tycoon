@@ -1,0 +1,189 @@
+/* Shared typography, Catppuccin Mocha palette, and crisp pixel-art title system
+ * for Buzzness Tycoon 0.5.0 ("The Daily Buzz") Steam store & library capsules.
+ */
+
+@font-face {
+  font-family: 'BoldPixels';
+  src: url('../../../sprites/boldpixels.ttf') format('truetype');
+  font-weight: normal;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: 'Baloo2';
+  src: url('../../../sprites/baloo2.ttf') format('truetype');
+  font-weight: normal;
+  font-style: normal;
+  font-display: block;
+}
+
+:root {
+  /* Catppuccin Mocha palette (from src/theme.zig) */
+  --rosewater: #f5e0dc;
+  --flamingo:  #f2cdcd;
+  --pink:      #f5c2e7;
+  --mauve:     #cba6f7;
+  --red:       #f38ba8;
+  --maroon:    #eba0ac;
+  --peach:     #fab387;
+  --yellow:    #f9e2af;
+  --green:     #a6e3a1;
+  --teal:      #94e2d5;
+  --sky:       #89dceb;
+  --sapphire:  #74c7ec;
+  --blue:      #89b4fa;
+  --lavender:  #b4befe;
+  --text:      #cdd6f4;
+  --subtext1:  #bac2de;
+  --subtext0:  #a6adc8;
+  --surface2:  #585b70;
+  --surface1:  #45475a;
+  --surface0:  #313244;
+  --base:      #1e1e2e;
+  --mantle:    #181825;
+  --crust:     #11111b;
+
+  /* Signature honey title tones (preserving 0.4.0 capsule identity) */
+  --honey-top:     #fde49a;
+  --honey-top-hi:  #fff3c4;
+  --honey-bot:     #f7ae2b;
+  --honey-bot-lo:  #e58f1a;
+  --title-ink:     #1a1226;
+  --title-shadow:  #0e0917;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html, body {
+  overflow: hidden;
+  background: var(--crust);
+  -webkit-font-smoothing: none;
+  -moz-osx-font-smoothing: grayscale;
+  font-smooth: never;
+}
+
+.canvas-root {
+  position: relative;
+  overflow: hidden;
+}
+
+.scene-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* Soft dark-plum atmospheric glow behind the title (closest-side prevents box clipping) */
+.title-backdrop {
+  position: absolute;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse closest-side at center,
+    rgba(22, 16, 36, 0.56) 0%,
+    rgba(22, 16, 36, 0.30) 52%,
+    rgba(22, 16, 36, 0.0) 100%
+  );
+}
+
+/* Stacked Buzzness / Tycoon title lockup */
+.title-lockup {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  pointer-events: none;
+  user-select: none;
+}
+
+.title-row {
+  position: relative;
+  display: inline-block;
+  font-family: 'BoldPixels', monospace;
+  font-weight: normal;
+  line-height: 0.88;
+  letter-spacing: 0.015em;
+  white-space: nowrap;
+}
+
+/* Crisp outline + chunky pixel drop shadow rendered behind the fill */
+.title-row::before {
+  content: attr(data-text);
+  position: absolute;
+  inset: 0;
+  color: var(--title-ink);
+  z-index: 0;
+  --o: var(--outline, 4px);
+  --o2: calc(var(--o) * 0.72);
+  --sx: var(--shadow-x, 5px);
+  --sy: var(--shadow-y, 7px);
+  text-shadow:
+    /* 12-point crisp pixel outline (0 blur) */
+    calc(var(--o) * -1) 0 0 var(--title-ink),
+    var(--o) 0 0 var(--title-ink),
+    0 calc(var(--o) * -1) 0 var(--title-ink),
+    0 var(--o) 0 var(--title-ink),
+    calc(var(--o) * -1) calc(var(--o) * -1) 0 var(--title-ink),
+    var(--o) calc(var(--o) * -1) 0 var(--title-ink),
+    calc(var(--o) * -1) var(--o) 0 var(--title-ink),
+    var(--o) var(--o) 0 var(--title-ink),
+    calc(var(--o2) * -1) calc(var(--o) * -1) 0 var(--title-ink),
+    var(--o2) calc(var(--o) * -1) 0 var(--title-ink),
+    calc(var(--o2) * -1) var(--o) 0 var(--title-ink),
+    var(--o2) var(--o) 0 var(--title-ink),
+    /* Chunky stepped drop-shadow */
+    var(--sx) var(--sy) 0 var(--title-shadow),
+    calc(var(--sx) - var(--o2)) var(--sy) 0 var(--title-shadow),
+    var(--sx) calc(var(--sy) - var(--o2)) 0 var(--title-shadow),
+    calc(var(--sx) + var(--o2)) var(--sy) 0 var(--title-shadow),
+    /* Soft grounding ambient shadow */
+    0 calc(var(--sy) * 1.6) calc(var(--o) * 4.5) rgba(12, 8, 22, 0.65);
+}
+
+.title-row > span {
+  position: relative;
+  z-index: 1;
+  display: inline-block;
+}
+
+/* Top word: creamy warm honey yellow */
+.title-buzz > span {
+  color: var(--honey-top);
+  background: linear-gradient(180deg, var(--honey-top-hi) 0%, var(--honey-top) 58%, #f5cb6e 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* Bottom word: rich golden amber honey */
+.title-tycoon > span {
+  color: var(--honey-bot);
+  background: linear-gradient(180deg, #ffcb52 0%, var(--honey-bot) 55%, var(--honey-bot-lo) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* Signature flanking pixel bees around the title (strict integer scaling via explicit width/height) */
+.title-bee {
+  position: absolute;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  filter: drop-shadow(0px 4px 0px rgba(17, 17, 27, 0.72));
+}
+
+.title-bee.left {
+  transform: rotate(-11deg);
+}
+
+.title-bee.right {
+  transform: scaleX(-1) rotate(-11deg);
+}
